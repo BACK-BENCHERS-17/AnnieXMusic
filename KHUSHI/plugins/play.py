@@ -435,7 +435,7 @@ async def _handle_play(message: Message, video: bool = False):
     if not video:
         from KHUSHI.utils.downloader import fast_get_stream as _fgs_warm
         asyncio.create_task(_fgs_warm(vidid))
-    asyncio.create_task(_trigger_bg_cache(vidid))
+        asyncio.create_task(_trigger_bg_cache(vidid))
     await asyncio.sleep(0)
 
     # ── Download ───────────────────────────────────────────────────────────────
@@ -449,6 +449,10 @@ async def _handle_play(message: Message, video: bool = False):
         )
 
     if not file_path:
+        if video:
+            return await mystic.edit_text(
+                _err("ʏᴏᴜᴛᴜʙᴇ ᴄᴏᴜʟᴅ ɴᴏᴛ ᴘʀᴏᴠɪᴅᴇ ᴀ ᴘʟᴀʏᴀʙʟᴇ ᴠɪᴅᴇᴏ. ᴛʀʏ ᴀɴᴏᴛʜᴇʀ ᴠɪᴅᴇᴏ ᴏʀ ᴄʜᴇᴄᴋ ᴛʜᴇ ʏᴏᴜᴛᴜʙᴇ ᴄᴏᴏᴋɪᴇs.")
+            )
         return await mystic.edit_text(
             f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴛʀʏ ᴀɢᴀɪɴ.</blockquote>"
         )
@@ -483,11 +487,12 @@ async def _handle_play(message: Message, video: bool = False):
             )
         except AssistantErr as ae:
             db.pop(vc_chat_id, None)
-            return await mystic.edit_text(str(ae))
+            return await app.send_message(chat_id=msg_chat_id, text=str(ae))
         except Exception as je:
             db.pop(vc_chat_id, None)
-            return await mystic.edit_text(
-                f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {je}</blockquote>"
+            return await app.send_message(
+                chat_id=msg_chat_id,
+                text=f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {je}</blockquote>",
             )
         await put_queue(
             vc_chat_id, msg_chat_id, stored_file, title_t, duration_min,

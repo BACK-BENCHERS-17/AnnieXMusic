@@ -1,0 +1,26 @@
+services:
+  - type: worker
+    name: anniexmusic-bot
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeploy: true
+    envVars:
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: STRING_SESSION
+        sync: false
+      - key: MONGO_DB_URI
+        sync: false
+      - key: MONGO_DB_NAME
+        value: Annie
+      - key: LOGGER_ID
+        sync: false
+      - key: YOUTUBE_COOKIES_B64
+        sync: false

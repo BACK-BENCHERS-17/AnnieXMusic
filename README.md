@@ -20,7 +20,7 @@ A fast, feature-rich Telegram Music Bot built with **Pyrogram** (kurigram/pyrofo
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.12+
 - MongoDB (for database)
 - Telegram API credentials
 - FFmpeg + Node.js (for audio processing)
@@ -36,9 +36,12 @@ A fast, feature-rich Telegram Music Bot built with **Pyrogram** (kurigram/pyrofo
 | `BOT_TOKEN` | Bot token from @BotFather |
 | `MONGO_DB_URI` | MongoDB connection string |
 | `OWNER_ID` | Your Telegram user ID |
-| `STRING_SESSIONS` | Pyrogram string session(s) for assistant |
+| `STRING_SESSION` | Pyrogram string session for the voice-chat assistant |
 | `SUPPORT_CHAT` | Support group link |
 | `SUPPORT_CHANNEL` | Channel link |
+| `YOUTUBE_COOKIES_B64` | Optional base64-encoded yt-dlp Netscape cookies for restricted YouTube videos |
+
+Start from `.env.example` for local setup. Keep actual credentials in `.env` or your host's secret-variable settings; never commit them.
 
 ---
 
@@ -65,6 +68,18 @@ bash start
 docker build -t khushi-bot .
 docker run --env-file .env khushi-bot
 ```
+
+`.dockerignore` excludes local environment files, cookies, sessions, and downloaded media from the image. Never copy secrets into the Dockerfile or commit them.
+
+### Render
+
+This bot runs as a **Background Worker**; it does not need a public web service. The included `render.yaml` uses the Dockerfile and starts `python3 -m KHUSHI`.
+
+1. Push the repository to GitHub without `.env`, cookies, session files, or downloaded media.
+2. In Render, choose **New → Blueprint** and select the repository.
+3. Add `API_ID`, `API_HASH`, `BOT_TOKEN`, `STRING_SESSION`, and `MONGO_DB_URI` as secret environment variables. Set `LOGGER_ID` if you use a log channel.
+4. To enable authenticated YouTube downloads, add `YOUTUBE_COOKIES_B64` as a secret containing the base64-encoded Netscape cookie file. Refresh/revoke any cookie previously shared publicly.
+5. Deploy the `anniexmusic-bot` background worker and check its logs for `ANNIE is LIVE`.
 
 ### Heroku
 

@@ -16,6 +16,7 @@ from yt_dlp.utils import DownloadError
 from KHUSHI.core.dir import DOWNLOAD_DIR as _DOWNLOAD_DIR, CACHE_DIR
 from KHUSHI.utils.tuning import CHUNK_SIZE, SEM
 from KHUSHI.utils.ytdl_smart import (
+    _find_cookie_file,
     get_base_ytdlp_opts,
     get_cdn_headers,
     smart_download,
@@ -335,7 +336,11 @@ async def yt_dlp_download(
         key = f"v:{link}"
 
         async def run():
-            fmt = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best"
+            formats = (
+                "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                "bestvideo+bestaudio/best",
+            )
 
             def _video_file_exists(video_id: str) -> Optional[str]:
                 """Check for video files specifically (mp4 first) — never return audio-only m4a."""
@@ -352,25 +357,45 @@ async def yt_dlp_download(
                     LOGGER(__name__).info(f"[DL] Video cache hit: {existing}")
                     return existing
 
-                opts = _ytdlp_base_opts()
-                opts.update({
-                    "format": fmt,
-                    "prefer_ffmpeg": True,
-                    "merge_output_format": "mp4",
-                })
-                try:
-                    with YoutubeDL(opts) as ydl:
-                        ydl.download([link])
-                except DownloadError as e:
-                    if "Requested format is not available" in str(e):
-                        opts["format"] = "bestvideo+bestaudio/best"
+                cookie_file = _find_cookie_file()
+                last_error = None
+                cookie_modes = [None]
+                if cookie_file:
+                    cookie_modes.append(cookie_file)
+
+                for cookie in cookie_modes:
+                    for fmt in formats:
+                        opts = _ytdlp_base_opts()
+                        opts.update({
+                            "format": fmt,
+                            "prefer_ffmpeg": True,
+                            "merge_output_format": "mp4",
+                        })
+                        if cookie:
+                            opts["cookiefile"] = cookie
                         try:
                             with YoutubeDL(opts) as ydl:
                                 ydl.download([link])
-                        except Exception:
-                            pass
-                except Exception as e:
-                    LOGGER(__name__).error(f"[DL] video error for {vid}: {e}")
+                        except Exception as e:
+                            last_error = e
+                            LOGGER(__name__).debug(
+                                f"[DL] Video attempt failed for {vid} "
+                                f"(cookies={'yes' if cookie else 'no'}, format={fmt}): {e}"
+                            )
+                            continue
+
+                        downloaded = _video_file_exists(vid)
+                        if downloaded:
+                            LOGGER(__name__).info(
+                                f"[DL] Video download succeeded for {vid} "
+                                f"(cookies={'yes' if cookie else 'no'}, format={fmt})"
+                            )
+                            return downloaded
+
+                LOGGER(__name__).warning(
+                    f"[DL] Video download failed for {vid} after format/cookie fallbacks: "
+                    f"{type(last_error).__name__ if last_error else 'no video output'}: {last_error or 'no video file produced'}"
+                )
 
                 # Return video file specifically — do NOT fall back to audio-only m4a
                 return _video_file_exists(vid)
