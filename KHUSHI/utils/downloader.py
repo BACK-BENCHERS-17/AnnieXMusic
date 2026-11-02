@@ -394,7 +394,8 @@ async def yt_dlp_download(
 
                 LOGGER(__name__).warning(
                     f"[DL] Video download failed for {vid} after format/cookie fallbacks: "
-                    f"{type(last_error).__name__ if last_error else 'no video output'}: {last_error or 'no video file produced'}"
+                    f"{last_error.__class__.__name__ if last_error else 'no video output'}: "
+                    f"{last_error or 'no video file produced'}"
                 )
 
                 # Return video file specifically — do NOT fall back to audio-only m4a
