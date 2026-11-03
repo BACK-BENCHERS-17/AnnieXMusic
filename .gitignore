@@ -1,6 +1,4 @@
 .env
-.env.*
-!.env.example
 .cache/
 .DS_Store
 .pythonlibs/
@@ -23,9 +21,6 @@ dist/
 build/
 myenv/
 venv/
-.venv/
-.venv*/
-env/
 
 # Sessions
 *.session

@@ -938,21 +938,56 @@ class Call:
                 await assistant.play(chat_id, stream)
                 break
             except NoActiveGroupCall:
+                # No VC open — try creating one via bot account, same as ChatAdminRequired path
+                LOGGER(__name__).warning(
+                    f"[PLAY] NoActiveGroupCall — trying to create VC via bot for chat={chat_id}"
+                )
                 if chat_id in self.active_calls:
                     break
-                raise AssistantErr(
-                    "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɴᴏᴛ ᴀᴄᴛɪᴠᴇ</b>\n\n"
-                    "<blockquote>Start a voice chat in the group first, then try /play again. "
-                    "Telegram bots cannot create group calls; only a user account can.</blockquote>"
-                )
+                try:
+                    import random as _random
+                    from pyrogram.raw import functions as _rf
+                    _peer = await app.resolve_peer(chat_id)
+                    await app.invoke(
+                        _rf.phone.CreateGroupCall(
+                            peer=_peer,
+                            random_id=_random.randint(10000, 9999999),
+                        )
+                    )
+                    await asyncio.sleep(2)
+                    LOGGER(__name__).info(f"[PLAY] VC created. Retrying play for chat={chat_id}")
+                    await assistant.play(chat_id, stream)
+                    break
+                except Exception as nag_err:
+                    LOGGER(__name__).error(f"[PLAY] VC create after NoActiveGroupCall failed: {nag_err}")
+                    raise AssistantErr(_["call_8"])
             except ChatAdminRequired:
                 if chat_id in self.active_calls:
                     break
-                raise AssistantErr(
-                    "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ᴘᴇʀᴍɪssɪᴏɴ ʀᴇǫᴜɪʀᴇᴅ</b>\n\n"
-                    "<blockquote>Start the group voice chat first, or give the assistant user account "
-                    "the <b>Manage Voice Chats</b> admin permission. The bot account itself cannot create calls.</blockquote>"
+                # Assistant lacks "Manage Voice Chats" admin — try creating VC via bot account first
+                LOGGER(__name__).warning(
+                    f"[PLAY] ChatAdminRequired — trying to create VC via bot for chat={chat_id}"
                 )
+                try:
+                    import random as _random
+                    from pyrogram.raw import functions as _rf
+                    _peer = await app.resolve_peer(chat_id)
+                    await app.invoke(
+                        _rf.phone.CreateGroupCall(
+                            peer=_peer,
+                            random_id=_random.randint(10000, 9999999),
+                        )
+                    )
+                    await asyncio.sleep(2)
+                    LOGGER(__name__).info(f"[PLAY] VC created via bot. Retrying assistant.play for chat={chat_id}")
+                    await assistant.play(chat_id, stream)
+                    break
+                except Exception as cge:
+                    LOGGER(__name__).error(f"[PLAY] Bot-create VC also failed for chat={chat_id}: {cge}")
+                    raise AssistantErr(
+                        "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɴᴏᴛ ᴀᴠᴀɪʟᴀʙʟᴇ</b>\n\n"
+                        "<blockquote>ᴘʟᴇᴀsᴇ sᴛᴀʀᴛ ᴀ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ꜰɪʀsᴛ, ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ᴀssɪsᴛᴀɴᴛ ᴀᴄᴄᴏᴜɴᴛ <b>Mᴀɴᴀɢᴇ Vᴏɪᴄᴇ Cʜᴀᴛs</b> ᴀᴅᴍɪɴ ᴘᴇʀᴍɪssɪᴏɴ.</blockquote>"
+                    )
             except TelegramServerError as tse:
                 LOGGER(__name__).warning(
                     f"[PLAY] TelegramServerError attempt {attempt+1}/3 | "
@@ -986,7 +1021,18 @@ class Call:
                 try:
                     await assistant.leave_call(chat_id, close=True)
                     await asyncio.sleep(1)
-                    LOGGER(__name__).info(f"[PLAY] VC reset done. Retrying as assistant for chat={chat_id}")
+                    # Recreate voice chat via raw API
+                    import random as _random
+                    from pyrogram.raw import functions as _rf, types as _rt
+                    _peer = await app.resolve_peer(chat_id)
+                    await app.invoke(
+                        _rf.phone.CreateGroupCall(
+                            peer=_peer,
+                            random_id=_random.randint(10000, 9999999),
+                        )
+                    )
+                    await asyncio.sleep(1)
+                    LOGGER(__name__).info(f"[PLAY] VC reset done. Final play attempt for chat={chat_id}")
                     await assistant.play(chat_id, stream)
                     self.active_calls.add(chat_id)
                     await add_active_chat(chat_id)
@@ -994,14 +1040,6 @@ class Call:
                     if video:
                         await add_active_video_chat(chat_id)
                     return
-                except ChatAdminRequired:
-                    raise AssistantErr(
-                        "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ᴘᴇʀᴍɪssɪᴏɴ ʀᴇǫᴜɪʀᴇᴅ</b>\n\n"
-                        "<blockquote>Start the group voice chat first, or give the assistant user account "
-                        "the <b>Manage Voice Chats</b> admin permission. The bot account itself cannot create calls.</blockquote>"
-                    )
-                except NoActiveGroupCall:
-                    raise AssistantErr(_["call_8"])
                 except Exception as reset_err:
                     LOGGER(__name__).error(f"[PLAY] VC reset failed for chat={chat_id}: {reset_err}")
                 raise AssistantErr(_["call_10"])
@@ -1925,11 +1963,6 @@ class Call:
         await start_client_with_bg_retry(self.three, 3)
         await start_client_with_bg_retry(self.four, 4)
         await start_client_with_bg_retry(self.five, 5)
-
-        try:
-            await self.decorators()
-        except Exception as e:
-            LOGGER(__name__).error(f"Failed to register assistant stream handlers: {e}")
 
     async def ping(self) -> str:
         pings = []

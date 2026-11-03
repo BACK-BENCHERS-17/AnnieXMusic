@@ -249,7 +249,6 @@ def _find_cookie_file() -> Optional[str]:
             _log.warning(f"[SmartYTDL] YOUTUBE_COOKIES_B64 decode failed: {e}")
 
     for path in [
-        os.path.join(os.path.dirname(__file__), "..", "..", "KHUSHI", "assets", "assets", "cookies.txt"),
         os.path.join(os.path.dirname(__file__), "..", "..", "youtube_cookies.txt"),
         os.path.join(os.path.dirname(__file__), "..", "..", "cookies.txt"),
         "/app/youtube_cookies.txt",

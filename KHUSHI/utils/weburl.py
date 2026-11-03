@@ -8,9 +8,10 @@ def get_web_url() -> str:
     Priority:
       1. web_config.WEB_PUBLIC_URL  — set WEB_DOMAIN / WEB_HTTPS in web_config.py
       2. WEB_APP_URL env var        — manual override for Railway / any host
-      3. RAILWAY_PUBLIC_DOMAIN / RAILWAY_STATIC_URL  — Railway auto-injects this
-      4. REPLIT_DEV_DOMAIN          — Replit auto-injects this
-      5. Empty string               — web player disabled / URL unavailable
+      3. RENDER_EXTERNAL_URL        — Render auto-injects this
+      4. RAILWAY_PUBLIC_DOMAIN / RAILWAY_STATIC_URL  — Railway auto-injects this
+      5. REPLIT_DEV_DOMAIN          — Replit auto-injects this
+      6. Empty string               — web player disabled / URL unavailable
     """
     # 1. web_config.py (VPS / Cloudflare domain setup)
     try:
@@ -25,7 +26,14 @@ def get_web_url() -> str:
     if url:
         return url.rstrip("/")
 
-    # 3. Railway
+    # 3. Render
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip()
+    if render_url:
+        if not render_url.startswith("http"):
+            render_url = f"https://{render_url}"
+        return render_url.rstrip("/")
+
+    # 4. Railway
     for key in ("RAILWAY_PUBLIC_DOMAIN", "RAILWAY_STATIC_URL"):
         val = os.getenv(key, "").strip()
         if val:
@@ -33,7 +41,7 @@ def get_web_url() -> str:
                 val = f"https://{val}"
             return val.rstrip("/")
 
-    # 4. Replit
+    # 5. Replit
     replit = os.getenv("REPLIT_DEV_DOMAIN", "").strip()
     if replit:
         return f"https://{replit}".rstrip("/")

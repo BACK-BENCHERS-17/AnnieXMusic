@@ -91,9 +91,13 @@ async def _head_validate_cdn(url: str) -> bool:
         return True
 
 # ── Internal webserver API ─────────────────────────────────────────────────
-# webserver.py binds on WEB_PORT (default 5000); health_check.py on 8080.
-# We always talk to the main webserver (port 5000) for URL/download APIs.
-_WEB_PORT = int(os.environ.get("WEB_PORT") or 5000)
+# The built-in aiohttp server uses Render's injected PORT. Keep local and
+# hosted callers pointed at the same listener instead of assuming port 5000.
+_WEB_PORT = int(
+    os.environ.get("PORT")
+    or os.environ.get("WEB_PORT")
+    or "8080"
+)
 _YTURL_ENDPOINT = f"http://localhost:{_WEB_PORT}/api/yturl"
 _YTDL_ENDPOINT  = f"http://localhost:{_WEB_PORT}/api/ytdl"
 _PREPARE_ENDPOINT = f"http://localhost:{_WEB_PORT}/api/prepare"

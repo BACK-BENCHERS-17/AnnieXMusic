@@ -20,6 +20,27 @@ from KHUSHI.utils.database import get_banned_users, get_gbanned
 from config import BANNED_USERS
 
 _PLUGIN_DIR = os.path.join(os.path.dirname(__file__), "plugins")
+_WEB_RUNNER = None
+
+
+async def _start_web_server():
+    """Start the player/API server on Render's injected port when enabled."""
+    global _WEB_RUNNER
+    try:
+        from web_config import WEB_ENABLED, WEB_HOST, WEB_PORT
+        if not WEB_ENABLED:
+            return
+
+        from KHUSHI.utils.webserver import start_webserver
+
+        _WEB_RUNNER = await start_webserver(WEB_HOST, WEB_PORT)
+        if _WEB_RUNNER:
+            LOGGER("KHUSHI").info(
+                f"Web player/API ready on {WEB_HOST}:{WEB_PORT}"
+            )
+    except Exception as e:
+        # The bot must remain usable if an optional web port is unavailable.
+        LOGGER("KHUSHI").warning(f"Web player could not start: {e}")
 
 
 def _log_env_info():
@@ -93,6 +114,7 @@ async def _set_menu_button():
 
 
 async def _graceful_shutdown():
+    global _WEB_RUNNER
     try:
         from KHUSHI.utils.database import get_active_chats
         for cid in await get_active_chats():
@@ -102,6 +124,13 @@ async def _graceful_shutdown():
                 pass
     except Exception:
         pass
+    if _WEB_RUNNER:
+        try:
+            await _WEB_RUNNER.cleanup()
+        except Exception:
+            pass
+        finally:
+            _WEB_RUNNER = None
     try:
         await userbot.stop()
     except Exception:
@@ -124,6 +153,10 @@ async def main():
     LOGGER("KHUSHI").info("       A N N I E  |  Music Bot     ")
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     _log_env_info()
+
+    # Render web services must bind their injected $PORT. Start this before
+    # Telegram connects so the health check can pass during bot startup.
+    await _start_web_server()
 
     # Populate banned sets
     try:

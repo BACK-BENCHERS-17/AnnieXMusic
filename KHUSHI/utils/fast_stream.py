@@ -28,7 +28,11 @@ from KHUSHI.core.dir import DOWNLOAD_DIR as _DOWNLOAD_DIR
 
 _log = logging.getLogger("KHUSHI.fast_stream")
 
-_WEB_PORT = int(os.environ.get("WEB_PORT") or 5000)
+_WEB_PORT = int(
+    os.environ.get("PORT")
+    or os.environ.get("WEB_PORT")
+    or "8080"
+)
 _YTURL_ENDPOINT = f"http://localhost:{_WEB_PORT}/api/yturl"
 
 _bg_tasks: Dict[str, asyncio.Task] = {}
