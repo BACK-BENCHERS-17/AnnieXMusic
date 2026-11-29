@@ -1,12 +1,15 @@
 """KHUSHI — Stats Plugin."""
 
+import asyncio
+import html
+
 from pyrogram import filters
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from KHUSHI.utils.inline import InlineKeyboardButton
 
 from KHUSHI import app
-from KHUSHI.misc import SUDOERS
+from KHUSHI.misc import SUDOERS, db
 from KHUSHI.utils import bot_sys_stats
 from KHUSHI.utils.database import (
     get_active_chats,
@@ -78,7 +81,7 @@ async def _main_text() -> str:
     UP, CPU, RAM, DISK = await bot_sys_stats()
     return (
         "<blockquote>"
-        "┌── ˹ ʙɪʟʟɪ sᴛᴀᴛs ˼ ──●\n"
+        "┌── ˹ <b><u>ʙɪʟʟɪ sᴛᴀᴛs</u></b> ˼ ──●\n"
         f"┆{_E['globe']} <b>sᴇʀᴠᴇᴅ ɢʀᴏᴜᴘs :</b> <code>{served_chats}</code>\n"
         f"┆{_E['user']} <b>sᴇʀᴠᴇᴅ ᴜsᴇʀs :</b> <code>{served_users}</code>\n"
         f"┆{_E['music']} <b>ᴀᴄᴛɪᴠᴇ ᴀᴜᴅɪᴏ :</b> <code>{active_audio}</code>\n"
@@ -124,7 +127,7 @@ async def _overview_text() -> str:
         banned = 0
     return (
         "<blockquote>"
-        "┌────── ˹ ᴏᴠᴇʀᴀʟʟ sᴛᴀᴛs ˼─── ⏤‌‌●\n"
+        "┌────── ˹ <b><u>ᴏᴠᴇʀᴀʟʟ sᴛᴀᴛs</u></b> ˼─── ⏤‌‌●\n"
         f"┆{_E['globe']} <b>sᴇʀᴠᴇᴅ ɢʀᴏᴜᴘs :</b> <code>{served_chats}</code>\n"
         f"┆{_E['user']} <b>sᴇʀᴠᴇᴅ ᴜsᴇʀs :</b> <code>{served_users}</code>\n"
         f"┆{_E['music']} <b>ᴀᴄᴛɪᴠᴇ ᴀᴜᴅɪᴏ ᴄᴀʟʟs :</b> <code>{active_audio}</code>\n"
@@ -141,7 +144,7 @@ async def _system_text() -> str:
     UP, CPU, RAM, DISK = await bot_sys_stats()
     return (
         "<blockquote>"
-        "┌────── ˹ sʏsᴛᴇᴍ sᴛᴀᴛs ˼─── ⏤‌‌●\n"
+        "┌────── ˹ <b><u>sʏsᴛᴇᴍ sᴛᴀᴛs</u></b> ˼─── ⏤‌‌●\n"
         f"┆{_E['time']} <b>ᴜᴘᴛɪᴍᴇ :</b> <code>{UP}</code>\n"
         f"┆{_E['cpu']} <b>ᴄᴘᴜ :</b> <code>{CPU}</code>\n"
         f"┆{_E['ram']} <b>ʀᴀᴍ :</b> <code>{RAM}</code>\n"
@@ -202,3 +205,70 @@ async def kstats_close_cb(_, cb: CallbackQuery):
         await cb.message.delete()
     except Exception:
         await cb.answer()
+
+
+@app.on_message(filters.command(["active", "activevc", "activevoice"], prefixes=["/", ".", "!"]) & SUDOERS)
+async def active_vc_cmd(_, message: Message):
+    audio_ids = list(await get_active_chats() or [])
+    video_ids = list(await get_active_video_chats() or [])
+    all_ids = list(dict.fromkeys(audio_ids + video_ids))
+    if not all_ids:
+        return await message.reply_text(
+            f"<blockquote>{_E['music']} <b><u>ᴀᴄᴛɪᴠᴇ ᴠᴄꜱ</u></b>\n\nɴᴏ ᴀᴄᴛɪᴠᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛꜱ ʀɪɢʜᴛ ɴᴏᴡ.</blockquote>"
+        )
+
+    lines = []
+    for i, cid in enumerate(all_ids[:20], 1):
+        cur = db.get(cid) or []
+        title = html.escape(str(cur[0].get("title", "Streaming"))[:32]) if cur else "Streaming"
+        dur = html.escape(str(cur[0].get("dur", "?"))) if cur else "?"
+        mode = "ᴠɪᴅᴇᴏ" if cid in video_ids else "ᴀᴜᴅɪᴏ"
+        lines.append(f"┆<b>{i}.</b> <code>{cid}</code> [{mode}] — {title} (<code>{dur}</code>)")
+
+    text = (
+        "<blockquote>"
+        f"┌── ˹ {_E['music']} <b><u>ᴀᴄᴛɪᴠᴇ ᴠᴄꜱ ({len(all_ids)})</u></b> ˼ ──●\n"
+        + "\n".join(lines)
+        + "\n└───────────────●"
+        "</blockquote>"
+    )
+    await message.reply_text(text, disable_web_page_preview=True)
+
+
+def _run_speedtest_sync() -> dict:
+    import speedtest
+    st = speedtest.Speedtest(secure=True)
+    st.get_best_server()
+    dl = st.download() / 1_000_000
+    ul = st.upload() / 1_000_000
+    res = st.results.dict()
+    srv = res.get("server") or {}
+    return {
+        "dl": f"{dl:.2f} Mbps",
+        "ul": f"{ul:.2f} Mbps",
+        "ping": f"{res.get('ping', 0):.1f} ms",
+        "srv": f"{srv.get('name', '?')} ({srv.get('country', '?')})",
+    }
+
+
+@app.on_message(filters.command(["speedtest", "spt"], prefixes=["/", ".", "!"]) & SUDOERS)
+async def speedtest_cmd(_, message: Message):
+    wait_msg = await message.reply_text(
+        f"<blockquote>{_E['fire']} <b><u>ꜱᴘᴇᴇᴅᴛᴇꜱᴛ</u></b>\nʀᴜɴɴɪɴɢ ꜱᴇʀᴠᴇʀ ꜱᴘᴇᴇᴅ ᴛᴇꜱᴛ...</blockquote>"
+    )
+    try:
+        data = await asyncio.wait_for(asyncio.to_thread(_run_speedtest_sync), timeout=60)
+    except Exception as e:
+        return await wait_msg.edit_text(
+            f"{_E['banned']} <b>ꜱᴘᴇᴇᴅᴛᴇꜱᴛ ꜰᴀɪʟᴇᴅ:</b> <code>{html.escape(type(e).__name__)}</code>"
+        )
+    await wait_msg.edit_text(
+        "<blockquote>"
+        f"┌── ˹ {_E['fire']} <b><u>ꜱᴘᴇᴇᴅᴛᴇꜱᴛ</u></b> ˼ ──●\n"
+        f"┆{_E['globe']} <b>ᴅᴏᴡɴʟᴏᴀᴅ :</b> <code>{html.escape(data['dl'])}</code>\n"
+        f"┆{_E['time']} <b>ᴜᴘʟᴏᴀᴅ :</b> <code>{html.escape(data['ul'])}</code>\n"
+        f"┆{_E['cpu']} <b>ᴘɪɴɢ :</b> <code>{html.escape(data['ping'])}</code>\n"
+        f"┆{_E['disk']} <b>ꜱᴇʀᴠᴇʀ :</b> <code>{html.escape(data['srv'])}</code>\n"
+        "└───────────────●"
+        "</blockquote>"
+    )

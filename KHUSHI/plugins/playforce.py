@@ -41,7 +41,7 @@ _E = {
 
 
 def _panel(title: str, rows: list) -> str:
-    bar_open  = f"┌────── ˹ {title} ˼ ─── ⏤‌●"
+    bar_open  = f"┌────── ˹ <b><u>{title}</u></b> ˼ ─── ⏤‌●"
     bar_close = "└──────────────────●"
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     return f"<blockquote>{body}</blockquote>"
@@ -177,7 +177,7 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         _title_short = title_t[:35] + ("..." if len(title_t) > 35 else "")
         caption = (
             f"<blockquote>"
-            f"┌────── ˹ {_E['fire']} ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n"
+            f"┌────── ˹ {_E['fire']} <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
             f"┆{_E['star']} <b><a href='https://www.youtube.com/watch?v={vidid}'>{_title_short}</a></b>\n"
             f"┆\n"
             f"┆{_E['clock']} <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n"
@@ -239,7 +239,7 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         _title_short = title_t[:35] + ("..." if len(title_t) > 35 else "")
         caption = (
             f"<blockquote>"
-            f"┌────── ˹ {_E['fire']} ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n"
+            f"┌────── ˹ {_E['fire']} <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
             f"┆{_E['star']} <b><a href='https://www.youtube.com/watch?v={vidid}'>{_title_short}</a></b>\n"
             f"┆\n"
             f"┆{_E['clock']} <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n"

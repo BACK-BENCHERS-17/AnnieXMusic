@@ -55,7 +55,7 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
 
     text = (
         f"<blockquote>"
-        f"┌────── ˹ {_E['music']} ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n"
+        f"┌────── ˹ {_E['music']} <b><u>ɴᴏᴡ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
         f"┆\n"
         f"┆{_E['fire']} <b>{title}</b>\n"
         f"┆\n"
@@ -71,7 +71,7 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
     has_next = len(q) > 1
     if has_next:
         remaining = len(q) - 1
-        text += f"\n\n<blockquote>┌────── ˹ {_E['list']} ᴜᴩ ɴᴇxᴛ ({remaining}) ˼ ─── ⏤‌●\n"
+        text += f"\n\n<blockquote>┌────── ˹ {_E['list']} <b><u>ᴜᴩ ɴᴇxᴛ ({remaining})</u></b> ˼ ─── ⏤‌●\n"
         for i, item in enumerate(q[1:8], 1):
             t = html.escape(str(item.get("title", "Unknown")).title()[:38])
             d = html.escape(str(item.get("dur", "?")))

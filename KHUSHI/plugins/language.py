@@ -48,7 +48,7 @@ def _lang_markup(_, current_lang: str) -> InlineKeyboardMarkup:
 def _lang_text(_) -> str:
     return (
         f"<blockquote>"
-        f"┌────── ˹ ʟᴀɴɢᴜᴀɢᴇ ˼─── ⏤‌‌●\n"
+        f"┌────── ˹ <b><u>ʟᴀɴɢᴜᴀɢᴇ</u></b> ˼─── ⏤‌‌●\n"
         f"┆🔹 {_['lang_1']}\n"
         f"└──────────────────────●"
         f"</blockquote>"

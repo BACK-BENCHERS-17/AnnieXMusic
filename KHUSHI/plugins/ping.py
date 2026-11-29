@@ -76,7 +76,7 @@ async def khushi_ping(client, message: Message):
 
     caption = (
         f"<blockquote>"
-        f"┌── ˹ ʙɪʟʟɪ ᴘɪɴɢ ˼ ──●\n"
+        f"┌── ˹ <b><u>ʙɪʟʟɪ ᴘɪɴɢ</u></b> ˼ ──●\n"
         f"┆{_E['ping']} <b>ᴘɪɴɢ :</b> <code>{ms} ᴍs</code>\n"
         f"┆{_E['vc']} <b>ᴠᴄ ᴘɪɴɢ :</b> <code>{tgping}</code>\n"
         f"├──────────────────────\n"

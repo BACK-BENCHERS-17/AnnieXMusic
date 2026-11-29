@@ -563,7 +563,7 @@ async def dm_direct_song_msg(client, message: Message):
         "items": items,
     }
     picker_text = (
-        f"┌── ˹ {_EM['audio']} <b>ꜰᴏᴜɴᴅ! ᴘɪᴄᴋ ᴀ sᴏɴɢ</b> ˼ ──●\n"
+        f"┌── ˹ {_EM['audio']} <b><u>ꜰᴏᴜɴᴅ! ᴘɪᴄᴋ ᴀ sᴏɴɢ</u></b> ˼ ──●\n"
         f"┆{_EM['dot']} <b>ǫᴜᴇʀʏ :</b> {safe_query}\n"
         f"┆{_EM['wait']} <i>ᴛʜɪs ᴍᴇssᴀɢᴇ ᴡɪʟʟ ʙᴇ ᴅᴇʟᴇᴛᴇᴅ ɪɴ 10 ᴍɪɴᴜᴛᴇs</i>\n"
         f"└───────────────●"

@@ -11,10 +11,10 @@ _CROWN   = '<emoji id="5039727497143387500">👑</emoji>'
 _SEARCH  = '<emoji id="5972072533833289156">🔍</emoji>'
 _GIFT    = '<emoji id="5409029744693897259">🎁</emoji>'
 
-_ANNIE = f"<blockquote><b>{_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ — ʜᴇʟᴘ</b></blockquote>\n"
+_ANNIE = f"<blockquote><b><u>{_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ — ʜᴇʟᴘ</u></b></blockquote>\n"
 
 HELP_1 = _ANNIE + f"""
-<blockquote><b>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</b></blockquote>
+<blockquote><b><u>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</u></b></blockquote>
 
 <blockquote>
 <b>• /play</b> <code>[song name / link]</code>
@@ -37,7 +37,7 @@ HELP_1 = _ANNIE + f"""
 """
 
 HELP_2 = _ANNIE + f"""
-<blockquote><b>{_MUSIC} ᴘʟᴀʏʙᴀᴄᴋ ᴄᴏɴᴛʀᴏʟs</b></blockquote>
+<blockquote><b><u>{_MUSIC} ᴘʟᴀʏʙᴀᴄᴋ ᴄᴏɴᴛʀᴏʟs</u></b></blockquote>
 
 <blockquote>
 <b>• /pause</b>                ↳ ᴘᴀᴜsᴇ ᴛʜᴇ sᴛʀᴇᴀᴍ
@@ -57,7 +57,7 @@ HELP_2 = _ANNIE + f"""
 """
 
 HELP_3 = _ANNIE + f"""
-<blockquote><b>{_SHUFFLE} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</b></blockquote>
+<blockquote><b><u>{_SHUFFLE} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</u></b></blockquote>
 
 <blockquote>
 <b>• /queue</b>    ↳ ᴠɪᴇᴡ ᴄᴜʀʀᴇɴᴛ ǫᴜᴇᴜᴇ ʟɪsᴛ
@@ -69,7 +69,7 @@ HELP_3 = _ANNIE + f"""
 """
 
 HELP_4 = _ANNIE + f"""
-<blockquote><b>{_SHIELD} ᴀᴜᴛʜᴏʀɪᴢᴇᴅ ᴜsᴇʀs</b></blockquote>
+<blockquote><b><u>{_SHIELD} ᴀᴜᴛʜᴏʀɪᴢᴇᴅ ᴜsᴇʀs</u></b></blockquote>
 
 <blockquote>
 <b>• /auth</b> <code>[user]</code>     ↳ ɢɪᴠᴇ ᴜsᴇʀ ᴀᴅᴍɪɴ-ʟɪᴋᴇ ᴍᴜsɪᴄ ʀɪɢʜᴛs
@@ -81,7 +81,7 @@ HELP_4 = _ANNIE + f"""
 """
 
 HELP_5 = _ANNIE + f"""
-<blockquote><b>{_ZAP} ᴅᴏᴡɴʟᴏᴀᴅ</b></blockquote>
+<blockquote><b><u>{_ZAP} ᴅᴏᴡɴʟᴏᴀᴅ</u></b></blockquote>
 
 <blockquote>
 <b>• /song</b> <code>[song name or YouTube URL]</code>
@@ -99,7 +99,7 @@ HELP_5 = _ANNIE + f"""
 """
 
 HELP_6 = _ANNIE + f"""
-<blockquote><b>{_SPARKLE} sᴇᴛᴛɪɴɢs & ᴍᴏᴅᴇs</b></blockquote>
+<blockquote><b><u>{_SPARKLE} sᴇᴛᴛɪɴɢs &amp; ᴍᴏᴅᴇs</u></b></blockquote>
 
 <blockquote>
 <b>• /settings</b>        ↳ ɪɴᴛᴇʀᴀᴄᴛɪᴠᴇ sᴇᴛᴛɪɴɢs ᴘᴀɴᴇʟ
@@ -116,7 +116,7 @@ HELP_6 = _ANNIE + f"""
 """
 
 HELP_7 = _ANNIE + f"""
-<blockquote><b>{_MUSIC} ˹ sᴏɴɢ ʀᴇᴄᴏ ˼</b></blockquote>
+<blockquote><b><u>{_MUSIC} ˹ sᴏɴɢ ʀᴇᴄᴏ ˼</u></b></blockquote>
 
 <blockquote>
 <b>• /reco</b>
@@ -139,11 +139,11 @@ HELP_7 = _ANNIE + f"""
 """
 
 HELP_8 = _ANNIE + f"""
-<blockquote><b>{_DOT} ʙᴏᴛ sᴛᴀᴛs & ɪɴꜰᴏ</b></blockquote>
+<blockquote><b><u>{_DOT} ʙᴏᴛ sᴛᴀᴛs &amp; ɪɴꜰᴏ</u></b></blockquote>
 
 <blockquote>
 <b>• /ping</b>       ↳ ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ ᴛɪᴍᴇ
-<b>• /stats</b>      ↳ ꜰᴜʟʟ sʏsᴛᴇᴍ & ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs
+<b>• /stats</b>      ↳ ꜰᴜʟʟ sʏsᴛᴇᴍ &amp; ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs
 <b>• /speedtest</b>  ↳ sᴇʀᴠᴇʀ sᴘᴇᴇᴅ ᴛᴇsᴛ
 <b>• /active</b>     ↳ sʜᴏᴡ ᴀᴄᴛɪᴠᴇ sᴛʀᴇᴀᴍɪɴɢ ᴄʜᴀᴛs
 </blockquote>

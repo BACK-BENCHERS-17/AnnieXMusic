@@ -174,7 +174,7 @@ def _build_reco_text(picks: list[str], query: str | None, genre: str) -> str:
         for i, s in enumerate(safe_picks)
     )
     header = (
-        f"{_EM['fire']} <b>˹ ꜱᴏɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ ˼</b>\n"
+        f"{_EM['fire']} <b><u>˹ ꜱᴏɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ ˼</u></b>\n"
         + (
             f"{_EM['mic']} ꜰᴏʀ: <b>{html.escape(query)}</b>\n"
             if query

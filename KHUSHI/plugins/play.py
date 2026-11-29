@@ -82,7 +82,7 @@ def _err(text: str) -> str:
 
 
 def _panel(title: str, rows: list[str], *, expandable: bool = False) -> str:
-    bar_open  = f"┌────── ˹ {title} ˼ ─── ⏤‌●"
+    bar_open  = f"┌────── ˹ <b><u>{title}</u></b> ˼ ─── ⏤‌●"
     bar_close = "└──────────────────●"
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     tag = "blockquote expandable" if expandable else "blockquote"
@@ -301,7 +301,7 @@ async def _handle_play(message: Message, video: bool = False):
             _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
             caption = (
                 f"<blockquote>"
-                f'┌── ˹ {_tg_type_icon} ɴᴏᴡ ᴘʟᴀʏɪɴɢ ˼ ──●\n'
+                f'┌── ˹ {_tg_type_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
                 f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_tg_title_short}</b>\n'
                 f'┆\n'
                 f'┆{_tg_type_icon} <b>ᴛʏᴘᴇ :</b>  <code>{_tg_type}</code>\n'
@@ -407,7 +407,7 @@ async def _handle_play(message: Message, video: bool = False):
                     _live_user = _safe_requester_html(user_name)
                     caption = (
                         f"<blockquote>"
-                        f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ ˼ ──●\n'
+                        f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> <b><u>ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ</u></b> ˼ ──●\n'
                         f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_live_title_short}</a></b>\n'
                         f'┆\n'
                         f'┆<emoji id="5994566609002303309">📻</emoji> <b>ᴛʏᴘᴇ :</b>  <code>ʟɪᴠᴇ</code>\n'
@@ -524,7 +524,7 @@ async def _handle_play(message: Message, video: bool = False):
         _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5994566609002303309">🎵</emoji>'
         caption = (
             f"<blockquote>"
-            f'┌── ˹ {_yt_icon} ɴᴏᴡ ᴘʟᴀʏɪɴɢ ˼ ──●\n'
+            f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_title_short}</a></b>\n'
             f'┆\n'
             f'┆{_yt_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
@@ -863,7 +863,7 @@ async def related_play_cb(client, query):
         _cb_user = _safe_requester_html(user_name)
         caption = (
             f"<blockquote>"
-            f'┌── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴘʟᴀʏɪɴɢ ˼ ──●\n'
+            f'┌── ˹ <emoji id="5994566609002303309">🎵</emoji> <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_cb_title_short}</a></b>\n'
             f'┆\n'
             f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'

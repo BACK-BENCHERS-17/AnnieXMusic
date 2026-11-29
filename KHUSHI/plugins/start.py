@@ -45,7 +45,7 @@ from KHUSHI.utils.draft_stream import EFFECT_HEART, send_bot_api_message, stream
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
-from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, START_VID_URL, SUPPORT_CHAT, SUPPORT_CHANNEL, next_start_video
+from config import BANNED_USERS, HELP_IMG_URL, HELP_VID_URL, LOGGER_ID, START_IMGS, START_VID_URL, SUPPORT_CHAT, SUPPORT_CHANNEL, next_start_video
 from strings import get_string, helpers
 
 _DOT = '<emoji id="5972072533833289156">🔹</emoji>'
@@ -58,7 +58,7 @@ _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 
 START_TEXT = (
     "<blockquote>"
-    f"┌── ˹ {_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+    f"┌── ˹ {_ZAP} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
     "┆{mention}, ɪ'ᴍ <b>{bot}</b>\n"
     "┆ᴜʟᴛʀᴀ-ꜰᴀsᴛ ᴠᴄ ᴀᴜᴅɪᴏ &amp; ᴠɪᴅᴇᴏ ᴘʟᴀʏᴇʀ.\n"
     "┆\n"
@@ -68,6 +68,36 @@ START_TEXT = (
     "└───────────────●"
     "</blockquote>"
 )
+
+
+async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
+    """Send help card with the configured help video preview above caption."""
+    if HELP_VID_URL:
+        sent = await send_bot_api_message(
+            chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
+        )
+        if sent:
+            return True
+        try:
+            invert_text = f'<a href="{HELP_VID_URL}">\u200c</a>{caption}'
+            res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
+            if res:
+                return True
+        except Exception as e:
+            _LOGGER.warning("[HELP_MEDIA] preview failed for chat=%s: %s", chat_id, e)
+        try:
+            await client.send_video(
+                chat_id=chat_id,
+                video=HELP_VID_URL,
+                caption=caption,
+                supports_streaming=True,
+                reply_markup=markup,
+                parse_mode=enums.ParseMode.HTML,
+            )
+            return True
+        except Exception as e:
+            _LOGGER.warning("[HELP_MEDIA] send_video failed for chat=%s: %s", chat_id, e)
+    return await _try_send_photo(client, chat_id, HELP_IMG_URL, caption, markup)
 
 
 async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None) -> bool:
@@ -260,7 +290,7 @@ async def khushi_start_private(client, message: Message):
         _ = get_string(lang)
         keyboard = first_page(_)
         caption = _["help_1"].format(SUPPORT_CHAT)
-        sent = await _try_send_photo(client, message.chat.id, HELP_IMG_URL, caption, keyboard)
+        sent = await _try_send_help_media(client, message.chat.id, caption, keyboard)
         if not sent:
             await message.reply_text(
                 caption,
@@ -317,7 +347,7 @@ async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
-        f"┌── ˹ {_FIRE} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+        f"┌── ˹ {_FIRE} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
         f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
         f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
         "┆\n"
@@ -476,7 +506,7 @@ async def bot_added_to_group(client, message: Message):
     adder_mention = adder.mention if adder else "ᴀᴅᴍɪɴ"
     caption = (
         "<blockquote>"
-        f"┌── ˹ {_FIRE} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+        f"┌── ˹ {_FIRE} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
         f"┆ʜᴇʟʟᴏ <b>{grp}</b>! ᴛʜᴀɴᴋs {adder_mention}\n"
         f"┆\n"
         f"┆{_MUSIC} ʜɪɴᴅɪ · ᴩᴜɴᴊᴀʙɪ · ɪɴᴛᴇʀɴᴀᴛɪᴏɴᴀʟ\n"
@@ -557,7 +587,7 @@ async def khushi_help_pm(client, message: Message):
         await message.delete()
     except Exception:
         pass
-    await _try_send_photo(client, message.chat.id, HELP_IMG_URL, caption, keyboard)
+    await _try_send_help_media(client, message.chat.id, caption, keyboard)
 
 
 @app.on_message(filters.command(["help"]) & filters.group & ~BANNED_USERS)
@@ -584,7 +614,7 @@ async def khushi_help_cb(client, query):
     caption = _["help_1"].format(SUPPORT_CHAT)
 
     msg = query.message
-    _preview = None if (msg.photo or msg.video) else HELP_IMG_URL
+    _preview = None if (msg.photo or msg.video) else HELP_VID_URL
     edited = await _raw_edit(client, msg.chat.id, msg.id, caption, keyboard, media_url=_preview)
 
     if not edited:
@@ -596,12 +626,13 @@ async def khushi_help_cb(client, query):
         except Exception as e:
             _LOGGER.warning("[HELP_CB] edit_caption failed: %s", e)
 
-    if not edited:
+    if not edited and not msg.photo and not msg.video:
         try:
             await msg.edit_text(
-                caption, reply_markup=keyboard,
+                f'<a href="{HELP_VID_URL}">\u200c</a>{caption}',
+                reply_markup=keyboard,
                 parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
+                disable_web_page_preview=False,
             )
             edited = True
         except Exception as e:
@@ -613,7 +644,7 @@ async def khushi_help_cb(client, query):
             await msg.delete()
         except Exception:
             pass
-        await _try_send_photo(client, msg.chat.id, HELP_IMG_URL, caption, keyboard)
+        await _try_send_help_media(client, msg.chat.id, caption, keyboard)
 
 
 # ── Category button callbacks — show specific help section ────────────────────
@@ -638,7 +669,7 @@ async def help_section_cb(client, query):
     back_kb = help_back_markup(_, number)
 
     msg = query.message
-    _preview = None if (msg.photo or msg.video) else HELP_IMG_URL
+    _preview = None if (msg.photo or msg.video) else HELP_VID_URL
     edited = await _raw_edit(client, msg.chat.id, msg.id, help_text, back_kb, media_url=_preview)
 
     if not edited:
@@ -650,12 +681,13 @@ async def help_section_cb(client, query):
         except Exception as e:
             _LOGGER.warning("[HELP_SEC] edit_caption hb%d failed: %s", number, e)
 
-    if not edited:
+    if not edited and not msg.photo and not msg.video:
         try:
             await msg.edit_text(
-                help_text, reply_markup=back_kb,
+                f'<a href="{HELP_VID_URL}">\u200c</a>{help_text}',
+                reply_markup=back_kb,
                 parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
+                disable_web_page_preview=False,
             )
             edited = True
         except Exception as e2:
@@ -667,7 +699,7 @@ async def help_section_cb(client, query):
             await msg.delete()
         except Exception:
             pass
-        await _try_send_photo(client, msg.chat.id, HELP_IMG_URL, help_text, back_kb)
+        await _try_send_help_media(client, msg.chat.id, help_text, back_kb)
 
 
 # ── Next / Prev section navigation (loop) ────────────────────────────────────
@@ -690,7 +722,7 @@ async def help_nav_cb(client, query):
 
     nav_kb = help_back_markup(_, section)
     nav_msg = query.message
-    _preview = None if (nav_msg.photo or nav_msg.video) else HELP_IMG_URL
+    _preview = None if (nav_msg.photo or nav_msg.video) else HELP_VID_URL
     edited = await _raw_edit(client, nav_msg.chat.id, nav_msg.id, help_text, nav_kb, media_url=_preview)
 
     if not edited:
@@ -702,12 +734,13 @@ async def help_nav_cb(client, query):
         except Exception as e:
             _LOGGER.warning("[HELP_NAV] edit_caption section=%d failed: %s", section, e)
 
-    if not edited:
+    if not edited and not nav_msg.photo and not nav_msg.video:
         try:
             await nav_msg.edit_text(
-                help_text, reply_markup=nav_kb,
+                f'<a href="{HELP_VID_URL}">\u200c</a>{help_text}',
+                reply_markup=nav_kb,
                 parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
+                disable_web_page_preview=False,
             )
             edited = True
         except Exception as e:
@@ -719,7 +752,7 @@ async def help_nav_cb(client, query):
             await nav_msg.delete()
         except Exception:
             pass
-        await _try_send_photo(client, nav_msg.chat.id, HELP_IMG_URL, help_text, nav_kb)
+        await _try_send_help_media(client, nav_msg.chat.id, help_text, nav_kb)
 
 
 # ── Back to category list (page 1 or 2) ──────────────────────────────────────
@@ -735,7 +768,7 @@ async def help_back_cb(client, query):
     caption = _["help_1"].format(SUPPORT_CHAT)
 
     bk_msg = query.message
-    _preview = None if (bk_msg.photo or bk_msg.video) else HELP_IMG_URL
+    _preview = None if (bk_msg.photo or bk_msg.video) else HELP_VID_URL
     edited = await _raw_edit(client, bk_msg.chat.id, bk_msg.id, caption, keyboard, media_url=_preview)
 
     if not edited:
@@ -747,12 +780,13 @@ async def help_back_cb(client, query):
         except Exception:
             pass
 
-    if not edited:
+    if not edited and not bk_msg.photo and not bk_msg.video:
         try:
             await bk_msg.edit_text(
-                caption, reply_markup=keyboard,
+                f'<a href="{HELP_VID_URL}">\u200c</a>{caption}',
+                reply_markup=keyboard,
                 parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
+                disable_web_page_preview=False,
             )
             edited = True
         except Exception:
@@ -763,7 +797,7 @@ async def help_back_cb(client, query):
             await bk_msg.delete()
         except Exception:
             pass
-        await _try_send_photo(client, bk_msg.chat.id, HELP_IMG_URL, caption, keyboard)
+        await _try_send_help_media(client, bk_msg.chat.id, caption, keyboard)
 
 
 # ── Back to main start panel ──────────────────────────────────────────────────

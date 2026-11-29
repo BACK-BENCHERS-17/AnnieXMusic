@@ -63,7 +63,7 @@ _BRAND = ""
 
 
 def _ui_panel(title: str, rows: list, *, expandable: bool = False) -> str:
-    bar_open  = f"┌────── ˹ {title} ˼ ─── ⏤‌●"
+    bar_open  = f"┌────── ˹ <b><u>{title}</u></b> ˼ ─── ⏤‌●"
     bar_close = "└──────────────────●"
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     tag = "blockquote expandable" if expandable else "blockquote"
@@ -1653,7 +1653,7 @@ class Call:
                                     )
                                     _ap_caption = (
                                         f"<blockquote>"
-                                        f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> ᴀᴜᴛᴏᴘʟᴀʏ ˼ ──●\n'
+                                        f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
                                         f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
                                         f'┆\n'
                                         f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{ap_dur}</code>\n'
@@ -1755,7 +1755,7 @@ class Call:
                     )
                     _end_text = (
                         f"<blockquote>"
-                        f"┌── ˹ {_E_STAR} ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ ˼ ──●\n"
+                        f"┌── ˹ {_E_STAR} <b><u>ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ</u></b> ˼ ──●\n"
                         + (f"┆{_last_line}" if _last_short else "")
                         + f"┆{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>\n"
                         f"└───────────────●"

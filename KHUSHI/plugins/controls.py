@@ -459,7 +459,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             btn = stream_markup_timer(_, chat_id, "0:00", next_item.get("dur", "0:00"), autoplay_on=ap_on)
             new_cap = (
                 f"<blockquote>"
-                f'┌── ˹ {next_icon} ɴᴏᴡ ᴘʟᴀʏɪɴɢ ˼ ──●\n'
+                f'┌── ˹ {next_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
                 f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
                 f'┆\n'
                 f'┆{next_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
@@ -552,3 +552,67 @@ async def admin_control_cb(client, query: CallbackQuery, _):
 
     else:
         await query.answer("ᴜɴᴋɴᴏᴡɴ ᴀᴄᴛɪᴏɴ", show_alert=True)
+
+
+# ── /player — Interactive Player Panel ───────────────────────────────────────
+@app.on_message(
+    filters.command(["player", "cplayer"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
+)
+@AdminRightsCheck
+async def kplayer(_, message: Message, lang, chat_id):
+    check = db.get(chat_id)
+    if not check:
+        return await message.reply_text(_reply(f"{_EM['warn']} ɴᴏᴛʜɪɴɢ ɪꜱ ᴘʟᴀʏɪɴɢ ʀɪɢʜᴛ ɴᴏᴡ."))
+
+    now = check[0]
+    title = html.escape(str(now.get("title", "Unknown")).title()[:35])
+    dur_str = str(now.get("dur", "0:00"))
+    played = int(now.get("played", 0) or 0)
+    vid = now.get("vidid", "")
+    by = _safe_requester_html(now.get("by", "User"))
+    is_vid = str(now.get("streamtype", "audio")).lower() == "video"
+    kind = "ᴠɪᴅᴇᴏ" if is_vid else "ᴀᴜᴅɪᴏ"
+    icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_vid else '<emoji id="5994566609002303309">🎵</emoji>'
+    ap_on = await is_autoplay(chat_id)
+
+    from KHUSHI.utils.inline import stream_markup, stream_markup_timer
+    if int(now.get("seconds", 0) or 0) > 0:
+        btn = stream_markup_timer(lang, chat_id, seconds_to_min(played), dur_str, autoplay_on=ap_on)
+    else:
+        btn = stream_markup(lang, chat_id, autoplay_on=ap_on)
+
+    title_html = (
+        f"<a href='https://www.youtube.com/watch?v={vid}'>{title}</a>"
+        if vid and vid not in ("telegram", "soundcloud")
+        else title
+    )
+    cap = (
+        f"<blockquote>"
+        f'┌── ˹ {icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+        f'┆<emoji id="5039827436737397847">✨</emoji> <b>{title_html}</b>\n'
+        f'┆\n'
+        f'┆{icon} <b>ᴍᴏᴅᴇ :</b>  <code>{kind}</code>\n'
+        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(dur_str)}</code>\n'
+        f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {by}\n'
+        f"└───────────────●"
+        f"</blockquote>"
+    )
+    await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
+
+
+@app.on_callback_query(filters.regex("^AnonymousAdmin$") & ~BANNED_USERS)
+async def anon_admin_cb(_, query: CallbackQuery):
+    await query.answer(
+        "ʏᴏᴜ ᴀʀᴇ ᴀɴᴏɴʏᴍᴏᴜꜱ ᴀᴅᴍɪɴ.\n"
+        "ɢʀᴏᴜᴘ ꜱᴇᴛᴛɪɴɢꜱ → ᴀᴅᴍɪɴꜱ → ᴛᴜʀɴ ᴏꜰꜰ 'ʀᴇᴍᴀɪɴ ᴀɴᴏɴʏᴍᴏᴜꜱ' ᴛᴏ ᴜꜱᴇ ʙᴜᴛᴛᴏɴꜱ.",
+        show_alert=True,
+    )
+
+
+@app.on_callback_query(filters.regex("^stop_downloading$") & ~BANNED_USERS)
+async def stop_dl_cb(_, query: CallbackQuery):
+    await query.answer("ᴅᴏᴡɴʟᴏᴀᴅ ᴄᴀɴᴄᴇʟʟᴇᴅ", show_alert=False)
+    try:
+        await query.message.delete()
+    except Exception:
+        pass

@@ -21,7 +21,7 @@ _E_DOT       = '<emoji id="5972072533833289156">🔹</emoji>'
 
 
 def _panel(title: str, rows: list[str]) -> str:
-    bar_open  = f"┌────── ˹ {title} ˼ ─── ⏤‌●"
+    bar_open  = f"┌────── ˹ <b><u>{title}</u></b> ˼ ─── ⏤‌●"
     bar_close = "└──────────────────●"
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     return f"<blockquote>{body}</blockquote>"

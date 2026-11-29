@@ -53,7 +53,7 @@ async def _settings_text(chat_id: int, chat_title: str) -> str:
     safe_title = html.escape(chat_title or "Group")
     return (
         "<blockquote>"
-        f"┌────── ˹ {_E_GEAR} ꜱᴇᴛᴛɪɴɢs ˼ ─── ⏤‌●\n"
+        f"┌────── ˹ {_E_GEAR} <b><u>ꜱᴇᴛᴛɪɴɢs</u></b> ˼ ─── ⏤‌●\n"
         f"┆{_E_GLOBE} <b>ɢʀᴏᴜᴘ :</b> {safe_title}\n"
         f"┆{_E_USER} <b>ᴄʜᴀᴛ ɪᴅ :</b> <code>{chat_id}</code>\n"
         f"┆\n"
