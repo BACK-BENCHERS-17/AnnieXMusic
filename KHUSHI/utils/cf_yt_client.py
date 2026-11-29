@@ -8,7 +8,7 @@ import aiohttp
 try:
     from config import CF_YT_API_KEY as _DEFAULT_API_KEY, CF_YT_API_URL as _DEFAULT_API_URL
 except Exception:
-    _DEFAULT_API_URL = "https://api.khushi.eu.cc"
+    _DEFAULT_API_URL = "https://khushi-yt-worker-api.botxcore.workers.dev"
     _DEFAULT_API_KEY = "mine"
 
 
