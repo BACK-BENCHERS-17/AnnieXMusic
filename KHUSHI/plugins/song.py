@@ -15,6 +15,8 @@ from youtubesearchpython.__future__ import VideosSearch
 from KHUSHI import app
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+from KHUSHI.utils.draft_stream import new_draft_id, send_message_draft
+from KHUSHI.utils.formatters import time_to_seconds
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.ytdl_smart import get_base_ytdlp_opts, smart_download
 from config import BANNED_USERS
@@ -23,6 +25,7 @@ _SONG_DL_DIR = os.path.join(DOWNLOAD_DIR, "song_dl")
 os.makedirs(_SONG_DL_DIR, exist_ok=True)
 
 _pending: dict = {}
+_dm_pending: dict = {}
 _cf_client = CloudflareYouTubeClient()
 
 _EM = {
@@ -359,3 +362,283 @@ async def song_dl_cb(client, cb: CallbackQuery):
             os.remove(file_path)
         except Exception:
             pass
+
+
+# ── Direct DM Song Search & Download (Bot API sendMessageDraft animated) ─────
+
+async def _search_yt_list(query: str, limit: int = 5) -> list[dict]:
+    """Return up to `limit` YouTube results for DM quick-pick."""
+    results: list[dict] = []
+    try:
+        res = VideosSearch(query, limit=limit)
+        data = await res.next()
+        for item in (data or {}).get("result") or []:
+            vid_id = _extract_vid_id(item.get("link") or "") or item.get("id")
+            if not vid_id:
+                continue
+            results.append({
+                "vid_id": vid_id,
+                "title": item.get("title") or "Unknown",
+                "duration": item.get("duration") or "0:00",
+                "channel": (item.get("channel") or {}).get("name") or "Billi Music",
+                "url": item.get("link") or f"https://youtu.be/{vid_id}",
+                "thumbnail": ((item.get("thumbnails") or [{}])[0].get("url") or "").split("?")[0],
+            })
+    except Exception:
+        pass
+    if not results:
+        single = await _search_yt(query)
+        if single and single.get("vid_id"):
+            results.append(single)
+    return results[:limit]
+
+
+def _dm_picker_markup(key: int, items: list[dict]) -> InlineKeyboardMarkup:
+    rows = []
+    for idx, item in enumerate(items):
+        raw_title = str(item.get("title") or "Unknown").strip()
+        short_title = raw_title[:38] + ("…" if len(raw_title) > 38 else "")
+        rows.append([
+            InlineKeyboardButton(
+                text=short_title,
+                callback_data=f"dms_{key}_{idx}",
+                style="default",
+                icon_custom_emoji_id=ICONS["music"],
+            )
+        ])
+    rows.append([
+        InlineKeyboardButton(
+            text="ᴄʟᴏsᴇ",
+            callback_data=f"dms_{key}_close",
+            style="danger",
+            icon_custom_emoji_id=ICONS["close"],
+        )
+    ])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _expire_dm_picker(picker_msg: Message, key: int) -> None:
+    try:
+        await asyncio.sleep(600)
+        _dm_pending.pop(key, None)
+        try:
+            await picker_msg.delete()
+        except Exception:
+            pass
+    except asyncio.CancelledError:
+        raise
+
+
+async def _pulse_draft(chat_id: int, draft_id: int, prefix_html: str) -> None:
+    dots = ["...", "....", "..", "..."]
+    idx = 0
+    try:
+        while True:
+            ok = await send_message_draft(chat_id, draft_id, f"{prefix_html}{dots[idx % len(dots)]}")
+            if not ok and idx == 0:
+                break
+            idx += 1
+            await asyncio.sleep(0.75)
+    except asyncio.CancelledError:
+        raise
+
+
+async def _download_thumb(thumb_url: str, key: int) -> Optional[str]:
+    if not thumb_url:
+        return None
+    out_path = os.path.join(_SONG_DL_DIR, f"thumb_{key}.jpg")
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as cli:
+            r = await cli.get(thumb_url)
+            if r.status_code == 200 and r.content:
+                with open(out_path, "wb") as f:
+                    f.write(r.content)
+                return out_path
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+    return None
+
+
+@app.on_message(
+    filters.private & filters.text & ~BANNED_USERS & ~filters.regex(r"^[/\.\!]"),
+    group=5,
+)
+async def dm_direct_song_msg(client, message: Message):
+    """Handle direct song-name messages in bot DM with sendMessageDraft streaming."""
+    if not message.from_user or message.from_user.is_bot or message.via_bot:
+        return
+    query = (message.text or "").strip()
+    if len(query) < 2 or len(query) > 120:
+        return
+
+    chat_id = message.chat.id
+    draft_id = new_draft_id()
+    safe_query = html.escape(query[:60])
+
+    # Run YouTube search immediately in parallel with the animated draft text.
+    search_task = asyncio.create_task(_search_yt_list(query, limit=5))
+    draft_ok = await send_message_draft(chat_id, draft_id, "Analysing...")
+    if draft_ok:
+        await asyncio.sleep(0.4)
+        await send_message_draft(chat_id, draft_id, f"Oh, You want to download <b>{safe_query}</b>...")
+
+    items = await search_task
+    if not items:
+        await message.reply_text(
+            f"<blockquote>{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{safe_query}</b></blockquote>",
+            disable_web_page_preview=True,
+        )
+        return
+
+    if draft_ok:
+        await send_message_draft(chat_id, draft_id, "Found! Sending options...")
+        await asyncio.sleep(0.3)
+
+    key = message.id
+    _dm_pending[key] = {
+        "owner_id": message.from_user.id,
+        "chat_id": chat_id,
+        "items": items,
+    }
+    picker_text = (
+        f"<blockquote>"
+        f"┌── ˹ {_EM['audio']} <b>ꜰᴏᴜɴᴅ! ᴘɪᴄᴋ ᴀ sᴏɴɢ</b> ˼ ──●\n"
+        f"┆{_EM['dot']} <b>ǫᴜᴇʀʏ :</b> {safe_query}\n"
+        f"┆{_EM['wait']} <i>ᴛʜɪs ᴍᴇssᴀɢᴇ ᴡɪʟʟ ʙᴇ ᴅᴇʟᴇᴛᴇᴅ ɪɴ 10 ᴍɪɴᴜᴛᴇs</i>\n"
+        f"└───────────────●"
+        f"</blockquote>"
+    )
+    picker = await message.reply_text(
+        picker_text,
+        reply_markup=_dm_picker_markup(key, items),
+        disable_web_page_preview=True,
+    )
+    asyncio.create_task(_expire_dm_picker(picker, key))
+
+
+@app.on_callback_query(filters.regex(r"^dms_(-?\d+)_(\d+|close)$") & ~BANNED_USERS)
+async def dm_song_pick_cb(client, cb: CallbackQuery):
+    m = re.match(r"^dms_(-?\d+)_(\d+|close)$", cb.data)
+    if not m:
+        return await cb.answer()
+
+    key = int(m.group(1))
+    action = m.group(2)
+    entry = _dm_pending.get(key)
+
+    if action == "close":
+        _dm_pending.pop(key, None)
+        await cb.answer()
+        try:
+            await cb.message.delete()
+        except Exception:
+            pass
+        return
+
+    if not entry:
+        return await cb.answer("ᴛʜɪs ʟɪsᴛ ᴇxᴘɪʀᴇᴅ — sᴇɴᴅ ᴛʜᴇ sᴏɴɢ ɴᴀᴍᴇ ᴀɢᴀɪɴ.", show_alert=True)
+
+    if cb.from_user.id != entry["owner_id"]:
+        return await cb.answer("ᴛʜɪs ɪs ɴᴏᴛ ꜰᴏʀ ʏᴏᴜ.", show_alert=True)
+
+    idx = int(action)
+    items = entry.get("items") or []
+    if idx < 0 or idx >= len(items):
+        return await cb.answer("ɪɴᴠᴀʟɪᴅ sᴇʟᴇᴄᴛɪᴏɴ.", show_alert=True)
+
+    _dm_pending.pop(key, None)
+    await cb.answer()
+    try:
+        await cb.message.delete()
+    except Exception:
+        pass
+
+    item = items[idx]
+    chat_id = entry["chat_id"]
+    vid_id = item["vid_id"]
+    title = str(item.get("title") or "Unknown")
+    performer = str(item.get("channel") or "Billi Music")
+    dur_str = str(item.get("duration") or "0:00")
+    safe_title = html.escape(title)
+    safe_dur = html.escape(dur_str)
+
+    draft_id = new_draft_id()
+    pulse_task = asyncio.create_task(
+        _pulse_draft(chat_id, draft_id, f"Sending <b>{safe_title[:45]}</b>")
+    )
+
+    loop = asyncio.get_running_loop()
+    file_path = None
+    thumb_path = None
+    try:
+        dl_fut = loop.run_in_executor(None, _dl_yt, vid_id, "a_best")
+        thumb_fut = _download_thumb(item.get("thumbnail") or "", key)
+        file_path, thumb_path = await asyncio.gather(dl_fut, thumb_fut)
+    except asyncio.CancelledError:
+        pulse_task.cancel()
+        raise
+    except Exception:
+        file_path = None
+
+    pulse_task.cancel()
+    try:
+        await pulse_task
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        pass
+
+    if not file_path or not os.path.exists(file_path):
+        await client.send_message(
+            chat_id,
+            f"<blockquote>{_EM['err']} ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴘʟᴇᴀsᴇ ᴛʀʏ ᴀɢᴀɪɴ.</blockquote>",
+            disable_web_page_preview=True,
+        )
+        return
+
+    file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
+    if file_size_mb > 48:
+        try:
+            os.remove(file_path)
+        except Exception:
+            pass
+        await client.send_message(
+            chat_id,
+            f"<blockquote>{_EM['err']} ꜰɪʟᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ({file_size_mb:.1f} ᴍʙ &gt; 48 ᴍʙ).</blockquote>",
+            disable_web_page_preview=True,
+        )
+        return
+
+    caption_send = (
+        f"<blockquote>"
+        f"{_EM['audio']} <b>{safe_title}</b>\n"
+        f"{_EM['dot']} ᴅᴜʀᴀᴛɪᴏɴ: <code>{safe_dur}</code>\n"
+        f"{_EM['dot']} ʙʏ: {cb.from_user.mention}"
+        f"</blockquote>"
+    )
+    try:
+        await client.send_audio(
+            chat_id=chat_id,
+            audio=file_path,
+            caption=caption_send,
+            title=title,
+            performer=performer,
+            duration=max(0, time_to_seconds(dur_str)),
+            thumb=thumb_path if thumb_path and os.path.exists(thumb_path) else None,
+        )
+    except Exception as e:
+        await client.send_message(
+            chat_id,
+            f"<blockquote>{_EM['err']} sᴇɴᴅ ꜰᴀɪʟᴇᴅ: <code>{html.escape(type(e).__name__)}</code></blockquote>",
+            disable_web_page_preview=True,
+        )
+    finally:
+        for p in (file_path, thumb_path):
+            if p:
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass

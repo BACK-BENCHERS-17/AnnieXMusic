@@ -41,6 +41,7 @@ from KHUSHI.utils.database import (
     remove_served_chat,
 )
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
+from KHUSHI.utils.draft_stream import stream_draft_sequence
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
@@ -268,6 +269,15 @@ async def khushi_start_private(client, message: Message):
         return
 
     # ── Normal /start ─────────────────────────────────────────────────────────
+    await stream_draft_sequence(
+        message.chat.id,
+        [
+            "Started...",
+            "Hey, Welcome to <b>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</b>",
+            "Listen to free music in Telegram VCs &amp; download songs right here!",
+        ],
+        delay=0.45,
+    )
     caption = (
         START_TEXT.format(mention=message.from_user.mention, bot=app.mention)
     )
@@ -275,6 +285,17 @@ async def khushi_start_private(client, message: Message):
     sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
+    try:
+        await client.send_message(
+            message.chat.id,
+            (
+                f"<blockquote>{_MUSIC} <b>ꜱᴇɴᴅ ᴛʜᴇ ꜱᴏɴɢ ɴᴀᴍᴇ ᴅɪʀᴇᴄᴛʟʏ ɪɴ ᴛʜɪꜱ ᴄʜᴀᴛ</b>, "
+                "ɪ'ʟʟ ᴅᴏᴡɴʟᴏᴀᴅ ɪᴛ ꜰᴏʀ ʏᴏᴜ, ᴏʀ ᴜꜱᴇ <code>/play [ꜱᴏɴɢ ɴᴀᴍᴇ]</code> ɪɴ ᴀ ɢʀᴏᴜᴘ.</blockquote>"
+            ),
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        pass
 
 
 @app.on_message(filters.command(["start"]) & filters.group & ~BANNED_USERS)
