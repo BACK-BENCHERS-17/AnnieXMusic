@@ -1,7 +1,9 @@
 import asyncio
-import json
+import os
 import re
+import tempfile
 import time
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
 import yt_dlp
@@ -9,44 +11,103 @@ from pyrogram.enums import MessageEntityType
 from pyrogram.types import Message
 from youtubesearchpython.__future__ import VideosSearch
 
-from KHUSHI.utils.database import is_on_off
-from KHUSHI.utils.downloader import download_audio_concurrent, extract_video_id, fast_get_stream, yt_dlp_download
+from KHUSHI.core.dir import DOWNLOAD_DIR
+from KHUSHI.logger_setup import LOGGER
+from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+from KHUSHI.utils.downloader import extract_video_id, fast_get_stream, yt_dlp_download
 from KHUSHI.utils.errors import capture_internal_err
 from KHUSHI.utils.formatters import time_to_seconds
 from KHUSHI.utils.tuning import YTDLP_TIMEOUT, YOUTUBE_META_MAX, YOUTUBE_META_TTL
-from KHUSHI.utils.yt_api import yt_api_search, yt_api_video_details, is_api_available
-from KHUSHI.logger_setup import LOGGER
+from KHUSHI.utils.yt_api import is_api_available, yt_api_search, yt_api_video_details
+from KHUSHI.utils.ytdl_smart import _find_cookie_file
 
 _cache: Dict[str, Tuple[float, List[Dict]]] = {}
 _cache_lock = asyncio.Lock()
 _formats_cache: Dict[str, Tuple[float, List[Dict], str]] = {}
 _formats_lock = asyncio.Lock()
+_cookie_file_cache: Optional[str] = None
+
+cf_client = CloudflareYouTubeClient()
+
+
+def _resolve_cookie_file() -> Optional[str]:
+    global _cookie_file_cache
+    smart_cookie = _find_cookie_file()
+    if smart_cookie:
+        return smart_cookie
+
+    if _cookie_file_cache and Path(_cookie_file_cache).is_file():
+        return _cookie_file_cache
+
+    explicit_path = os.getenv("YT_COOKIEFILE", "").strip()
+    if explicit_path and Path(explicit_path).is_file():
+        _cookie_file_cache = explicit_path
+        return _cookie_file_cache
+
+    raw_cookies = os.getenv("YT_COOKIES", "").strip()
+    if not raw_cookies:
+        return None
+
+    normalized = raw_cookies.replace("\\n", "\n")
+    fd, path = tempfile.mkstemp(prefix="khushi_yt_cookies_", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as fp:
+        fp.write(normalized)
+        if not normalized.endswith("\n"):
+            fp.write("\n")
+    _cookie_file_cache = path
+    return _cookie_file_cache
+
+
+def _format_duration_str(raw_duration: Union[int, float, str, None]) -> Tuple[Optional[str], int]:
+    if isinstance(raw_duration, (int, float)):
+        secs = max(0, int(raw_duration))
+        hrs, rem = divmod(secs, 3600)
+        mins, s = divmod(rem, 60)
+        text = f"{hrs}:{mins:02d}:{s:02d}" if hrs > 0 else f"{mins}:{s:02d}"
+        return text, secs
+    if isinstance(raw_duration, str) and raw_duration.strip():
+        return raw_duration.strip(), int(time_to_seconds(raw_duration.strip()) or 0)
+    return None, 0
 
 
 def _ydl_base_opts() -> Dict:
-    return {
+    opts: Dict = {
         "quiet": True,
         "no_warnings": True,
         "nocheckcertificate": True,
         "geo_bypass": True,
         "source_address": "0.0.0.0",
-        "extractor_args": {
+        "remote_components": ["ejs:github"],
+    }
+
+    cookie_file = _resolve_cookie_file()
+    if cookie_file:
+        opts["cookiefile"] = cookie_file
+        opts["extractor_args"] = {
             "youtube": {
-                "player_client": ["ios", "mweb", "android_vr"],
+                "player_client": ["tv_samsung", "web_embedded", "web"],
                 "skip": ["hls", "translated_subs"],
             }
-        },
-        "http_headers": {
-            "User-Agent": "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
-        },
-    }
+        }
+    else:
+        opts["extractor_args"] = {
+            "youtube": {
+                "player_client": ["ios_producer", "android", "tv_samsung", "web"],
+                "skip": ["hls", "translated_subs"],
+            }
+        }
+
+    proxy = (os.getenv("YT_PROXY") or os.getenv("YTDL_PROXY") or "").strip()
+    if proxy:
+        opts["proxy"] = proxy
+
+    return opts
 
 
 def _extract_info_sync(link: str, opts: Optional[Dict] = None) -> Optional[Dict]:
     final_opts = _ydl_base_opts()
     if link.startswith("ytsearch"):
         final_opts.pop("extractor_args", None)
-        final_opts.pop("http_headers", None)
     if opts:
         final_opts.update(opts)
     with yt_dlp.YoutubeDL(final_opts) as ydl:
@@ -80,67 +141,13 @@ def _best_token_result(query: str, entries: List[Dict]) -> Optional[Dict]:
     if not entries or not query_tokens:
         return None
 
-    def score(entry: Dict) -> tuple[int, int, int]:
+    def score(entry: Dict) -> Tuple[int, int, int]:
         title = re.sub(r"[^a-z0-9]", "", (entry.get("title") or "").lower())
         matched_indexes = [index for index, token in enumerate(query_tokens) if token in title]
         return len(matched_indexes), max(matched_indexes, default=-1), -len(title)
 
     best = max(entries, key=score)
     return best if score(best)[0] else None
-
-
-@capture_internal_err
-async def cached_youtube_search(query: str) -> List[Dict]:
-    key = f"q:{query}"
-    now = time.time()
-    async with _cache_lock:
-        if key in _cache:
-            ts, val = _cache[key]
-            if now - ts < YOUTUBE_META_TTL:
-                return val
-            _cache.pop(key, None)
-        if len(_cache) > YOUTUBE_META_MAX:
-            _cache.clear()
-
-    # ── Check MongoDB persistent search cache (survives restarts) ─────────────
-    try:
-        from KHUSHI.utils.url_cache import get_search as _get_search, put_search as _put_search
-        mongo_hit = await _get_search(key)
-        if mongo_hit:
-            async with _cache_lock:
-                _cache[key] = (now, mongo_hit)
-            return mongo_hit
-    except Exception:
-        _get_search = None
-        _put_search = None
-
-    result = []
-
-    if is_api_available():
-        try:
-            api_results = await yt_api_search(query, max_results=5)
-            if api_results:
-                result = _normalize_api_results(api_results)
-        except Exception:
-            pass
-
-    if not result:
-        try:
-            data = await VideosSearch(query, limit=1).next()
-            result = data.get("result", [])
-        except Exception:
-            result = []
-
-    if result:
-        async with _cache_lock:
-            _cache[key] = (now, result)
-        try:
-            if _put_search:
-                import asyncio as _asyncio
-                _asyncio.create_task(_put_search(key, result))
-        except Exception:
-            pass
-    return result
 
 
 def _normalize_api_results(api_results: List[Dict]) -> List[Dict]:
@@ -162,6 +169,65 @@ def _normalize_api_results(api_results: List[Dict]) -> List[Dict]:
             }
         )
     return normalized
+
+
+@capture_internal_err
+async def cached_youtube_search(query: str) -> List[Dict]:
+    key = f"q:{query}"
+    now = time.time()
+    async with _cache_lock:
+        if key in _cache:
+            ts, val = _cache[key]
+            if now - ts < YOUTUBE_META_TTL:
+                return val
+            _cache.pop(key, None)
+        if len(_cache) > YOUTUBE_META_MAX:
+            _cache.clear()
+
+    # ── Check MongoDB persistent search cache (survives restarts) ─────────────
+    try:
+        from KHUSHI.utils.url_cache import get_search as _get_search, put_search as _put_search
+
+        mongo_hit = await _get_search(key)
+        if mongo_hit:
+            async with _cache_lock:
+                _cache[key] = (now, mongo_hit)
+            return mongo_hit
+    except Exception:
+        _put_search = None
+
+    result: List[Dict] = []
+
+    if cf_client.is_configured:
+        try:
+            result = await cf_client.search(query, limit=5)
+        except Exception as err:
+            LOGGER(__name__).warning(f"CF Worker search failed, falling back: {err}")
+
+    if not result and is_api_available():
+        try:
+            api_results = await yt_api_search(query, max_results=5)
+            if api_results:
+                result = _normalize_api_results(api_results)
+        except Exception:
+            pass
+
+    if not result:
+        try:
+            data = await VideosSearch(query, limit=1).next()
+            result = data.get("result", [])
+        except Exception:
+            result = []
+
+    if result:
+        async with _cache_lock:
+            _cache[key] = (now, result)
+        try:
+            if _put_search:
+                asyncio.create_task(_put_search(key, result))
+        except Exception:
+            pass
+    return result
 
 
 class YouTubeAPI:
@@ -199,6 +265,13 @@ class YouTubeAPI:
     @capture_internal_err
     async def _fetch_video_info(self, query: str, *, use_cache: bool = True) -> Optional[Dict]:
         q = self._prepare_link(query)
+
+        if cf_client.is_configured:
+            try:
+                return await cf_client.info(q)
+            except Exception as err:
+                LOGGER(__name__).warning(f"CF Worker info failed, falling back: {err}")
+
         if q.startswith("http"):
             info = await _extract_info(q, {"skip_download": True})
             if not info:
@@ -208,18 +281,27 @@ class YouTubeAPI:
 
                     info = await asyncio.to_thread(smart_extract_url, video_id)
             if info:
-                duration = int(info.get("duration") or 0)
+                dt, _ = _format_duration_str(info.get("duration"))
                 return {
                     "id": info.get("id", ""),
                     "title": info.get("title", ""),
-                    "duration": f"{duration // 60}:{duration % 60:02d}",
+                    "duration": dt or "0:00",
                     "thumbnail": info.get("thumbnail", ""),
+                    "webpage_url": info.get("webpage_url", q),
                 }
+
         if use_cache and not q.startswith("http"):
+            res = await cached_youtube_search(q)
+            if res:
+                return res[0]
+
             info = await _extract_info(f"ytsearch1:{q}", {"skip_download": True})
             entries = (info or {}).get("entries") or []
             if entries:
+                dt, _ = _format_duration_str(entries[0].get("duration"))
+                entries[0]["duration"] = dt
                 return entries[0]
+
             token_entries = []
             for token in q.split():
                 if len(token) < 3:
@@ -228,21 +310,36 @@ class YouTubeAPI:
                 token_entries.extend((token_info or {}).get("entries") or [])
             token_match = _best_token_result(q, token_entries)
             if token_match:
+                dt, _ = _format_duration_str(token_match.get("duration"))
+                token_match["duration"] = dt
                 return token_match
-            res = await cached_youtube_search(q)
-            if res:
-                return res[0]
-            api_results = await yt_api_search(q, max_results=1)
-            if api_results:
-                return _normalize_api_results(api_results)[0]
+
+            if is_api_available():
+                try:
+                    api_results = await yt_api_search(q, max_results=1)
+                    if api_results:
+                        return _normalize_api_results(api_results)[0]
+                except Exception:
+                    pass
             return None
-        data = await VideosSearch(q, limit=1).next()
-        result = data.get("result", [])
-        return result[0] if result else None
+
+        try:
+            data = await VideosSearch(q, limit=1).next()
+            result = data.get("result", [])
+            return result[0] if result else None
+        except Exception:
+            return None
 
     @capture_internal_err
     async def is_live(self, link: str) -> bool:
-        info = await _extract_info(self._prepare_link(link), {"skip_download": True})
+        prepared = self._prepare_link(link)
+        if cf_client.is_configured:
+            try:
+                info = await cf_client.info(prepared)
+                return bool(info.get("is_live"))
+            except Exception:
+                pass
+        info = await _extract_info(prepared, {"skip_download": True})
         return bool(info and info.get("is_live"))
 
     async def check_live(self, link: str) -> bool:
@@ -261,27 +358,39 @@ class YouTubeAPI:
     @capture_internal_err
     async def details(self, link: str, videoid: Union[str, bool, None] = None) -> Tuple[str, Optional[str], int, str, str]:
         prepared = self._prepare_link(link, videoid)
-        info = None
+        if cf_client.is_configured:
+            try:
+                info = await cf_client.info(prepared)
+                return (
+                    info.get("title", ""),
+                    info.get("duration"),
+                    int(info.get("duration_sec") or 0),
+                    (info.get("thumb") or "").split("?")[0],
+                    info.get("id", ""),
+                )
+            except Exception as err:
+                LOGGER(__name__).warning(f"CF Worker details failed, falling back: {err}")
+
         if is_api_available():
             try:
                 vid = extract_video_id(prepared)
                 if vid:
                     api_info = await yt_api_video_details(vid)
                     if api_info:
-                        title = api_info.get("title", "")
-                        dt = api_info.get("duration")
-                        ds = int(api_info.get("duration_sec") or time_to_seconds(dt) or 0)
+                        dt, ds = _format_duration_str(api_info.get("duration_sec") or api_info.get("duration"))
                         thumb = (api_info.get("thumb") or "").split("?")[0]
-                        return title, dt, ds, thumb, api_info.get("id", vid)
+                        return api_info.get("title", ""), dt, ds, thumb, api_info.get("id", vid)
             except Exception:
                 pass
+
         info = await self._fetch_video_info(prepared)
         if not info:
             LOGGER(__name__).warning(f"YouTube metadata lookup returned no result for: {prepared[:160]}")
             raise ValueError("Video not found")
-        dt = info.get("duration")
-        ds = int(time_to_seconds(dt)) if dt else 0
-        thumb = (info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")).split("?")[0]
+        dt, ds = _format_duration_str(info.get("duration_sec") or info.get("duration"))
+        thumb = (
+            info.get("thumb") or info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")
+        ).split("?")[0]
         return info.get("title", ""), dt, ds, thumb, info.get("id", "")
 
     @capture_internal_err
@@ -292,17 +401,33 @@ class YouTubeAPI:
     @capture_internal_err
     async def duration(self, link: str, videoid: Union[str, bool, None] = None) -> Optional[str]:
         info = await self._fetch_video_info(self._prepare_link(link, videoid))
-        return info.get("duration") if info else None
+        if not info:
+            return None
+        dt, _ = _format_duration_str(info.get("duration"))
+        return dt
 
     @capture_internal_err
     async def thumbnail(self, link: str, videoid: Union[str, bool, None] = None) -> str:
         info = await self._fetch_video_info(self._prepare_link(link, videoid))
-        return (info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")).split("?")[0] if info else ""
+        return (
+            (info.get("thumb") or info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")).split("?")[0]
+            if info
+            else ""
+        )
 
     @capture_internal_err
     async def video(self, link: str, videoid: Union[str, bool, None] = None) -> Tuple[int, str]:
+        prepared = self._prepare_link(link, videoid)
+        if cf_client.is_configured:
+            try:
+                stream_url = await cf_client.get_stream_url(prepared, media_type="video", prefer_proxy=True)
+                if stream_url:
+                    return 1, stream_url
+            except Exception as err:
+                LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
+
         info = await _extract_info(
-            self._prepare_link(link, videoid),
+            prepared,
             {
                 "format": "best[height<=?720][width<=?1280]/best",
                 "skip_download": True,
@@ -340,22 +465,25 @@ class YouTubeAPI:
             ydl_info = await _extract_info(prepared, {"skip_download": True})
             if not ydl_info:
                 raise ValueError("Track not found")
+            dt, _ = _format_duration_str(ydl_info.get("duration"))
             thumb = (ydl_info.get("thumbnail") or "").split("?")[0]
-            duration_val = ydl_info.get("duration")
             details = {
                 "title": ydl_info.get("title", ""),
                 "link": ydl_info.get("webpage_url", prepared),
                 "vidid": ydl_info.get("id", ""),
-                "duration_min": str(duration_val) if isinstance(duration_val, str) else None,
+                "duration_min": dt,
                 "thumb": thumb,
             }
             return details, ydl_info.get("id", "")
-        thumb = (info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")).split("?")[0]
+        dt, _ = _format_duration_str(info.get("duration"))
+        thumb = (
+            info.get("thumb") or info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")
+        ).split("?")[0]
         details = {
             "title": info.get("title", ""),
             "link": info.get("webpage_url", prepared),
             "vidid": info.get("id", ""),
-            "duration_min": info.get("duration") if isinstance(info.get("duration"), str) else None,
+            "duration_min": dt,
             "thumb": thumb,
         }
         return details, info.get("id", "")
@@ -370,46 +498,34 @@ class YouTubeAPI:
             if cached and now - cached[0] < YOUTUBE_META_TTL:
                 return cached[1], cached[2]
 
-        opts = {
-            "quiet": True,
-            "nocheckcertificate": True,
-            "source_address": "0.0.0.0",
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["tv", "web_embedded", "web_creator", "android_vr"],
-                    "skip": ["hls", "translated_subs"],
-                }
-            },
-            "http_headers": {
-                "User-Agent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/6.0 TV Safari/538.1",
-            },
-        }
         out: List[Dict] = []
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = await asyncio.wait_for(asyncio.to_thread(ydl.extract_info, link, False), timeout=YTDLP_TIMEOUT)
-                for fmt in info.get("formats", []):
-                    if "dash" in str(fmt.get("format", "")).lower():
-                        continue
-                    if not any(k in fmt for k in ("filesize", "filesize_approx")):
-                        continue
-                    if not all(k in fmt for k in ("format", "format_id", "ext", "format_note")):
-                        continue
-                    size = fmt.get("filesize") or fmt.get("filesize_approx")
-                    if not size:
-                        continue
-                    out.append(
-                        {
-                            "format": fmt["format"],
-                            "filesize": size,
-                            "format_id": fmt["format_id"],
-                            "ext": fmt["ext"],
-                            "format_note": fmt["format_note"],
-                            "yturl": link,
-                        }
-                    )
-        except Exception:
-            pass
+        if cf_client.is_configured:
+            try:
+                data = await cf_client.formats(link)
+                out = data.get("formats", [])
+            except Exception as err:
+                LOGGER(__name__).warning(f"CF Worker formats failed, falling back: {err}")
+
+        if not out:
+            info = await _extract_info(link, {"skip_download": True})
+            for fmt in (info or {}).get("formats", []):
+                if "dash" in str(fmt.get("format", "")).lower():
+                    continue
+                size = fmt.get("filesize") or fmt.get("filesize_approx")
+                if not size:
+                    continue
+                if not all(k in fmt for k in ("format", "format_id", "ext", "format_note")):
+                    continue
+                out.append(
+                    {
+                        "format": fmt["format"],
+                        "filesize": size,
+                        "format_id": fmt["format_id"],
+                        "ext": fmt["ext"],
+                        "format_note": fmt["format_note"],
+                        "yturl": link,
+                    }
+                )
 
         async with _formats_lock:
             if len(_formats_cache) > YOUTUBE_META_MAX:
@@ -420,15 +536,18 @@ class YouTubeAPI:
 
     @capture_internal_err
     async def slider(self, link: str, query_type: int, videoid: Union[str, bool, None] = None) -> Tuple[str, Optional[str], str, str]:
-        data = await VideosSearch(self._prepare_link(link, videoid), limit=10).next()
-        results = data.get("result", [])
+        prepared = self._prepare_link(link, videoid)
+        results = await cf_client.search(prepared, limit=10) if cf_client.is_configured else []
+        if not results:
+            data = await VideosSearch(prepared, limit=10).next()
+            results = data.get("result", [])
         if not results or query_type >= len(results):
             raise IndexError(f"Query type index {query_type} out of range (found {len(results)} results)")
         r = results[query_type]
         return (
             r.get("title", ""),
             r.get("duration"),
-            r.get("thumbnails", [{}])[0].get("url", "").split("?")[0],
+            (r.get("thumbnail") or r.get("thumbnails", [{}])[0].get("url", "")).split("?")[0],
             r.get("id", ""),
         )
 
@@ -446,12 +565,30 @@ class YouTubeAPI:
         title: Union[bool, str, None] = None,
     ) -> Union[Tuple[str, Optional[bool]], Tuple[None, None]]:
         link = self._prepare_link(link, videoid)
+        fmt_id = str(format_id) if isinstance(format_id, str) and format_id else None
+        title_str = str(title) if isinstance(title, str) and title else None
 
         if songvideo:
+            if cf_client.is_configured:
+                try:
+                    p = await cf_client.download_file(
+                        link, download_dir=DOWNLOAD_DIR, media_type="video", format_id=fmt_id, title=title_str
+                    )
+                    return p, True
+                except Exception as err:
+                    LOGGER(__name__).warning(f"CF Worker songvideo download failed, falling back: {err}")
             p = await yt_dlp_download(link, type="song_video", format_id=format_id, title=title)
             return (p, True) if p else (None, None)
 
         if songaudio:
+            if cf_client.is_configured:
+                try:
+                    p = await cf_client.download_file(
+                        link, download_dir=DOWNLOAD_DIR, media_type="audio", format_id=fmt_id, title=title_str
+                    )
+                    return p, True
+                except Exception as err:
+                    LOGGER(__name__).warning(f"CF Worker songaudio download failed, falling back: {err}")
             p = await yt_dlp_download(link, type="song_audio", format_id=format_id, title=title)
             return (p, True) if p else (None, None)
 
@@ -461,12 +598,30 @@ class YouTubeAPI:
                 if status == 1:
                     return stream_url, None
                 raise ValueError("Unable to fetch live stream link")
+            if cf_client.is_configured:
+                try:
+                    stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
+                    if stream_url:
+                        return stream_url, False
+                except Exception as err:
+                    LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
             p = await yt_dlp_download(link, type="video")
             return (p, True) if p else (None, None)
 
+        if cf_client.is_configured:
+            try:
+                stream_url = await cf_client.get_stream_url(link, media_type="audio", prefer_proxy=True)
+                if stream_url:
+                    return stream_url, False
+            except Exception as err:
+                LOGGER(__name__).warning(f"CF Worker audio stream failed, falling back: {err}")
+
         vid = extract_video_id(link)
-        p = await fast_get_stream(vid)
-        if p:
-            is_local = not p.startswith("http")
-            return (p, is_local)
-        return (None, None)
+        if vid:
+            p = await fast_get_stream(vid)
+            if p:
+                is_local = not p.startswith("http")
+                return (p, is_local)
+
+        p = await yt_dlp_download(link, type="audio", title=title)
+        return (p, True) if p else (None, None)

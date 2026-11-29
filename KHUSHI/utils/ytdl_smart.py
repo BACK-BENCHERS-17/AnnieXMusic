@@ -61,64 +61,64 @@ def _js_runtimes() -> Dict:
 
 # ── Proxy ─────────────────────────────────────────────────────────────────────
 _PROXY = (
-    os.environ.get("YTDL_PROXY")
+    os.environ.get("YT_PROXY")
+    or os.environ.get("YTDL_PROXY")
     or os.environ.get("HTTPS_PROXY")
     or os.environ.get("HTTP_PROXY")
     or ""
 )
 
 # ── YouTube player clients (2026 verified working order) ──────────────────────
-# Sources:
-#   _DEFAULT_CLIENTS      = ['android_vr', 'web_safari']  (yt-dlp 2026.03.17)
-#   _DEFAULT_JSLESS_CLIENTS = ['android_vr']
-#   tv_embedded / ios_downgraded removed Jan 2026 — DO NOT USE
 ALL_CLIENTS: List[str] = [
-    "android_vr",    # PRIMARY — jsless, no PO token, works on cloud IPs
-    "web_safari",    # SECONDARY — needs Node.js for signature, but reliable
-    "ios",           # Good fallback — iPhone app UA
+    "ios_producer",  # PRIMARY — jsless, direct mp4/m4a URLs
     "android",       # Android app client
+    "ios",           # iPhone app UA
+    "android_vr",    # Oculus Quest fallback
+    "tv_samsung",    # Smart TV (supports cookies + Node/EJS signature solving)
+    "web_safari",    # Safari UA (needs Node.js for signature)
     "mweb",          # Mobile web
-    "web_creator",   # YouTube Studio — fewer restrictions
+    "web_creator",   # YouTube Studio
     "web",           # Desktop web (needs Node.js)
-    "tv",            # Smart TV (may need PO token on some videos)
+    "tv",            # Smart TV
 ]
 
 _CLIENT_UA: Dict[str, str] = {
+    "ios_producer": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
     "android_vr": (
-        "Mozilla/5.0 (Linux; Android 14; Oculus Quest 3) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/35.0.0 "
-        "VR SamsungBrowser/4.0 Chrome/124.0.6367.118 Mobile Safari/537.36"
+        "com.google.android.apps.youtube.vr.oculus/1.65.10 "
+        "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     ),
     "web_safari": (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4_1) "
-        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.5 Safari/605.1.15,gzip(gfe)"
     ),
-    "ios": "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)",
-    "android": (
-        "com.google.android.youtube/19.29.37 (Linux; U; Android 14; "
-        "en_US; Pixel 8; Build/AP2A.240805.005; Cronet/113.0.5672.24)"
-    ),
+    "ios": "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    "android": "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
     "mweb": (
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)"
     ),
     "web_creator": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.6367.118 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     ),
     "web": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.6367.118 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "tv_samsung": (
+        "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 "
+        "(KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
     ),
     "tv": (
-        "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/538.1 "
-        "(KHTML, like Gecko) Version/6.0 TV Safari/538.1"
+        "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold "
+        "(unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"
     ),
 }
-_DEFAULT_UA = _CLIENT_UA["android_vr"]
+_DEFAULT_UA = _CLIENT_UA["ios_producer"]
 
 # Clients that work WITHOUT a JS runtime (Node.js not needed)
-_JSLESS_CLIENTS = {"android_vr", "ios", "android", "mweb"}
+_JSLESS_CLIENTS = {"ios_producer", "android_vr", "ios", "android", "mweb"}
 
 # ── Piped instances (ultra-fast YouTube proxy, ~200-500ms) ────────────────────
 _PIPED_INSTANCES = [
@@ -234,6 +234,27 @@ def _find_cookie_file() -> Optional[str]:
             return _cookie_cache
 
     _cookie_ts = now
+
+    explicit_cookie_path = os.environ.get("YT_COOKIEFILE", "").strip()
+    if explicit_cookie_path and os.path.exists(explicit_cookie_path) and os.path.getsize(explicit_cookie_path) > 10:
+        _cookie_cache = explicit_cookie_path
+        return explicit_cookie_path
+
+    raw_cookies = os.environ.get("YT_COOKIES", "").strip()
+    if raw_cookies:
+        tmp = "/tmp/youtube_cookies.txt"
+        try:
+            normalized = raw_cookies.replace("\\n", "\n")
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(normalized)
+                if not normalized.endswith("\n"):
+                    f.write("\n")
+            if os.path.getsize(tmp) > 10:
+                _cookie_cache = tmp
+                _log.info("[SmartYTDL] Using cookies from YT_COOKIES env var")
+                return tmp
+        except Exception as e:
+            _log.warning(f"[SmartYTDL] YT_COOKIES write failed: {e}")
 
     b64 = os.environ.get("YOUTUBE_COOKIES_B64", "").strip()
     if b64:
@@ -381,6 +402,7 @@ def _opts(client: str, cookie_file: Optional[str] = None) -> Dict:
     }
     if runtimes:
         o["js_runtimes"] = runtimes
+        o["remote_components"] = ["ejs:github"]
     if cookie_file:
         o["cookiefile"] = cookie_file
     if _PROXY:
@@ -446,8 +468,8 @@ def _direct_extract(vid: str) -> Optional[Dict]:
     Extract stream URL using android_vr first (jsless, no cookies, no bot-detection wall).
     Falls back to unrestricted yt-dlp if android_vr fails (e.g. format not available).
     """
-    # PRIMARY: android_vr — jsless, no PO token, bypasses "Sign in to confirm" entirely
-    res = _client_extract(vid, "android_vr", None)
+    # PRIMARY: ios_producer — jsless, direct m4a/mp4 URLs
+    res = _client_extract(vid, "ios_producer", None)
     if res:
         return res
 
@@ -488,11 +510,11 @@ def _direct_download(vid: str, out_dir: str, fmt: str,
     Falls back to unrestricted yt-dlp if android_vr fails.
     android_vr is the default yt-dlp client in 2026 and works on cloud IPs without cookies.
     """
-    # PRIMARY: android_vr — fastest, no "Sign in" wall, works on cloud IPs
-    p = _client_download(vid, "android_vr", out_dir, fmt, None)
+    # PRIMARY: ios_producer — fastest cookieless client
+    p = _client_download(vid, "ios_producer", out_dir, fmt, None)
     if p:
-        _log.info(f"[SmartYTDL] android_vr direct_download ok: {p}")
-        _registry.mark_ok("android_vr")
+        _log.info(f"[SmartYTDL] ios_producer direct_download ok: {p}")
+        _registry.mark_ok("ios_producer")
         return p
 
     # SECONDARY: unrestricted (no extractor_args) — yt-dlp auto-selects
@@ -510,6 +532,9 @@ def _direct_download(vid: str, out_dir: str, fmt: str,
         "socket_timeout":     10,
         "retries":            1,
     }
+    if _NODE_PATH:
+        o["js_runtimes"] = _js_runtimes()
+        o["remote_components"] = ["ejs:github"]
     if cookie_file:
         o["cookiefile"] = cookie_file
     if _PROXY:
@@ -670,11 +695,11 @@ def turbo_extract(vid: str) -> Optional[Dict]:
         "format_sort":        ["abr", "ext:m4a:0"],
         "extractor_args": {
             "youtube": {
-                "player_client": ["android_vr"],
+                "player_client": ["ios_producer"],
                 "skip": ["hls", "translated_subs", "dash"],
             }
         },
-        "http_headers": {"User-Agent": _CLIENT_UA["android_vr"]},
+        "http_headers": {"User-Agent": _CLIENT_UA["ios_producer"]},
     }
     if _PROXY:
         o["proxy"] = _PROXY
@@ -713,19 +738,19 @@ def smart_extract_url(vid: str) -> Optional[Dict]:
     # no extra latency.
     wave1 = [
         lambda: piped_extract(vid),                                        # ~200-500ms — no yt-dlp at all
-        lambda: turbo_extract(vid),                                        # ~0.6-1.5s  — android_vr tight opts
-        (lambda c: lambda: _client_extract(vid, c, None))("ios"),
+        lambda: turbo_extract(vid),                                        # ~0.6-1.5s  — ios_producer tight opts
         (lambda c: lambda: _client_extract(vid, c, None))("android"),
-        (lambda c: lambda: _client_extract(vid, c, None))("mweb"),
+        (lambda c: lambda: _client_extract(vid, c, None))("ios"),
+        (lambda c: lambda: _client_extract(vid, c, None))("android_vr"),
     ]
     _log.info(f"[SmartYTDL] Wave-1 racing 5 sources (Piped+4 yt-dlp) for {vid}")
-    winner = _race(wave1, timeout=3.0)
+    winner = _race(wave1, timeout=3.5)
     if winner:
         winning_client = winner["client"]
         if winning_client in ALL_CLIENTS:
             _registry.mark_ok(winning_client)
         elif winning_client == "turbo":
-            _registry.mark_ok("android_vr")
+            _registry.mark_ok("ios_producer")
         _log.info(f"[SmartYTDL] Wave-1 client='{winning_client}' won for {vid}")
         return winner
 
@@ -734,12 +759,12 @@ def smart_extract_url(vid: str) -> Optional[Dict]:
     if _NODE_PATH:
         wave2 += [
             (lambda c: lambda: _client_extract(vid, c, cookie_file))(c)
-            for c in ("web_safari", "web_creator", "web", "tv")
+            for c in ("tv_samsung", "web_safari", "web_creator", "web", "tv")
         ]
-    if cookie_file:
+    elif cookie_file:
         wave2 += [
             (lambda c: lambda: _client_extract(vid, c, cookie_file))(c)
-            for c in ("android_vr", "ios", "android")
+            for c in ("mweb", "tv_samsung", "tv")
         ]
     # Always have Invidious in the wave too — sometimes it beats yt-dlp
     wave2.append(lambda: _invidious_extract(vid))
@@ -846,6 +871,9 @@ def get_base_ytdlp_opts(out_dir: str) -> Dict:
         "socket_timeout":     30,
         "retries":            3,
     }
+    if _NODE_PATH:
+        o["js_runtimes"] = _js_runtimes()
+        o["remote_components"] = ["ejs:github"]
     if _PROXY:
         o["proxy"] = _PROXY
     return o
@@ -853,7 +881,7 @@ def get_base_ytdlp_opts(out_dir: str) -> Dict:
 
 def get_stream_opts() -> Dict:
     # Do NOT pass cookies — expired/invalid cookies cause "tv downgraded" client
-    # which returns only image formats. Cookieless android_vr works reliably.
+    # which returns only image formats. Cookieless clients avoid downgraded formats.
     o = {
         "quiet":              True,
         "no_warnings":        True,
@@ -864,6 +892,9 @@ def get_stream_opts() -> Dict:
         "socket_timeout":     20,
         "retries":            2,
     }
+    if _NODE_PATH:
+        o["js_runtimes"] = _js_runtimes()
+        o["remote_components"] = ["ejs:github"]
     if _PROXY:
         o["proxy"] = _PROXY
     return o
