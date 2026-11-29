@@ -45,18 +45,17 @@ def _inject_resolved_url(chat_id: int, vidid: str, resolved: str) -> None:
         _log.debug(f"[PREFETCH] Inject failed for {vidid}: {e}")
 
 
-async def _prefetch_worker(chat_id: int, vidid: str) -> None:
+async def _prefetch_worker(chat_id: int, vidid: str, is_video: bool = False) -> None:
     try:
-        if file_exists(vidid):
-            _log.info(f"[PREFETCH] Already cached locally: {vidid}")
-            # Still inject the local path so the play handler skips download()
+        if not is_video:
             local = file_exists(vidid)
             if local:
+                _log.info(f"[PREFETCH] Already cached locally: {vidid}")
                 _inject_resolved_url(chat_id, vidid, local)
-            return
+                return
 
-        _log.info(f"[PREFETCH] Pre-warming CDN URL + bg download for {vidid}")
-        result = await fast_get_stream(vidid)
+        _log.info(f"[PREFETCH] Pre-warming URL for {vidid} (video={is_video})")
+        result = await fast_get_stream(vidid, video=is_video)
         if result:
             _inject_resolved_url(chat_id, vidid, result)
             _log.info(
@@ -75,18 +74,16 @@ async def _prefetch_worker(chat_id: int, vidid: str) -> None:
 
 def trigger_prefetch(chat_id: int) -> None:
     """
-    Pre-fetch the next 1-2 YouTube songs in queue while the current song plays.
-    Uses fast_get_stream which warms both the webserver URL cache and local file.
-    After resolution, injects the result back into the queue entry so the play
-    handler can start the next song instantly (no YouTube.download() call).
-    Called right after a song starts playing.
+    Pre-fetch the next YouTube song in queue while the current song plays.
+    Resolves and injects the stream URL/path back into the queue entry so the
+    next track starts instantly without waiting for extraction.
     """
     try:
         queue = db.get(chat_id)
         if not queue or len(queue) < 2:
             return
 
-        for next_item in queue[1:3]:
+        for next_item in queue[1:2]:
             queued_file: str = next_item.get("file", "")
             vidid: str = next_item.get("vidid", "")
             streamtype: str = next_item.get("streamtype", "")
@@ -96,17 +93,12 @@ def trigger_prefetch(chat_id: int) -> None:
             if not vidid or streamtype not in ("audio", "video"):
                 continue
 
-            # Already resolved by a previous prefetch cycle
-            if not next_item.get("file", "").startswith("vid_"):
-                _log.info(f"[PREFETCH] Already resolved in queue: {vidid}")
-                continue
-
             existing = _prefetch_tasks.get(vidid)
             if existing and not existing.done():
                 _log.info(f"[PREFETCH] Already in flight: {vidid}")
                 continue
 
-            task = asyncio.create_task(_prefetch_worker(chat_id, vidid))
+            task = asyncio.create_task(_prefetch_worker(chat_id, vidid, is_video=(streamtype == "video")))
             _prefetch_tasks[vidid] = task
             _log.info(f"[PREFETCH] Triggered for vidid={vidid} chat={chat_id}")
 

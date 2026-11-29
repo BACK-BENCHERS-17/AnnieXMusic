@@ -338,7 +338,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         try:
             await music_on(chat_id)
             await JARVIS.resume_stream(chat_id)
-            await query.answer("▶ ʀᴇꜱᴜᴍᴇᴅ", show_alert=False)
+            await query.answer("ʀᴇꜱᴜᴍᴇᴅ", show_alert=False)
         except Exception as e:
             await query.answer(f"Resume failed: {type(e).__name__}", show_alert=True)
 
@@ -346,7 +346,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         try:
             await music_off(chat_id)
             await JARVIS.pause_stream(chat_id)
-            await query.answer("⏸ ᴘᴀᴜꜱᴇᴅ", show_alert=False)
+            await query.answer("ᴘᴀᴜꜱᴇᴅ", show_alert=False)
         except Exception as e:
             await query.answer(f"Pause failed: {type(e).__name__}", show_alert=True)
 
@@ -361,7 +361,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         ap_on = await is_autoplay(chat_id)
         up_next = max(0, len(check) - 1)
         await query.answer(
-            f"🎵 {title}\n⏱ {seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
+            f"{title}\n{seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
             show_alert=False,
         )
 
@@ -376,7 +376,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         text, has_next = build_queue_text(chat_id)
         markup = queue_panel_markup(_, chat_id, has_next=has_next)
         if action == "QueueRefresh":
-            await query.answer("🔄 ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
+            await query.answer("ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
             try:
                 await query.message.edit_text(text, reply_markup=markup)
             except MessageNotModified:
@@ -394,7 +394,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         first = check.pop(0)
         random.shuffle(check)
         check.insert(0, first)
-        await query.answer(f"🔀 ꜱʜᴜꜰꜰʟᴇᴅ {len(check) - 1} ᴛʀᴀᴄᴋꜱ", show_alert=False)
+        await query.answer(f"ꜱʜᴜꜰꜰʟᴇᴅ {len(check) - 1} ᴛʀᴀᴄᴋꜱ", show_alert=False)
         from KHUSHI.plugins.queue import build_queue_text
         from KHUSHI.utils.inline.queue import queue_panel_markup
 
@@ -429,23 +429,22 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         except Exception as e:
             return await query.answer(f"Skip failed: {type(e).__name__}", show_alert=True)
 
-        await query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
+        await query.answer("ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
         try:
             from KHUSHI.utils.inline import stream_markup_timer
             next_title = html.escape(str(next_item.get("title", "Unknown")).title()[:35])
             next_dur = html.escape(str(next_item.get("dur", "0:00")))
             next_vid = next_item.get("vidid", "")
-            next_by = next_item.get("by", "User")
+            next_by = html.escape(str(next_item.get("by", "User")))
+            next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
+            next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
             ap_on = await is_autoplay(chat_id)
             btn = stream_markup_timer(_, chat_id, "0:00", next_item.get("dur", "0:00"), autoplay_on=ap_on)
             new_cap = (
                 f"<blockquote>"
-                f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
-                f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
-                f'┆\n'
-                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {next_dur}\n'
-                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {next_by}\n'
-                f"└──────────────────●"
+                f'{next_icon} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>{next_kind}</code>\n'
+                f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
+                f'<emoji id="5123230779593196220">⏰</emoji> <code>{next_dur}</code>  •  <emoji id="6030722571412967168">🎤</emoji> {next_by}'
                 f"</blockquote>"
             )
             mystic = next_item.get("mystic") or query.message
@@ -459,7 +458,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
 
     elif action == "Stop":
         await JARVIS.stop_stream(chat_id)
-        await query.answer("⏹ ꜱᴛᴏᴘᴘᴇᴅ", show_alert=False)
+        await query.answer("ꜱᴛᴏᴘᴘᴇᴅ", show_alert=False)
         try:
             await query.message.delete()
         except Exception:

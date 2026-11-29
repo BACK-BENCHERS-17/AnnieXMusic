@@ -1,10 +1,10 @@
 from . import ICONS, InlineKeyboardButton
 from config import BOT_USERNAME as _BOT_USERNAME
 
-_PLAYED = "━"
-_CURSOR = "◈"
-_REMAIN = "╌"
-_BAR_LEN = 11
+_PLAYED = "▬"
+_CURSOR = "●"
+_REMAIN = "─"
+_BAR_LEN = 10
 
 
 def _progress_bar(played_sec: int, duration_sec: int) -> str:

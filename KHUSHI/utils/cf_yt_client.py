@@ -58,18 +58,33 @@ class CloudflareYouTubeClient:
             "Accept": "application/json",
         }
 
-    async def _get_json(self, path: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _get_json(self, path: str, params: Dict[str, Any], retries: int = 2) -> Dict[str, Any]:
         if not self.is_configured:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
 
         url = f"{self.base_url}{path}"
         session = await _get_shared_session()
-        async with session.get(url, params=params, headers=self._headers(), timeout=self.timeout) as resp:
-            data = await resp.json(content_type=None)
-            if resp.status >= 400:
-                msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
-                raise RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
-            return data
+        last_err: Optional[Exception] = None
+        for attempt in range(retries + 1):
+            try:
+                async with session.get(url, params=params, headers=self._headers(), timeout=self.timeout) as resp:
+                    data = await resp.json(content_type=None)
+                    if resp.status >= 400:
+                        msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
+                        err = RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
+                        if resp.status in (429, 500, 502, 503, 504) and attempt < retries:
+                            last_err = err
+                            await asyncio.sleep(0.4 * (attempt + 1))
+                            continue
+                        raise err
+                    return data
+            except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
+                last_err = net_err
+                if attempt < retries:
+                    await asyncio.sleep(0.4 * (attempt + 1))
+                    continue
+                raise
+        raise last_err or RuntimeError("Cloudflare Worker API request failed")
 
     async def search(self, query: str, limit: int = 5) -> List[Dict[str, Any]]:
         data = await self._get_json("/api/search", {"q": query, "limit": limit})

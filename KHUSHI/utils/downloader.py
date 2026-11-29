@@ -91,6 +91,18 @@ async def _head_validate_cdn(url: str) -> bool:
         LOGGER(__name__).debug(f"[VALIDATE] HEAD check exception: {e}")
         return True
 
+async def invalidate_cached_stream(vid: str) -> None:
+    """Evict a dead or expired stream URL from in-process and MongoDB caches."""
+    if not vid:
+        return
+    _url_cache.pop(vid, None)
+    try:
+        from KHUSHI.utils.url_cache import invalidate_url as _mongo_invalidate
+        await _mongo_invalidate(vid)
+    except Exception:
+        pass
+
+
 # ── Internal webserver API ─────────────────────────────────────────────────
 # The built-in aiohttp server uses Render's injected PORT. Keep local and
 # hosted callers pointed at the same listener instead of assuming port 5000.
@@ -624,10 +636,9 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
         invalidate_url as _mongo_invalidate,
     )
 
-    # Stale-cache HEAD-validation threshold — URLs cached longer than this get
-    # a quick liveness check before being served. Catches YouTube revoking the
-    # token before its declared `expire=` timestamp (rare but real silent fail).
-    _STALE_AFTER = 1800  # 30 minutes
+    # Stale-cache validation threshold (4 minutes) — matches Worker's 5-min info
+    # cache so expired/revoked CDN or proxy URLs are refreshed before playback.
+    _STALE_AFTER = 240
 
     # ── 1. Local file on disk (fastest path) ──────────────────────────────────
     if not video:
@@ -736,23 +747,26 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             return None
 
         async def _cf_worker_check():
-            try:
-                from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+            from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
 
-                cf = CloudflareYouTubeClient()
-                if not cf.is_configured:
-                    return None
-                media_type = "video" if video else "audio"
-                stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
-                if stream_url:
-                    ext = "mp4" if video else "m4a"
-                    if not video:
-                        _cache_cdn_url(vid, stream_url, ext)
-                        asyncio.create_task(_put_url(vid, stream_url, ext))
-                    LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
-                    return stream_url
-            except Exception as e:
-                LOGGER(__name__).debug(f"[FAST] CF Worker stream miss for {vid}: {e}")
+            cf = CloudflareYouTubeClient()
+            if not cf.is_configured:
+                return None
+            media_type = "video" if video else "audio"
+            for _attempt in range(2):
+                try:
+                    stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
+                    if stream_url:
+                        ext = "mp4" if video else "m4a"
+                        if not video:
+                            _cache_cdn_url(vid, stream_url, ext)
+                            asyncio.create_task(_put_url(vid, stream_url, ext))
+                        LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
+                        return stream_url
+                except Exception as e:
+                    LOGGER(__name__).debug(f"[FAST] CF Worker stream miss ({_attempt + 1}/2) for {vid}: {e}")
+                if _attempt == 0:
+                    await asyncio.sleep(0.35)
             return None
 
         from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
@@ -780,7 +794,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     t.cancel()
 
         if url:
-            if not video:
+            if not video and not cf.is_configured:
                 asyncio.create_task(_trigger_bg_cache(vid))
             return url
 

@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import os
 from datetime import datetime, timedelta
 from typing import Union
@@ -182,7 +183,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         return MediaStream(
             media_path=path,
             audio_parameters=AudioQuality.MEDIUM,
-            video_parameters=VideoQuality.HD_720p,
+            video_parameters=getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p),
             audio_flags=MediaStream.Flags.AUTO_DETECT,
             video_flags=MediaStream.Flags.AUTO_DETECT,
             headers=headers,
@@ -234,8 +235,8 @@ def _cancel_progress_timer(chat_id: int) -> None:
 
 
 async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
-    TICK = 15
-    await asyncio.sleep(4)
+    TICK = 5
+    await asyncio.sleep(3)
     while True:
         await asyncio.sleep(TICK)
         try:
@@ -316,6 +317,7 @@ async def _clear_(chat_id: int) -> None:
     await remove_active_video_chat(chat_id)
     await remove_active_chat(chat_id)
     await set_loop(chat_id, 0)
+    gc.collect()
 
 
 def _check_connected(assistant) -> bool:
@@ -703,7 +705,26 @@ class Call:
             raise AssistantErr("Stream file not found. Try /play again.")
         stream = dynamic_media_stream(path=link, video=bool(video))
         _stream_ended_ts[chat_id] = _time.monotonic()
-        await assistant.play(chat_id, stream)
+        try:
+            await assistant.play(chat_id, stream)
+        except Exception:
+            # If a cached/prefetched HTTP URL expired or errored, evict cache and re-resolve fresh once.
+            if link and link.startswith("http") and db.get(chat_id):
+                _cur_vid = db[chat_id][0].get("vidid")
+                if _cur_vid and _cur_vid not in ("telegram", "soundcloud"):
+                    from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
+                    await invalidate_cached_stream(_cur_vid)
+                    fresh = await fast_get_stream(_cur_vid, video=bool(video))
+                    if fresh:
+                        stream = dynamic_media_stream(path=fresh, video=bool(video))
+                        _stream_ended_ts[chat_id] = _time.monotonic()
+                        await assistant.play(chat_id, stream)
+                    else:
+                        raise
+                else:
+                    raise
+            else:
+                raise
         self.active_calls.add(chat_id)
         if db.get(chat_id):
             db[chat_id][0]["played"] = 0
@@ -1582,12 +1603,9 @@ class Call:
                                     )
                                     _ap_caption = (
                                         f"<blockquote>"
-                                        f'┌────── ˹ <emoji id="6030657343744644592">🔁</emoji> ᴀᴜᴛᴏᴘʟᴀʏ ˼ ─── ⏤‌●\n'
-                                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
-                                        f'┆\n'
-                                        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {ap_dur}\n'
-                                        f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  ᴋʜᴜꜱʜɪ ᴀᴜᴛᴏᴘʟᴀʏ\n'
-                                        f"└──────────────────●"
+                                        f'<emoji id="6030657343744644592">🔁</emoji> <b>ᴀᴜᴛᴏᴘʟᴀʏ</b>  ·  <code>ᴀᴜᴅɪᴏ</code>\n'
+                                        f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
+                                        f'<emoji id="5123230779593196220">⏰</emoji> <code>{ap_dur}</code>  •  <emoji id="5994566609002303309">🎵</emoji> ᴋʜᴜꜱʜɪ ᴀᴜᴛᴏᴘʟᴀʏ'
                                         f"</blockquote>"
                                     )
                                     _ap_markup = InlineKeyboardMarkup(btn)
@@ -1684,11 +1702,9 @@ class Call:
                     )
                     _end_text = (
                         f"<blockquote>"
-                        f"┌────── ˹ ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ ˼ ─── ⏤●\n"
-                        f"┆{_E_STAR} ᴛʜᴇ ᴘʟᴀʏʟɪsᴛ ʜᴀs ᴇɴᴅᴇᴅ.\n"
-                        + (f"┆{_last_line}" if _last_short else "")
-                        + f"┆{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>\n"
-                        f"└──────────────────●"
+                        f"{_E_STAR} <b>ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ</b>\n"
+                        + (f"{_E_DOT} ʟᴀsᴛ: <b>{_last_short}</b>\n" if _last_short else "")
+                        + f"{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>"
                         f"</blockquote>"
                     )
                     # Build plain-button fallback rows (no styles, guaranteed to work)
@@ -1927,10 +1943,26 @@ class Call:
 
             else:
                 stream = dynamic_media_stream(path=queued, video=video)
+                _played_ok = False
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
                     await client.play(chat_id, stream)
+                    _played_ok = True
                 except Exception:
+                    if queued and queued.startswith("http") and videoid not in ("telegram", "soundcloud"):
+                        try:
+                            from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
+                            await invalidate_cached_stream(videoid)
+                            _fresh_url = await fast_get_stream(videoid, video=video)
+                            if _fresh_url:
+                                db[chat_id][0]["file"] = _fresh_url
+                                stream = dynamic_media_stream(path=_fresh_url, video=video)
+                                _stream_ended_ts[chat_id] = _time.monotonic()
+                                await client.play(chat_id, stream)
+                                _played_ok = True
+                        except Exception:
+                            _played_ok = False
+                if not _played_ok:
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
                     try:

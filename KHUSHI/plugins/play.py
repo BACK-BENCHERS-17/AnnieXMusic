@@ -285,13 +285,9 @@ async def _handle_play(message: Message, video: bool = False):
             _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
             caption = (
                 f"<blockquote>"
-                f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
-                f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_tg_title_short}</b>\n'
-                f'┆\n'
-                f'┆{_tg_type_icon} <b>ᴛʏᴘᴇ :</b>  {_tg_type} ꜰɪʟᴇ\n'
-                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration}\n'
-                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {_tg_user}\n'
-                f"└──────────────────●"
+                f'{_tg_type_icon} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>{_tg_type}</code>\n'
+                f'<emoji id="5039827436737397847">✨</emoji> <b>{_tg_title_short}</b>\n'
+                f'<emoji id="5123230779593196220">⏰</emoji> <code>{duration}</code>  •  <emoji id="6030722571412967168">🎤</emoji> {_tg_user}'
                 f"</blockquote>"
             )
             run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button))
@@ -387,15 +383,13 @@ async def _handle_play(message: Message, video: bool = False):
                         user_name, vidid, user_id, "video" if video else "audio",
                     )
                     button = stream_markup(_, vc_chat_id)
-                    _live_title_short = title[:35] + "..." if len(title) > 35 else title
+                    _live_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
+                    _live_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
                     caption = (
                         f"<blockquote>"
-                        f'┌────── ˹ <emoji id="5039937555403899813">▶️</emoji> ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ ˼ ─── ⏤‌●\n'
-                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_live_title_short}</a></b>\n'
-                        f'┆\n'
-                        f'┆<emoji id="5994566609002303309">📻</emoji> <b>ᴛʏᴘᴇ :</b>  ʟɪᴠᴇ\n'
-                        f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {user_name}\n'
-                        f"└──────────────────●"
+                        f'<emoji id="5039937555403899813">▶️</emoji> <b>ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ</b>\n'
+                        f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_live_title_short}</a></b>\n'
+                        f'<emoji id="5994566609002303309">📻</emoji> <code>ʟɪᴠᴇ</code>  •  <emoji id="6030722571412967168">🎤</emoji> {_live_user}'
                         f"</blockquote>"
                     )
                     run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
@@ -438,7 +432,6 @@ async def _handle_play(message: Message, video: bool = False):
     if not video:
         from KHUSHI.utils.downloader import fast_get_stream as _fgs_warm
         asyncio.create_task(_fgs_warm(vidid))
-        asyncio.create_task(_trigger_bg_cache(vidid))
     await asyncio.sleep(0)
 
     # ── Download ───────────────────────────────────────────────────────────────
@@ -503,14 +496,14 @@ async def _handle_play(message: Message, video: bool = False):
         )
         button = stream_markup_timer(_, vc_chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(vc_chat_id))
         _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
+        _req_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
+        _yt_kind = "ᴠɪᴅᴇᴏ" if video else "ᴀᴜᴅɪᴏ"
+        _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5994566609002303309">🎵</emoji>'
         caption = (
             f"<blockquote>"
-            f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_title_short}</a></b>\n'
-            f'┆\n'
-            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n'
-            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {user_name}\n'
-            f"└──────────────────●"
+            f'{_yt_icon} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>{_yt_kind}</code>\n'
+            f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_title_short}</a></b>\n'
+            f'<emoji id="5123230779593196220">⏰</emoji> <code>{duration_min}</code>  •  <emoji id="6030722571412967168">🎤</emoji> {_req_user}'
             f"</blockquote>"
         )
         run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
@@ -840,20 +833,19 @@ async def related_play_cb(client, query):
         )
         button = stream_markup_timer(_, chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(chat_id))
         _cb_title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
+        _cb_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
         caption = (
             f"<blockquote>"
-            f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_cb_title_short}</a></b>\n'
-            f'┆\n'
-            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n'
-            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {user_name}\n'
-            f"└──────────────────●"
+            f'<emoji id="5994566609002303309">🎵</emoji> <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>ᴀᴜᴅɪᴏ</code>\n'
+            f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_cb_title_short}</a></b>\n'
+            f'<emoji id="5123230779593196220">⏰</emoji> <code>{duration_min}</code>  •  <emoji id="6030722571412967168">🎤</emoji> {_cb_user}'
             f"</blockquote>"
         )
         run = await _send_stream_msg(chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
         if db.get(chat_id):
             db[chat_id][0]["mystic"] = run
             db[chat_id][0]["markup"] = "stream"
+        _start_progress_timer(chat_id)
 
 
 # ── CLOSE CALLBACK ────────────────────────────────────────────────────────────
