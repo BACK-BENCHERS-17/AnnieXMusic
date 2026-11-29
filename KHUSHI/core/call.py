@@ -75,9 +75,8 @@ from KHUSHI.utils.thumbnails import get_thumb
 from KHUSHI.utils.errors import capture_internal_err, send_large_error
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 
-# Static video used as the invisible-link href so Telegram renders a preview
-# above the caption text (invert_media trick) when thumbnails are disabled.
-THUMB_OFF_VIDEO_URL = "https://files.catbox.moe/4vr2jc.mp4"
+# Default static video (first entry of PLAY_VID_URLS) + round-robin rotation.
+THUMB_OFF_VIDEO_URL = config.PLAY_VID_URLS[0]
 
 
 async def _notify_now_playing(
@@ -86,14 +85,9 @@ async def _notify_now_playing(
     markup,
     photo=None,
 ) -> object:
-    """Send a 'Now Playing' notification.
-
-    Always uses the invisible-link video preview (no thumbnail/photo).
-    The static catbox.moe anchor makes Telegram show a video preview above text.
-    """
-    # Ignore any thumbnail/photo input: the user explicitly wants a video preview,
-    # not a still image. The raw helper below will send the mp4 anchor path.
-    invert_text = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{caption}'
+    """Send a 'Now Playing' notification rotating across PLAY_VID_URLS."""
+    vid_url = config.next_play_video()
+    invert_text = f'<a href="{vid_url}">\u200c</a>{caption}'
     result = await send_msg_invert_preview(app, chat_id, invert_text, markup)
     if result:
         return result

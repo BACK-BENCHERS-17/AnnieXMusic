@@ -1,5 +1,6 @@
-import re
+from itertools import cycle
 from os import getenv
+import re
 from dotenv import load_dotenv
 from pyrogram import filters
 
@@ -86,18 +87,38 @@ START_IMGS = [
     "https://files.catbox.moe/0ou7ub.jpg",
     "https://files.catbox.moe/f2k08q.jpg",
 ]
-START_VID_URL = getenv("START_VID_URL", "https://files.catbox.moe/1e20mi.mp4")
+START_VID_URLS = [
+    "https://files.catbox.moe/1e20mi.mp4",
+    "https://files.catbox.moe/3ivvgo.mp4",
+]
+_env_start_vid = getenv("START_VID_URL")
+if _env_start_vid and _env_start_vid not in START_VID_URLS:
+    START_VID_URLS = [_env_start_vid, START_VID_URLS[1]]
+START_VID_URL = START_VID_URLS[0]
 STICKERS = [
     "CAACAgUAAx0Cd6nKUAACASBl_rnalOle6g7qS-ry-aZ1ZpVEnwACgg8AAizLEFfI5wfykoCR4h4E",
     "CAACAgUAAx0Cd6nKUAACATJl_rsEJOsaaPSYGhU7bo7iEwL8AAPMDgACu2PYV8Vb8aT4_HUPHgQ",
 ]
 HELP_IMG_URL = "https://files.catbox.moe/0ou7ub.jpg"
 PING_IMG_URL = "https://files.catbox.moe/040arl.png"
-PING_VID_URL = "https://files.catbox.moe/3ivvgo.mp4"
+PING_VID_URL = "https://files.catbox.moe/o1hb2y.mp4"
 PLAY_VID_URLS = [
+    "https://files.catbox.moe/4vr2jc.mp4",
     "https://files.catbox.moe/ov0bl4.mp4",
     "https://files.catbox.moe/3ivvgo.mp4",
 ]
+_start_vid_cycle = cycle(START_VID_URLS)
+_play_vid_cycle = cycle(PLAY_VID_URLS)
+
+
+def next_start_video() -> str:
+    """Alternate between the configured start preview videos."""
+    return next(_start_vid_cycle)
+
+
+def next_play_video() -> str:
+    """Rotate across the configured Now Playing invisible-preview videos."""
+    return next(_play_vid_cycle)
 PLAYLIST_IMG_URL = "https://files.catbox.moe/sn49xa.png"
 STATS_VID_URL = "https://files.catbox.moe/ov0bl4.mp4"
 TELEGRAM_AUDIO_URL = "https://files.catbox.moe/qcydig.png"

@@ -13,7 +13,8 @@ from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI import app
 from KHUSHI.core.call import JARVIS
 from KHUSHI.utils import bot_sys_stats
-from config import BANNED_USERS, PING_IMG_URL, START_IMGS, SUPPORT_CHAT
+from KHUSHI.utils.raw_send import send_msg_invert_preview
+from config import BANNED_USERS, PING_IMG_URL, PING_VID_URL, START_IMGS, SUPPORT_CHAT
 
 _BRAND = ""
 _E = {
@@ -92,6 +93,18 @@ async def khushi_ping(client, message: Message):
         InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["globe"]),
     ]])
 
+    if PING_VID_URL:
+        try:
+            invert_text = f'<a href="{PING_VID_URL}">\u200c</a>{caption}'
+            res = await send_msg_invert_preview(client, message.chat.id, invert_text, markup)
+            if res:
+                try:
+                    await message.delete()
+                except Exception:
+                    pass
+                return
+        except Exception:
+            pass
     await _send_ping_photo(client, message, caption, markup)
     try:
         await message.delete()

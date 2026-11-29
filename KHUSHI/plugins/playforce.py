@@ -187,8 +187,8 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         )
         try:
             from KHUSHI.utils.raw_send import send_msg_invert_preview
-            from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
-            invert_text = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{caption}'
+            from config import next_play_video
+            invert_text = f'<a href="{next_play_video()}">\u200c</a>{caption}'
             run = await send_msg_invert_preview(app, chat_id, invert_text, InlineKeyboardMarkup(button))
             if not run:
                 raise Exception("invert failed")
@@ -249,8 +249,8 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         )
         try:
             from KHUSHI.utils.raw_send import send_msg_invert_preview
-            from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
-            invert_text = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{caption}'
+            from config import next_play_video
+            invert_text = f'<a href="{next_play_video()}">\u200c</a>{caption}'
             run = await send_msg_invert_preview(app, chat_id, invert_text, InlineKeyboardMarkup(button))
             if not run:
                 raise Exception("invert failed")

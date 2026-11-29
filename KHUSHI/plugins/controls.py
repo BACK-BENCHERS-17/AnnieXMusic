@@ -473,8 +473,8 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 try:
                     await mystic.edit_caption(new_cap, reply_markup=InlineKeyboardMarkup(btn))
                 except Exception:
-                    from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
-                    _preview_cap = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{new_cap}'
+                    from config import next_play_video
+                    _preview_cap = f'<a href="{next_play_video()}">\u200c</a>{new_cap}'
                     try:
                         await mystic.edit_text(_preview_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=False)
                     except Exception:

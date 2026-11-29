@@ -45,7 +45,7 @@ from KHUSHI.utils.draft_stream import stream_draft_sequence
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
-from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, START_VID_URL, SUPPORT_CHAT, SUPPORT_CHANNEL
+from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, START_VID_URL, SUPPORT_CHAT, SUPPORT_CHANNEL, next_start_video
 from strings import get_string, helpers
 
 _DOT = '<emoji id="5972072533833289156">🔹</emoji>'
@@ -71,10 +71,11 @@ START_TEXT = (
 
 
 async def _try_send_start_media(client, chat_id, caption, markup) -> bool:
-    """Send start card with the configured start video preview above caption."""
-    if START_VID_URL:
+    """Send start card with an alternating start video preview above caption."""
+    vid_url = next_start_video() or START_VID_URL
+    if vid_url:
         try:
-            invert_text = f'<a href="{START_VID_URL}">\u200c</a>{caption}'
+            invert_text = f'<a href="{vid_url}">\u200c</a>{caption}'
             res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
             if res:
                 return True
@@ -83,7 +84,7 @@ async def _try_send_start_media(client, chat_id, caption, markup) -> bool:
         try:
             await client.send_video(
                 chat_id=chat_id,
-                video=START_VID_URL,
+                video=vid_url,
                 caption=caption,
                 supports_streaming=True,
                 reply_markup=markup,
@@ -766,7 +767,7 @@ async def back_to_main_cb(client, query):
     edited = False
     if not msg.photo and not msg.video:
         edited = await _raw_edit(
-            client, msg.chat.id, msg.id, caption, markup, media_url=START_VID_URL or None
+            client, msg.chat.id, msg.id, caption, markup, media_url=next_start_video() or None
         )
     if not edited:
         try:
@@ -800,7 +801,7 @@ async def khushi_back_cb(client, query):
     edited = False
     if not msg.photo and not msg.video:
         edited = await _raw_edit(
-            client, msg.chat.id, msg.id, caption, markup, media_url=START_VID_URL or None
+            client, msg.chat.id, msg.id, caption, markup, media_url=next_start_video() or None
         )
     if not edited:
         try:
