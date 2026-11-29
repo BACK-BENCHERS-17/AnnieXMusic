@@ -653,8 +653,14 @@ class Call:
     @capture_internal_err
     async def skip_stream(self, chat_id: int, link: str, video: Union[bool, str] = None, image: Union[bool, str] = None) -> None:
         assistant = await group_assistant(self, chat_id)
+        if link and link.startswith("live_"):
+            vidid = link[5:]
+            n, live_url = await YouTube.video(vidid, True)
+            if n == 0 or not live_url:
+                raise AssistantErr(f"Could not resolve live stream for vid={vidid}. Try /play again.")
+            link = live_url
         # "vid_VIDEOID" is a queue placeholder — resolve to a real path/URL before streaming
-        if link and link.startswith("vid_"):
+        elif link and link.startswith("vid_"):
             vidid = link[4:]
             from KHUSHI.utils.downloader import fast_get_stream
             resolved = await fast_get_stream(vidid, video=bool(video))
@@ -665,7 +671,12 @@ class Call:
         elif link and not link.startswith(("http://", "https://")) and not os.path.exists(link):
             raise AssistantErr("Stream file not found. Try /play again.")
         stream = dynamic_media_stream(path=link, video=bool(video))
+        _stream_ended_ts[chat_id] = _time.monotonic()
         await assistant.play(chat_id, stream)
+        self.active_calls.add(chat_id)
+        if db.get(chat_id):
+            db[chat_id][0]["played"] = 0
+        _start_progress_timer(chat_id)
 
     @capture_internal_err
     async def vc_users(self, chat_id: int) -> list:

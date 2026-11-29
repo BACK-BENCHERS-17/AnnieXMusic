@@ -174,6 +174,13 @@ async def kskip(_, message: Message, lang, chat_id):
         return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ."))
 
     title = check[0].get("title", "Unknown").title()
+    is_video = str(check[0].get("streamtype", "audio")).lower() == "video"
+    try:
+        await JARVIS.skip_stream(chat_id, check[0]["file"], video=is_video)
+        check[0]["played"] = 0
+    except Exception as e:
+        return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ: <code>{type(e).__name__}</code>"))
+
     await message.reply_text(
         _reply(
             f"{_EM['fire']} <b>ꜱᴋɪᴘᴘᴇᴅ</b>\n"
@@ -182,10 +189,6 @@ async def kskip(_, message: Message, lang, chat_id):
         ),
         reply_markup=_close(),
     )
-    try:
-        await JARVIS.skip_stream(chat_id, check[0]["file"])
-    except Exception:
-        pass
 
 
 # ── LOOP ──────────────────────────────────────────────────────────────────────
