@@ -35,9 +35,10 @@ _url_cache: Dict[str, Tuple[str, str, float]] = {}
 
 
 def _cache_cdn_url(vid: str, url: str, ext: str = "m4a") -> None:
-    """Store a CDN URL in the in-process cache with smart TTL from the URL's expire param."""
+    """Store a CDN URL in the in-process cache with smart TTL from the URL's expire/exp param."""
     try:
-        exp_param = parse_qs(urlparse(url).query).get("expire", [None])[0]
+        qs = parse_qs(urlparse(url).query)
+        exp_param = qs.get("expire", [None])[0] or qs.get("exp", [None])[0]
         expires_at = int(exp_param) - 300 if exp_param else time.time() + 3600
     except Exception:
         expires_at = time.time() + 3600
@@ -586,7 +587,7 @@ async def _trigger_bg_cache(vid: str) -> None:
     _bg_download_tasks[vid] = task
 
 
-async def fast_get_stream(vid: str) -> Optional[str]:
+async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
     """
     Return a file path or CDN URL for the given YouTube video ID as fast as possible.
 
@@ -614,68 +615,71 @@ async def fast_get_stream(vid: str) -> Optional[str]:
     _STALE_AFTER = 1800  # 30 minutes
 
     # ── 1. Local file on disk (fastest path) ──────────────────────────────────
-    cached = file_exists(vid)
-    if cached:
-        return cached
+    if not video:
+        cached = file_exists(vid)
+        if cached:
+            return cached
 
     # ── 2. MongoDB file path cache (permanent — survives CDN expiry + restart) ─
     # When background download finishes, it saves the absolute path to MongoDB.
     # After any restart, as long as the file still exists on disk, this is instant.
-    try:
-        mongo_file = await _mongo_get_file(vid)
-        if mongo_file:
-            LOGGER(__name__).info(f"[FAST] MongoDB FILE cache hit for {vid}: {mongo_file}")
-            asyncio.create_task(_trigger_bg_cache(vid))   # refresh if needed
-            return mongo_file
-    except Exception as e:
-        LOGGER(__name__).debug(f"[FAST] MongoDB file cache check failed for {vid}: {e}")
+    if not video:
+        try:
+            mongo_file = await _mongo_get_file(vid)
+            if mongo_file:
+                LOGGER(__name__).info(f"[FAST] MongoDB FILE cache hit for {vid}: {mongo_file}")
+                asyncio.create_task(_trigger_bg_cache(vid))   # refresh if needed
+                return mongo_file
+        except Exception as e:
+            LOGGER(__name__).debug(f"[FAST] MongoDB file cache check failed for {vid}: {e}")
 
-    # ── 3. In-process URL cache (sub-millisecond, lost on restart) ─────────────
-    hit = _get_cached_cdn_url(vid)
-    if hit:
-        cdn_url, _ext = hit
-        age = _cache_age_seconds(vid) or 0
-        if age > _STALE_AFTER:
-            if await _head_validate_cdn(cdn_url):
-                LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s, validated)")
-                asyncio.create_task(_trigger_bg_cache(vid))
-                return cdn_url
-            # Stale — drop and fall through to next layer
-            _url_cache.pop(vid, None)
-            LOGGER(__name__).info(f"[FAST] In-process URL stale for {vid} (age={age}s) — refreshing")
-        else:
-            LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s)")
-            asyncio.create_task(_trigger_bg_cache(vid))
-            return cdn_url
-
-    # ── 4. MongoDB URL cache (~30ms — shared across users, 6h TTL) ────────────
-    try:
-        mongo_hit = await _mongo_get_age(vid)
-        if mongo_hit:
-            cdn_url, ext, age = mongo_hit
+        # ── 3. In-process URL cache (sub-millisecond, lost on restart) ─────────────
+        hit = _get_cached_cdn_url(vid)
+        if hit:
+            cdn_url, _ext = hit
+            age = _cache_age_seconds(vid) or 0
             if age > _STALE_AFTER:
                 if await _head_validate_cdn(cdn_url):
-                    _cache_cdn_url(vid, cdn_url, ext)
-                    LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s, validated)")
+                    LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s, validated)")
                     asyncio.create_task(_trigger_bg_cache(vid))
                     return cdn_url
-                # Stale — invalidate so we don't keep returning a dead URL
-                asyncio.create_task(_mongo_invalidate(vid))
-                LOGGER(__name__).info(f"[FAST] MongoDB URL stale for {vid} (age={age}s) — refreshing")
+                # Stale — drop and fall through to next layer
+                _url_cache.pop(vid, None)
+                LOGGER(__name__).info(f"[FAST] In-process URL stale for {vid} (age={age}s) — refreshing")
             else:
-                _cache_cdn_url(vid, cdn_url, ext)
-                LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s)")
+                LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s)")
                 asyncio.create_task(_trigger_bg_cache(vid))
                 return cdn_url
-    except Exception as e:
-        LOGGER(__name__).debug(f"[FAST] MongoDB URL cache check failed for {vid}: {e}")
+
+        # ── 4. MongoDB URL cache (~30ms — shared across users, 6h TTL) ────────────
+        try:
+            mongo_hit = await _mongo_get_age(vid)
+            if mongo_hit:
+                cdn_url, ext, age = mongo_hit
+                if age > _STALE_AFTER:
+                    if await _head_validate_cdn(cdn_url):
+                        _cache_cdn_url(vid, cdn_url, ext)
+                        LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s, validated)")
+                        asyncio.create_task(_trigger_bg_cache(vid))
+                        return cdn_url
+                    # Stale — invalidate so we don't keep returning a dead URL
+                    asyncio.create_task(_mongo_invalidate(vid))
+                    LOGGER(__name__).info(f"[FAST] MongoDB URL stale for {vid} (age={age}s) — refreshing")
+                else:
+                    _cache_cdn_url(vid, cdn_url, ext)
+                    LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s)")
+                    asyncio.create_task(_trigger_bg_cache(vid))
+                    return cdn_url
+        except Exception as e:
+            LOGGER(__name__).debug(f"[FAST] MongoDB URL cache check failed for {vid}: {e}")
 
     # ── Slow path: deduplicate concurrent calls for the same video ID ────────────
     # When play.py fires fast_get_stream as a background task AND YouTube.download()
     # calls it simultaneously, they share the same in-flight task instead of running
     # two independent extractions. This eliminates the duplicate SmartYTDL race and
     # shaves 1-3 seconds off first-play latency on cache miss.
-    existing = _fgs_inflight.get(vid)
+    inflight_key = f"v:{vid}" if video else vid
+    existing = _fgs_inflight.get(inflight_key)
     if existing and not existing.done():
         LOGGER(__name__).info(f"[FAST] Sharing in-flight extraction for {vid}")
         try:
@@ -716,11 +720,31 @@ async def fast_get_stream(vid: str) -> Optional[str]:
                 LOGGER(__name__).debug(f"[FAST] URL extraction failed for {vid}: {e}")
             return None
 
-        # Race webserver cache check vs fresh extraction — both start at t=0.
-        tasks = [
-            asyncio.create_task(_webserver_check()),
-            asyncio.create_task(_extract()),
-        ]
+        async def _cf_worker_check():
+            try:
+                from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+
+                cf = CloudflareYouTubeClient()
+                if not cf.is_configured:
+                    return None
+                media_type = "video" if video else "audio"
+                stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
+                if stream_url:
+                    ext = "mp4" if video else "m4a"
+                    if not video:
+                        _cache_cdn_url(vid, stream_url, ext)
+                        asyncio.create_task(_put_url(vid, stream_url, ext))
+                    LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
+                    return stream_url
+            except Exception as e:
+                LOGGER(__name__).debug(f"[FAST] CF Worker stream miss for {vid}: {e}")
+            return None
+
+        # Race Cloudflare Worker + webserver cache check vs fresh extraction — all start at t=0.
+        tasks = [asyncio.create_task(_cf_worker_check())]
+        if not video:
+            tasks.append(asyncio.create_task(_webserver_check()))
+            tasks.append(asyncio.create_task(_extract()))
         url = None
         for coro in asyncio.as_completed(tasks):
             try:
@@ -736,8 +760,14 @@ async def fast_get_stream(vid: str) -> Optional[str]:
                 t.cancel()
 
         if url:
-            asyncio.create_task(_trigger_bg_cache(vid))
+            if not video:
+                asyncio.create_task(_trigger_bg_cache(vid))
             return url
+
+        if video:
+            link_full = f"https://www.youtube.com/watch?v={vid}"
+            path = await yt_dlp_download(link_full, type="video")
+            return path
 
         # Check if background cache completed during URL extraction
         cached_now = file_exists(vid)
@@ -767,13 +797,13 @@ async def fast_get_stream(vid: str) -> Optional[str]:
         return path
 
     task = asyncio.create_task(_slow_extract())
-    _fgs_inflight[vid] = task
+    _fgs_inflight[inflight_key] = task
     try:
         return await task
     except Exception:
         return None
     finally:
-        _fgs_inflight.pop(vid, None)
+        _fgs_inflight.pop(inflight_key, None)
 
 
 def _kick_bg_download(vid: str, link: str) -> None:

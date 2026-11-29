@@ -657,7 +657,7 @@ class Call:
         if link and link.startswith("vid_"):
             vidid = link[4:]
             from KHUSHI.utils.downloader import fast_get_stream
-            resolved = await fast_get_stream(vidid)
+            resolved = await fast_get_stream(vidid, video=bool(video))
             if resolved:
                 link = resolved
             else:
