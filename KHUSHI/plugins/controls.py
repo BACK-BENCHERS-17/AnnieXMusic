@@ -1,8 +1,10 @@
 """KHUSHI — Music Controls: pause, resume, skip, stop, loop, seek, shuffle, volume, 247, speed."""
 
+import html
 import random
 
 from pyrogram import filters
+from pyrogram.errors import MessageNotModified
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from KHUSHI.utils.inline import InlineKeyboardButton
@@ -318,7 +320,10 @@ async def k247(_, message: Message, lang, chat_id):
 
 
 # ── ADMIN Inline Button Callbacks ─────────────────────────────────────────────
-@app.on_callback_query(filters.regex(r"^ADMIN (Resume|Pause|Replay|Skip|Stop|Autoplay|Mute|Unmute)\|") & ~BANNED_USERS)
+@app.on_callback_query(
+    filters.regex(r"^ADMIN (Resume|Pause|Replay|Skip|Stop|Autoplay|Mute|Unmute|Progress|Queue|QueueRefresh|Shuffle)\|")
+    & ~BANNED_USERS
+)
 @ActualAdminCB
 async def admin_control_cb(client, query: CallbackQuery, _):
     data = query.data
@@ -330,14 +335,76 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         return await query.answer("ɪɴᴠᴀʟɪᴅ ᴅᴀᴛᴀ", show_alert=True)
 
     if action == "Resume":
-        await music_on(chat_id)
-        await JARVIS.resume_stream(chat_id)
-        await query.answer("▶ ʀᴇꜱᴜᴍᴇᴅ", show_alert=False)
+        try:
+            await music_on(chat_id)
+            await JARVIS.resume_stream(chat_id)
+            await query.answer("▶ ʀᴇꜱᴜᴍᴇᴅ", show_alert=False)
+        except Exception as e:
+            await query.answer(f"Resume failed: {type(e).__name__}", show_alert=True)
 
     elif action == "Pause":
-        await music_off(chat_id)
-        await JARVIS.pause_stream(chat_id)
-        await query.answer("⏸ ᴘᴀᴜꜱᴇᴅ", show_alert=False)
+        try:
+            await music_off(chat_id)
+            await JARVIS.pause_stream(chat_id)
+            await query.answer("⏸ ᴘᴀᴜꜱᴇᴅ", show_alert=False)
+        except Exception as e:
+            await query.answer(f"Pause failed: {type(e).__name__}", show_alert=True)
+
+    elif action == "Progress":
+        check = db.get(chat_id)
+        if not check:
+            return await query.answer("ɴᴏᴛʜɪɴɢ ᴘʟᴀʏɪɴɢ", show_alert=True)
+        now = check[0]
+        title = str(now.get("title", "Unknown"))[:36]
+        played = int(now.get("played", 0) or 0)
+        dur = now.get("dur", "0:00")
+        ap_on = await is_autoplay(chat_id)
+        up_next = max(0, len(check) - 1)
+        await query.answer(
+            f"🎵 {title}\n⏱ {seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
+            show_alert=False,
+        )
+
+    elif action in ("Queue", "QueueRefresh"):
+        from KHUSHI.plugins.queue import build_queue_text
+        from KHUSHI.utils.inline.queue import queue_panel_markup
+
+        check = db.get(chat_id)
+        if not check:
+            return await query.answer("ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ", show_alert=True)
+
+        text, has_next = build_queue_text(chat_id)
+        markup = queue_panel_markup(_, chat_id, has_next=has_next)
+        if action == "QueueRefresh":
+            await query.answer("🔄 ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
+            try:
+                await query.message.edit_text(text, reply_markup=markup)
+            except MessageNotModified:
+                pass
+            except Exception:
+                await query.message.reply_text(text, reply_markup=markup)
+        else:
+            await query.answer()
+            await query.message.reply_text(text, reply_markup=markup)
+
+    elif action == "Shuffle":
+        check = db.get(chat_id)
+        if not check or len(check) < 3:
+            return await query.answer("ɴᴇᴇᴅ ᴀᴛ ʟᴇᴀꜱᴛ 2 ǫᴜᴇᴜᴇᴅ ᴛʀᴀᴄᴋꜱ ᴛᴏ ꜱʜᴜꜰꜰʟᴇ", show_alert=True)
+        first = check.pop(0)
+        random.shuffle(check)
+        check.insert(0, first)
+        await query.answer(f"🔀 ꜱʜᴜꜰꜰʟᴇᴅ {len(check) - 1} ᴛʀᴀᴄᴋꜱ", show_alert=False)
+        from KHUSHI.plugins.queue import build_queue_text
+        from KHUSHI.utils.inline.queue import queue_panel_markup
+
+        text, has_next = build_queue_text(chat_id)
+        try:
+            await query.message.edit_text(text, reply_markup=queue_panel_markup(_, chat_id, has_next=has_next))
+        except MessageNotModified:
+            pass
+        except Exception:
+            pass
 
     elif action == "Skip":
         check = db.get(chat_id)
@@ -353,10 +420,40 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         if not check:
             await query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ꜱᴛᴏᴘᴘɪɴɢ", show_alert=False)
             return await JARVIS.stop_or_autoplay(chat_id, popped)
-        await query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
-        check[0]["played"] = 0
+
+        next_item = check[0]
+        is_video = str(next_item.get("streamtype", "audio")).lower() == "video"
         try:
-            await JARVIS.skip_stream(chat_id, check[0]["file"])
+            await JARVIS.skip_stream(chat_id, next_item["file"], video=is_video)
+            next_item["played"] = 0
+        except Exception as e:
+            return await query.answer(f"Skip failed: {type(e).__name__}", show_alert=True)
+
+        await query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
+        try:
+            from KHUSHI.utils.inline import stream_markup_timer
+            next_title = html.escape(str(next_item.get("title", "Unknown")).title()[:35])
+            next_dur = html.escape(str(next_item.get("dur", "0:00")))
+            next_vid = next_item.get("vidid", "")
+            next_by = next_item.get("by", "User")
+            ap_on = await is_autoplay(chat_id)
+            btn = stream_markup_timer(_, chat_id, "0:00", next_item.get("dur", "0:00"), autoplay_on=ap_on)
+            new_cap = (
+                f"<blockquote>"
+                f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
+                f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
+                f'┆\n'
+                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {next_dur}\n'
+                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {next_by}\n'
+                f"└──────────────────●"
+                f"</blockquote>"
+            )
+            mystic = next_item.get("mystic") or query.message
+            if mystic:
+                try:
+                    await mystic.edit_caption(new_cap, reply_markup=InlineKeyboardMarkup(btn))
+                except Exception:
+                    await mystic.edit_text(new_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
         except Exception:
             pass
 
@@ -397,7 +494,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         try:
             check = db.get(chat_id)
             if check:
-                mystic = check[0].get("mystic")
+                mystic = check[0].get("mystic") or query.message
                 if mystic:
                     from KHUSHI.utils.inline import stream_markup, stream_markup_timer
                     from KHUSHI.utils.formatters import seconds_to_min as _s2m
@@ -415,12 +512,18 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             pass
 
     elif action == "Mute":
-        await JARVIS.mute_stream(chat_id)
-        await query.answer("🔇 ᴍᴜᴛᴇᴅ", show_alert=False)
+        try:
+            await JARVIS.mute_stream(chat_id)
+            await query.answer("🔇 ᴍᴜᴛᴇᴅ", show_alert=False)
+        except Exception as e:
+            await query.answer(f"Mute failed: {type(e).__name__}", show_alert=True)
 
     elif action == "Unmute":
-        await JARVIS.unmute_stream(chat_id)
-        await query.answer("🔊 ᴜɴᴍᴜᴛᴇᴅ", show_alert=False)
+        try:
+            await JARVIS.unmute_stream(chat_id)
+            await query.answer("🔊 ᴜɴᴍᴜᴛᴇᴅ", show_alert=False)
+        except Exception as e:
+            await query.answer(f"Unmute failed: {type(e).__name__}", show_alert=True)
 
     else:
         await query.answer("ᴜɴᴋɴᴏᴡɴ ᴀᴄᴛɪᴏɴ", show_alert=True)

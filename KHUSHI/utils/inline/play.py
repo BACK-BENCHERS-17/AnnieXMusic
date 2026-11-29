@@ -1,24 +1,10 @@
 from . import InlineKeyboardButton
 from config import BOT_USERNAME as _BOT_USERNAME
 
-# ── Progress bar design ───────────────────────────────────────────────────────
-#
-#  Format:  01:23  ━━━━━━◈╌╌╌╌╌╌  04:20
-#
-#   ━  BOX DRAWINGS HEAVY HORIZONTAL  — thick played portion
-#   ◈  DIAMOND WITH HORIZONTAL RULE    — unique glowing position cursor
-#   ╌  LIGHT DOUBLE DASH HORIZONTAL   — airy remaining portion
-#
-#  What makes it different:
-#   • heavy (━) vs dashed (╌) contrast creates instant depth
-#   • ◈ cursor has horizontal lines inside so it "sits" on the track
-#   • no two Telegram music bots use this exact combination
-#
-
-_PLAYED  = "━"   # U+2501 — BOX DRAWINGS HEAVY HORIZONTAL
-_CURSOR  = "◈"   # U+25C8 — DIAMOND WITH HORIZONTAL RULE (unique focal point)
-_REMAIN  = "╌"   # U+254C — BOX DRAWINGS LIGHT DOUBLE DASH HORIZONTAL
-_BAR_LEN = 11    # total segments not counting cursor
+_PLAYED = "━"
+_CURSOR = "◈"
+_REMAIN = "╌"
+_BAR_LEN = 11
 
 
 def _progress_bar(played_sec: int, duration_sec: int) -> str:
@@ -29,10 +15,8 @@ def _progress_bar(played_sec: int, duration_sec: int) -> str:
         pct = min(played_sec / duration_sec, 1.0)
 
     filled = max(0, min(int(round(_BAR_LEN * pct)), _BAR_LEN))
-
     if filled >= _BAR_LEN:
         return _PLAYED * _BAR_LEN + _CURSOR
-
     return _PLAYED * filled + _CURSOR + _REMAIN * (_BAR_LEN - filled)
 
 
@@ -45,11 +29,11 @@ def _fmt(sec: int) -> str:
     return f"{m:02d}:{s:02d}"
 
 
-def _webapp_btn():
+def _add_group_btn():
     """Return the Add to Group button row."""
     return [[
         InlineKeyboardButton(
-            text="˹ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ˼",
+            text="➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ",
             url=f"https://t.me/{_BOT_USERNAME.lstrip('@')}?startgroup=true",
             style="primary",
         )
@@ -57,17 +41,17 @@ def _webapp_btn():
 
 
 def track_markup(_, videoid, user_id, channel, fplay):
-    rows = [
+    return [
         [
             InlineKeyboardButton(
-                text=_["P_B_1"],
+                text=f"🎵 {_['P_B_1']}",
                 callback_data=f"MusicStream {videoid}|{user_id}|a|{channel}|{fplay}",
                 style="success",
             ),
             InlineKeyboardButton(
-                text=_["P_B_2"],
+                text=f"🎬 {_['P_B_2']}",
                 callback_data=f"MusicStream {videoid}|{user_id}|v|{channel}|{fplay}",
-                style="success",
+                style="primary",
             ),
         ],
         [
@@ -78,11 +62,12 @@ def track_markup(_, videoid, user_id, channel, fplay):
             )
         ],
     ]
-    return _webapp_btn() + rows
 
 
 def control_buttons(_, chat_id, autoplay_on=None):
-    rows = [
+    ap_label = "🔁 ᴀᴜᴛᴏ · ᴏɴ" if autoplay_on else "🔁 ᴀᴜᴛᴏ · ᴏꜰꜰ"
+    ap_style = "success" if autoplay_on else "default"
+    return [
         [
             InlineKeyboardButton(
                 text="▷",
@@ -90,70 +75,79 @@ def control_buttons(_, chat_id, autoplay_on=None):
                 style="success",
             ),
             InlineKeyboardButton(
-                text="II",
+                text="⏸",
                 callback_data=f"ADMIN Pause|{chat_id}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
                 text="↻",
                 callback_data=f"ADMIN Replay|{chat_id}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
-                text="‣‣I",
+                text="⏭",
                 callback_data=f"ADMIN Skip|{chat_id}",
                 style="primary",
             ),
             InlineKeyboardButton(
-                text="▢",
+                text="⏹",
                 callback_data=f"ADMIN Stop|{chat_id}",
                 style="danger",
             ),
         ],
+        [
+            InlineKeyboardButton(
+                text=ap_label,
+                callback_data=f"ADMIN Autoplay|{chat_id}",
+                style=ap_style,
+            ),
+            InlineKeyboardButton(
+                text="📜 ǫᴜᴇᴜᴇ",
+                callback_data=f"ADMIN Queue|{chat_id}",
+                style="default",
+            ),
+            InlineKeyboardButton(
+                text=f"✖ {_['CLOSE_BUTTON']}",
+                callback_data="close",
+                style="danger",
+            ),
+        ],
     ]
-    return rows
 
 
 def stream_markup_timer(_, chat_id, played, dur, autoplay_on=None):
     from KHUSHI.utils.formatters import time_to_seconds
-    played_sec   = time_to_seconds(played)
+
+    played_sec = time_to_seconds(played)
     duration_sec = time_to_seconds(dur)
     bar = _progress_bar(played_sec, duration_sec)
 
     progress_row = [
         InlineKeyboardButton(
             text=f"{_fmt(played_sec)}  {bar}  {_fmt(duration_sec)}",
-            url=f"https://t.me/{_BOT_USERNAME.lstrip('@')}?startgroup=true",
+            callback_data=f"ADMIN Progress|{chat_id}",
             style="primary",
         )
     ]
-
-    return (
-        [progress_row]
-        + control_buttons(_, chat_id, autoplay_on=autoplay_on)
-        + [[InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger")]]
-    )
+    return [progress_row] + control_buttons(_, chat_id, autoplay_on=autoplay_on)
 
 
 def stream_markup(_, chat_id, autoplay_on=None):
-    return (
-        control_buttons(_, chat_id, autoplay_on=autoplay_on)
-        + [[InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger")]]
-    )
+    return control_buttons(_, chat_id, autoplay_on=autoplay_on)
 
 
 def playlist_markup(_, videoid, user_id, ptype, channel, fplay):
-    rows = [
+    return [
         [
             InlineKeyboardButton(
-                text=_["P_B_1"],
+                text=f"🎵 {_['P_B_1']}",
                 callback_data=f"AnniePlaylists {videoid}|{user_id}|{ptype}|a|{channel}|{fplay}",
                 style="success",
             ),
             InlineKeyboardButton(
-                text=_["P_B_2"],
+                text=f"🎬 {_['P_B_2']}",
                 callback_data=f"AnniePlaylists {videoid}|{user_id}|{ptype}|v|{channel}|{fplay}",
-                style="success",
+                style="primary",
             ),
         ],
         [
@@ -164,14 +158,13 @@ def playlist_markup(_, videoid, user_id, ptype, channel, fplay):
             ),
         ],
     ]
-    return _webapp_btn() + rows
 
 
 def livestream_markup(_, videoid, user_id, mode, channel, fplay):
-    rows = [
+    return [
         [
             InlineKeyboardButton(
-                text=_["P_B_3"],
+                text=f"📡 {_['P_B_3']}",
                 callback_data=f"LiveStream {videoid}|{user_id}|{mode}|{channel}|{fplay}",
                 style="success",
             )
@@ -184,40 +177,38 @@ def livestream_markup(_, videoid, user_id, mode, channel, fplay):
             )
         ],
     ]
-    return _webapp_btn() + rows
 
 
 def slider_markup(_, videoid, user_id, query, query_type, channel, fplay):
     short_query = query[:20]
-    rows = [
+    return [
         [
             InlineKeyboardButton(
-                text=_["P_B_1"],
+                text=f"🎵 {_['P_B_1']}",
                 callback_data=f"MusicStream {videoid}|{user_id}|a|{channel}|{fplay}",
                 style="success",
             ),
             InlineKeyboardButton(
-                text=_["P_B_2"],
+                text=f"🎬 {_['P_B_2']}",
                 callback_data=f"MusicStream {videoid}|{user_id}|v|{channel}|{fplay}",
-                style="success",
+                style="primary",
             ),
         ],
         [
             InlineKeyboardButton(
-                text="◁",
+                text="◁ ᴘʀᴇᴠ",
                 callback_data=f"slider B|{query_type}|{short_query}|{user_id}|{channel}|{fplay}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
-                text=_["CLOSE_BUTTON"],
+                text="✖",
                 callback_data=f"forceclose {short_query}|{user_id}",
                 style="danger",
             ),
             InlineKeyboardButton(
-                text="▷",
+                text="ɴᴇxᴛ ▷",
                 callback_data=f"slider F|{query_type}|{short_query}|{user_id}|{channel}|{fplay}",
-                style="primary",
+                style="default",
             ),
         ],
     ]
-    return _webapp_btn() + rows

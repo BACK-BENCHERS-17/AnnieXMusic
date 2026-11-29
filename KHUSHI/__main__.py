@@ -81,23 +81,28 @@ async def _set_commands():
         cmds = [
             {"command": "play",      "description": "ꜱᴛʀᴇᴀᴍ ᴀᴜᴅɪᴏ ɪɴ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ"},
             {"command": "vplay",     "description": "ꜱᴛʀᴇᴀᴍ ᴠɪᴅᴇᴏ ɪɴ ᴠɪᴅᴇᴏ ᴄʜᴀᴛ"},
+            {"command": "song",      "description": "ᴅᴏᴡɴʟᴏᴀᴅ ᴀᴜᴅɪᴏ / ᴠɪᴅᴇᴏ ᴛʀᴀᴄᴋ"},
             {"command": "pause",     "description": "ᴘᴀᴜꜱᴇ ᴘʟᴀʏʙᴀᴄᴋ"},
             {"command": "resume",    "description": "ʀᴇꜱᴜᴍᴇ ᴘʟᴀʏʙᴀᴄᴋ"},
             {"command": "skip",      "description": "ꜱᴋɪᴘ ᴄᴜʀʀᴇɴᴛ ᴛʀᴀᴄᴋ"},
             {"command": "stop",      "description": "ꜱᴛᴏᴘ & ᴄʟᴇᴀʀ ǫᴜᴇᴜᴇ"},
             {"command": "queue",     "description": "ꜱʜᴏᴡ ᴄᴜʀʀᴇɴᴛ ǫᴜᴇᴜᴇ"},
+            {"command": "seek",      "description": "ꜱᴇᴇᴋ ᴛᴏ ᴀ ᴛɪᴍᴇꜱᴛᴀᴍᴘ"},
+            {"command": "speed",     "description": "ᴀᴅᴊᴜꜱᴛ ᴘʟᴀʏʙᴀᴄᴋ ꜱᴘᴇᴇᴅ"},
             {"command": "volume",    "description": "ꜱᴇᴛ ᴠᴏʟᴜᴍᴇ [0-200]"},
             {"command": "loop",      "description": "ʟᴏᴏᴘ ᴛʀᴀᴄᴋ [1-10]"},
             {"command": "shuffle",   "description": "ꜱʜᴜꜰꜰʟᴇ ᴛʜᴇ ǫᴜᴇᴜᴇ"},
+            {"command": "autoplay",  "description": "ᴛᴏɢɢʟᴇ ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇ"},
+            {"command": "reco",      "description": "ꜱᴍᴀʀᴛ ᴛʀᴀᴄᴋ ʀᴇᴄᴏᴍᴍᴇɴᴅᴀᴛɪᴏɴꜱ"},
+            {"command": "settings",  "description": "ɢʀᴏᴜᴘ ᴘʟᴀʏᴇʀ ꜱᴇᴛᴛɪɴɢꜱ"},
+            {"command": "language",  "description": "ᴄʜᴀɴɢᴇ ʙᴏᴛ ʟᴀɴɢᴜᴀɢᴇ"},
             {"command": "ping",      "description": "ʙᴏᴛ ꜱᴛᴀᴛᴜꜱ & ꜱʏꜱᴛᴇᴍ ꜱᴛᴀᴛꜱ"},
+            {"command": "stats",     "description": "ʙᴏᴛ ꜱᴛᴀᴛɪꜱᴛɪᴄꜱ"},
             {"command": "start",     "description": "ꜱᴛᴀʀᴛ ᴋʜᴜsʜɪ"},
             {"command": "help",      "description": "ᴋʜᴜsʜɪ ʜᴇʟᴘ ᴍᴇɴᴜ"},
-            {"command": "language",  "description": "ᴄʜᴀɴɢᴇ ʙᴏᴛ ʟᴀɴɢᴜᴀɢᴇ"},
-            {"command": "stats",     "description": "ʙᴏᴛ ꜱᴛᴀᴛɪꜱᴛɪᴄꜱ"},
-            {"command": "bc",        "description": "ʙʀᴏᴀᴅᴄᴀꜱᴛ (ꜱᴜᴅᴏ ᴏɴʟʏ)"},
         ]
         url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/setMyCommands"
-        r = requests.post(url, json={"commands": cmds}, timeout=10)
+        r = await asyncio.to_thread(requests.post, url, json={"commands": cmds}, timeout=10)
         if r.json().get("ok"):
             LOGGER("KHUSHI").info("✅ Bot commands registered.")
     except Exception as e:
@@ -108,7 +113,7 @@ async def _set_menu_button():
     try:
         url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/setChatMenuButton"
         payload = {"menu_button": {"type": "commands"}}
-        requests.post(url, json=payload, timeout=10)
+        await asyncio.to_thread(requests.post, url, json=payload, timeout=10)
     except Exception:
         pass
 

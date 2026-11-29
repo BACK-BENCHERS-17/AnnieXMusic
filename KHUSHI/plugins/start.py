@@ -1,5 +1,6 @@
 """KHUSHI — Start & Help Plugin."""
 
+import html
 import logging
 import random
 import re
@@ -66,11 +67,14 @@ START_TEXT = (
 def _start_kb():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("˹ʜᴇʟᴘ˼", callback_data="khushi_help", style="primary"),
-            InlineKeyboardButton("˹ꜱᴜᴘᴘᴏʀᴛ˼", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="success"),
+            InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
         ],
         [
-            InlineKeyboardButton("˹ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ˼", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("📖 ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="success"),
+        ],
+        [
+            InlineKeyboardButton("💬 ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default"),
+            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
         ],
     ])
 
@@ -243,7 +247,7 @@ async def khushi_start_private(client, message: Message):
 
 @app.on_message(filters.command(["start"]) & filters.group & ~BANNED_USERS)
 async def khushi_start_group(client, message: Message):
-    grp = message.chat.title or "ᴛʜɪꜱ ɢʀᴏᴜᴩ"
+    grp = html.escape(message.chat.title or "ᴛʜɪꜱ ɢʀᴏᴜᴩ")
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
@@ -265,12 +269,15 @@ async def khushi_start_group(client, message: Message):
     )
     markup = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("˹ʜᴇʟᴘ˼", url=f"https://t.me/{app.username}?start=start", style="primary"),
-            InlineKeyboardButton("˹sᴜᴩᴘᴏʀᴛ˼", url=SUPPORT_CHAT, style="success"),
+            InlineKeyboardButton("➕ ᴀᴅᴅ ᴍᴇ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
         ],
         [
-            InlineKeyboardButton("˹ᴄʜᴀɴɴᴇʟ˼", url=SUPPORT_CHANNEL, style="default"),
-            InlineKeyboardButton("˹ᴀᴅᴅ ᴍᴇ˼", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("📖 ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="success"),
+            InlineKeyboardButton("💬 sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default"),
+        ],
+        [
+            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
+            InlineKeyboardButton("✖ ᴄʟᴏꜱᴇ", callback_data="close", style="danger"),
         ],
     ])
     img = random.choice(START_IMGS)
@@ -394,7 +401,7 @@ async def bot_added_to_group(client, message: Message):
     if not is_bot_added:
         return
 
-    grp = message.chat.title or "ᴀᴀᴘᴋᴀ ɢʀᴏᴜᴩ"
+    grp = html.escape(message.chat.title or "ᴀᴀᴘᴋᴀ ɢʀᴏᴜᴩ")
     adder = message.from_user
 
     # ── Register this chat in DB ──────────────────────────────────────────────
@@ -422,17 +429,17 @@ async def bot_added_to_group(client, message: Message):
         f"{_DOT} ɢʀᴏᴜᴩ ꜱᴇᴄᴜʀɪᴛʏ + ʜᴜ ᴍᴏᴅᴇʀᴀᴛɪᴏɴ\n\n"
         f"{_SPARKLE}"
         " <code>/play [ɢᴀᴀɴᴀ ᴋᴀ ɴᴀᴀᴍ]</code> ꜱᴇ ʙᴀᴊᴀᴏ!\n"
-        "<b>ᴍᴜᴊʜᴇ ᴀᴅᴍɪɴ ʙᴀɴᴀᴏ ᴛᴀᴋɪ ᴍᴀɪɴ VC ᵴᴜɴᴀ ꜱᴀᴋᴏᴏɴ.</b>"
+        "<b>ᴍᴜᴊʜᴇ ᴀᴅᴍɪɴ ʙᴀɴᴀᴏ ᴛᴀᴋɪ ᴍᴀɪɴ VC ᴄʜᴀʟᴀ ꜱᴀᴋᴏᴏɴ.</b>"
         "</blockquote>"
     )
     markup = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("˹ʜᴇʟᴘ˼", url=f"https://t.me/{app.username}?start=start", style="primary"),
-            InlineKeyboardButton("˹sᴜᴩᴘᴏʀᴛ˼", url=SUPPORT_CHAT, style="success"),
+            InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
         ],
         [
-            InlineKeyboardButton("˹ᴄʜᴀɴɴᴇʟ˼", url=SUPPORT_CHANNEL, style="default"),
-            InlineKeyboardButton("˹ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ˼", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("📖 ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="success"),
+            InlineKeyboardButton("💬 sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default"),
+            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
         ],
     ])
     img = random.choice(START_IMGS)

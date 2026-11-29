@@ -193,6 +193,7 @@ async def sudolist_cmd(client, message: Message):
 async def view_sudo_list_cb(client, query: CallbackQuery):
     if query.from_user.id not in SUDOERS:
         return await query.answer("ᴏɴʟʏ ꜱᴜᴅᴏᴇʀꜱ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
+    await query.answer()
 
     try:
         owner = await app.get_users(OWNER_ID)
@@ -236,7 +237,7 @@ async def view_sudo_list_cb(client, query: CallbackQuery):
         caption += "<i>ɴᴏ ᴀᴅᴅɪᴛɪᴏɴᴀʟ ꜱᴜᴅᴏᴇʀꜱ ʏᴇᴛ.</i>"
 
     caption += "</blockquote>"
-    keyboard.append([InlineKeyboardButton("๏ ʙᴀᴄᴋ ๏", callback_data="sudo_list_back", style="success")])
+    keyboard.append([InlineKeyboardButton("๏ ʙᴀᴄᴋ ๏", callback_data="sudo_list_back", style="default")])
     await query.message.edit_caption(
         caption=caption,
         parse_mode=enums.ParseMode.HTML,
@@ -246,6 +247,7 @@ async def view_sudo_list_cb(client, query: CallbackQuery):
 
 @app.on_callback_query(filters.regex("^sudo_list_back$"))
 async def back_sudo_list_cb(client, query: CallbackQuery):
+    await query.answer()
     keyboard = [[InlineKeyboardButton("๏ ᴠɪᴇᴡ ꜱᴜᴅᴏʟɪꜱᴛ ๏", callback_data="sudo_list_view", style="primary")]]
     await query.message.edit_caption(
         caption=_SUDOLIST_CAPTION,

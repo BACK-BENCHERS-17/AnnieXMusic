@@ -83,36 +83,36 @@ def seconds_to_min(seconds):
 
 
 def speed_converter(seconds, speed):
-    if str(speed) == str("0.5"):
-        seconds = seconds * 2
-    if str(speed) == str("0.75"):
-        seconds = seconds + ((50 * seconds) // 100)
-    if str(speed) == str("1.5"):
-        seconds = seconds - ((25 * seconds) // 100)
-    if str(speed) == str("2.0"):
-        seconds = seconds - ((50 * seconds) // 100)
-    collect = seconds
-    if seconds is not None:
-        seconds = int(seconds)
-        d, h, m, s = (
-            seconds // (3600 * 24),
-            seconds // 3600 % 24,
-            seconds % 3600 // 60,
-            seconds % 3600 % 60,
-        )
-        if d > 0:
-            convert = "{:02d}:{:02d}:{:02d}:{:02d}".format(d, h, m, s)
-            return convert, collect
-        elif h > 0:
-            convert = "{:02d}:{:02d}:{:02d}".format(h, m, s)
-            return convert, collect
-        elif m > 0:
-            convert = "{:02d}:{:02d}".format(m, s)
-            return convert, collect
-        elif s > 0:
-            convert = "00:{:02d}".format(s)
-            return convert, collect
-    return "-"
+    try:
+        spd = max(0.25, float(speed))
+        sec_val = max(0.0, float(seconds or 0))
+    except (TypeError, ValueError):
+        spd = 1.0
+        sec_val = 0.0
+    if str(speed) == "0.5":
+        sec_val = sec_val * 2
+    elif str(speed) == "0.75":
+        sec_val = sec_val + ((50 * sec_val) // 100)
+    elif str(speed) == "1.5":
+        sec_val = sec_val - ((25 * sec_val) // 100)
+    elif str(speed) == "2.0":
+        sec_val = sec_val - ((50 * sec_val) // 100)
+    elif spd != 1.0:
+        sec_val = sec_val / spd
+    collect = int(sec_val)
+    d, h, m, s = (
+        collect // (3600 * 24),
+        collect // 3600 % 24,
+        collect % 3600 // 60,
+        collect % 3600 % 60,
+    )
+    if d > 0:
+        convert = "{:02d}:{:02d}:{:02d}:{:02d}".format(d, h, m, s)
+    elif h > 0:
+        convert = "{:02d}:{:02d}:{:02d}".format(h, m, s)
+    else:
+        convert = "{:02d}:{:02d}".format(m, s)
+    return convert, collect
 
 
 def check_duration(file_path):

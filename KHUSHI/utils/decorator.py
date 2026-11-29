@@ -1,4 +1,5 @@
 from functools import wraps
+import html
 from typing import Callable, Awaitable, Any
 
 from pyrogram import Client
@@ -74,8 +75,9 @@ def _require_bot_priv(flag: str, friendly: str):
             except ChatAdminRequired:
                 return await message.reply_text("I need to be an admin to check my own permissions.")
             if not (me.status == ChatMemberStatus.ADMINISTRATOR and getattr(me.privileges, flag)):
+                chat_title = html.escape(message.chat.title or "this chat")
                 return await message.reply_text(
-                    f"I don’t have the right <b>{friendly}</b> in <b>{message.chat.title}</b>."
+                    f"I don’t have the right <b>{friendly}</b> in <b>{chat_title}</b>."
                 )
             return await func(client, message, *a, **kw)
 

@@ -34,7 +34,7 @@ def add_to_channel_markup(_, bot_username):
         [
             [
                 InlineKeyboardButton(
-                    text="✚ ᴀᴅᴅ ᴍᴇ ʙᴀʙʏ ✚",
+                    text="➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                     url=f"https://t.me/{bot_username}?startgroup=true",
                     style="primary",
                 ),

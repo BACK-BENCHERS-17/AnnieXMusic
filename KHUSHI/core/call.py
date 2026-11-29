@@ -712,31 +712,75 @@ class Call:
             raise AssistantErr("Invalid stream info for speedup.")
 
         assistant = await group_assistant(self, chat_id)
-        base = os.path.basename(file_path)
-        chatdir = os.path.join("playback", str(speed))
-        os.makedirs(chatdir, exist_ok=True)
-        out = os.path.join(chatdir, base)
+        is_video = playing[0].get("streamtype") == "video"
 
-        if not os.path.exists(out):
-            vs = str(2.0 / float(speed))
-            proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-i", file_path,
-                "-filter:v", f"setpts={vs}*PTS",
-                "-filter:a", f"atempo={speed}",
-                out,
-                stdin=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
+        if file_path and file_path.startswith("vid_"):
+            vidid = file_path[4:]
+            from KHUSHI.utils.downloader import fast_get_stream
+            resolved = await fast_get_stream(vidid, video=is_video)
+            if not resolved:
+                raise AssistantErr(f"Could not resolve stream for speedup vid={vidid}.")
+            file_path = resolved
+        elif file_path and not file_path.startswith(("http://", "https://")) and not os.path.exists(file_path):
+            raise AssistantErr("Stream file no longer exists. Cannot change speed.")
 
-        dur = int(await asyncio.get_event_loop().run_in_executor(None, check_duration, out))
-        played, con_seconds = speed_converter(playing[0]["played"], speed)
-        duration_min = seconds_to_min(dur)
-        is_video = playing[0]["streamtype"] == "video"
-        ffmpeg_params = f"-ss {played} -to {duration_min}"
+        spd = float(speed)
+        if abs(spd - 1.0) < 0.05:
+            out = file_path
+            dur = int(playing[0].get("old_second") or playing[0].get("seconds") or 0)
+            if not dur and not file_path.startswith(("http://", "https://")):
+                dur = int(await asyncio.get_running_loop().run_in_executor(None, check_duration, file_path) or 0)
+        else:
+            safe_name = os.path.basename(file_path.split("?", 1)[0]) or f"{chat_id}.m4a"
+            if not safe_name.endswith((".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".ogg", ".opus", ".aac", ".wav")):
+                safe_name = f"{chat_id}_{abs(hash(file_path))}.{'mp4' if is_video else 'm4a'}"
+            chatdir = os.path.join("playback", str(spd))
+            os.makedirs(chatdir, exist_ok=True)
+            out = os.path.join(chatdir, safe_name)
+
+            if not os.path.exists(out):
+                rem = spd
+                atempo_parts = []
+                while rem > 2.0:
+                    atempo_parts.append("atempo=2.0")
+                    rem /= 2.0
+                atempo_parts.append(f"atempo={rem:.4g}")
+                atempo_filter = ",".join(atempo_parts)
+
+                if is_video:
+                    vs = f"{1.0 / spd:.6f}"
+                    cmd = [
+                        "ffmpeg", "-y", "-i", file_path,
+                        "-filter:v", f"setpts={vs}*PTS",
+                        "-filter:a", atempo_filter,
+                        out,
+                    ]
+                else:
+                    cmd = [
+                        "ffmpeg", "-y", "-i", file_path,
+                        "-vn", "-filter:a", atempo_filter,
+                        out,
+                    ]
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                await proc.communicate()
+                if proc.returncode != 0 or not os.path.exists(out):
+                    raise AssistantErr(f"Speed conversion failed ({proc.returncode}).")
+
+            dur = int(await asyncio.get_running_loop().run_in_executor(None, check_duration, out) or 0)
+
+        played, con_seconds = speed_converter(playing[0].get("played", 0), spd)
+        duration_min = seconds_to_min(dur) if dur else str(playing[0].get("dur", "0:00"))
+        ffmpeg_params = f"-ss {played} -to {duration_min}" if dur else f"-ss {played}"
         stream = dynamic_media_stream(path=out, video=is_video, ffmpeg_params=ffmpeg_params)
 
-        if chat_id in db and db[chat_id] and db[chat_id][0].get("file") == file_path:
+        if chat_id in db and db[chat_id] and (
+            db[chat_id][0].get("file") == playing[0].get("file") or db[chat_id][0].get("file") == file_path
+        ):
+            _stream_ended_ts[chat_id] = _time.monotonic()
             await assistant.play(chat_id, stream)
         else:
             raise AssistantErr("Stream mismatch during speedup.")
@@ -746,9 +790,9 @@ class Call:
             "dur": duration_min,
             "seconds": dur,
             "speed_path": out,
-            "speed": speed,
-            "old_dur": db[chat_id][0].get("dur"),
-            "old_second": db[chat_id][0].get("seconds"),
+            "speed": spd,
+            "old_dur": db[chat_id][0].get("old_dur") or db[chat_id][0].get("dur"),
+            "old_second": db[chat_id][0].get("old_second") or db[chat_id][0].get("seconds"),
         })
 
 

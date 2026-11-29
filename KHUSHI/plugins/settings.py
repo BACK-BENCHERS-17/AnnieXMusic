@@ -1,5 +1,7 @@
 """KHUSHI — Settings: /settings with full interactive panel"""
 
+import html
+
 from pyrogram import filters
 from pyrogram.enums import ChatType
 from pyrogram.errors import MessageNotModified
@@ -38,13 +40,28 @@ _E_GLOBE = '<emoji id="5316832074047441823">🌐</emoji>'
 _E_USER  = '<emoji id="5884366771913233289">👤</emoji>'
 
 
-def _settings_text(chat_id: int, chat_title: str) -> str:
+async def _settings_text(chat_id: int, chat_title: str) -> str:
+    from KHUSHI.utils.database import is_autoplay
+
+    playmode = await get_playmode(chat_id)
+    playtype = await get_playtype(chat_id)
+    auth_admins = not await is_nonadmin_chat(chat_id)
+    vote_on = await is_skipmode(chat_id)
+    votes = await get_upvote_count(chat_id)
+    ap_on = await is_autoplay(chat_id)
+
+    safe_title = html.escape(chat_title or "Group")
     return (
         "<blockquote>"
-        f"┌────── ˹ {_E_GEAR} ꜱᴇᴛᴛɪɴɢs ˼─── ⏤‌‌●\n"
-        f"┆{_E_GLOBE} <b>ɢʀᴏᴜᴘ :</b> {chat_title}\n"
+        f"┌────── ˹ {_E_GEAR} ꜱᴇᴛᴛɪɴɢs ˼ ─── ⏤‌●\n"
+        f"┆{_E_GLOBE} <b>ɢʀᴏᴜᴘ :</b> {safe_title}\n"
         f"┆{_E_USER} <b>ᴄʜᴀᴛ ɪᴅ :</b> <code>{chat_id}</code>\n"
-        "└──────────────────────●"
+        f"┆\n"
+        f"┆<b>ᴀᴜᴛʜ ᴍᴏᴅᴇ :</b>  <code>{'Admins' if auth_admins else 'Everyone'}</code>\n"
+        f"┆<b>ᴘʟᴀʏ ᴍᴏᴅᴇ :</b>  <code>{html.escape(str(playmode))}</code> · <code>{html.escape(str(playtype))}</code>\n"
+        f"┆<b>ᴠᴏᴛᴇ sᴋɪᴘ :</b>  <code>{'ON (' + str(votes) + ')' if vote_on else 'OFF'}</code>\n"
+        f"┆<b>ᴀᴜᴛᴏᴘʟᴀʏ :</b>   <code>{'ON' if ap_on else 'OFF'}</code>\n"
+        "└──────────────────●"
         "</blockquote>"
     )
 
@@ -54,7 +71,7 @@ def _settings_text(chat_id: int, chat_title: str) -> str:
 async def settings_cmd(client, message: Message, _):
     buttons = setting_markup(_)
     await message.reply_text(
-        _settings_text(message.chat.id, message.chat.title or ""),
+        await _settings_text(message.chat.id, message.chat.title or ""),
         reply_markup=InlineKeyboardMarkup(buttons),
     )
 
@@ -69,7 +86,7 @@ async def settings_back_cb(client, callback: CallbackQuery, _):
     buttons = setting_markup(_)
     try:
         return await callback.edit_message_text(
-            _settings_text(callback.message.chat.id, callback.message.chat.title or ""),
+            await _settings_text(callback.message.chat.id, callback.message.chat.title or ""),
             reply_markup=InlineKeyboardMarkup(buttons),
         )
     except MessageNotModified:
@@ -204,6 +221,10 @@ async def playmode_toggle_cb(client, callback: CallbackQuery, _):
         else:
             await remove_nonadmin_chat(callback.message.chat.id)
             Group = True
+        try:
+            await callback.answer(_["set_cb_3"])
+        except Exception:
+            pass
         playmode = await get_playmode(callback.message.chat.id)
         Direct = True if playmode == "Direct" else None
         playty = await get_playtype(callback.message.chat.id)
@@ -269,15 +290,16 @@ async def auth_settings_cb(client, callback: CallbackQuery, _):
         except Exception:
             pass
         counter = 0
-        msg = _["auth_7"].format(callback.message.chat.title)
+        safe_chat_title = html.escape(callback.message.chat.title or "Group")
+        msg = _["auth_7"].format(safe_chat_title)
         for note in _authusers:
             _note = await get_authuser(callback.message.chat.id, note)
             user_id = _note["auth_user_id"]
             admin_id = _note["admin_id"]
-            admin_name = _note["admin_name"]
+            admin_name = html.escape(str(_note.get("admin_name") or ""))
             try:
                 user_obj = await app.get_users(user_id)
-                user_name = user_obj.first_name
+                user_name = html.escape(str(user_obj.first_name or ""))
                 counter += 1
             except Exception:
                 continue

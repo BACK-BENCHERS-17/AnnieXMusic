@@ -1,6 +1,7 @@
 """KHUSHI — DM Song Downloader: /song, /dl"""
 
 import asyncio
+import html
 import os
 import re
 import time
@@ -8,16 +9,13 @@ from typing import Optional
 
 import yt_dlp
 from pyrogram import filters
-from pyrogram.types import (
-    CallbackQuery,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    Message,
-)
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from youtubesearchpython.__future__ import VideosSearch
 
 from KHUSHI import app
 from KHUSHI.core.dir import DOWNLOAD_DIR
+from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+from KHUSHI.utils.inline import InlineKeyboardButton
 from KHUSHI.utils.ytdl_smart import get_base_ytdlp_opts, smart_download
 from config import BANNED_USERS
 
@@ -25,30 +23,29 @@ _SONG_DL_DIR = os.path.join(DOWNLOAD_DIR, "song_dl")
 os.makedirs(_SONG_DL_DIR, exist_ok=True)
 
 _pending: dict = {}
+_cf_client = CloudflareYouTubeClient()
 
-
-_BRAND = ""
 _EM = {
     "audio": '<emoji id="5463107823946717464">🎵</emoji>',
     "video": '<emoji id="5375464961822695044">🎬</emoji>',
-    "wait":  '<emoji id="5454415424319931791">⏳</emoji>',
-    "ok":    '<emoji id="5852871561983299073">✅</emoji>',
-    "err":   '<emoji id="5040042498634810056">❌</emoji>',
-    "dot":   '<emoji id="5972072533833289156">🔹</emoji>',
+    "wait": '<emoji id="5454415424319931791">⏳</emoji>',
+    "ok": '<emoji id="5852871561983299073">✅</emoji>',
+    "err": '<emoji id="5040042498634810056">❌</emoji>',
+    "dot": '<emoji id="5972072533833289156">🔹</emoji>',
 }
 
 _QUALITY_LABELS = {
-    "a128":   f"{_EM['audio']} ᴀᴜᴅɪᴏ  128ᴋ",
+    "a128": f"{_EM['audio']} ᴀᴜᴅɪᴏ  128ᴋ",
     "a_best": f"{_EM['audio']} ᴀᴜᴅɪᴏ ʙᴇsᴛ",
-    "v360":   f"{_EM['video']} ᴠɪᴅᴇᴏ 360ᴘ",
-    "v720":   f"{_EM['video']} ᴠɪᴅᴇᴏ 720ᴘ",
+    "v360": f"{_EM['video']} ᴠɪᴅᴇᴏ 360ᴘ",
+    "v720": f"{_EM['video']} ᴠɪᴅᴇᴏ 720ᴘ",
 }
 
 _QUALITY_FMT = {
-    "a128":   "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+    "a128": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
     "a_best": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
-    "v360":   "bestvideo[height<=360]+bestaudio/best[height<=360]/bestvideo+bestaudio/best",
-    "v720":   "bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo+bestaudio/best",
+    "v360": "bestvideo[height<=360]+bestaudio/best[height<=360]/bestvideo+bestaudio/best",
+    "v720": "bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo+bestaudio/best",
 }
 
 _IS_AUDIO = {"a128", "a_best"}
@@ -56,25 +53,40 @@ _IS_VIDEO = {"v360", "v720"}
 
 
 def _extract_vid_id(text: str) -> Optional[str]:
-    m = re.search(r"(?:v=|youtu\.be/|/embed/)([\w-]{11})", text)
+    m = re.search(r"(?:v=|youtu\.be/|/embed/|/shorts/|/live/)([\w-]{11})", text)
     return m.group(1) if m else None
 
 
 def _quality_markup(key: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("🎵 Audio 128k",  callback_data=f"sdl_{key}_a128"),
-            InlineKeyboardButton("🎵 Audio Best",  callback_data=f"sdl_{key}_a_best"),
+            InlineKeyboardButton("🎵 ᴀᴜᴅɪᴏ 128ᴋ", callback_data=f"sdl_{key}_a128", style="success"),
+            InlineKeyboardButton("🎧 ᴀᴜᴅɪᴏ ʙᴇsᴛ", callback_data=f"sdl_{key}_a_best", style="success"),
         ],
         [
-            InlineKeyboardButton("📹 Video 360p",  callback_data=f"sdl_{key}_v360"),
-            InlineKeyboardButton("📹 Video 720p",  callback_data=f"sdl_{key}_v720"),
+            InlineKeyboardButton("📹 ᴠɪᴅᴇᴏ 360ᴘ", callback_data=f"sdl_{key}_v360", style="primary"),
+            InlineKeyboardButton("🎬 ᴠɪᴅᴇᴏ 720ᴘ", callback_data=f"sdl_{key}_v720", style="primary"),
         ],
-        [InlineKeyboardButton("❌ Cancel", callback_data=f"sdl_{key}_cancel")],
+        [InlineKeyboardButton("✖ ᴄᴀɴᴄᴇʟ", callback_data=f"sdl_{key}_cancel", style="danger")],
     ])
 
 
 async def _search_yt(query: str) -> Optional[dict]:
+    if _cf_client.is_configured:
+        try:
+            info = await _cf_client.info(query)
+            if info and info.get("id"):
+                return {
+                    "vid_id": info["id"],
+                    "title": info.get("title") or "Unknown",
+                    "duration": info.get("duration") or "?",
+                    "channel": info.get("channel") or "YouTube",
+                    "url": info.get("webpage_url") or f"https://youtu.be/{info['id']}",
+                    "thumbnail": info.get("thumb") or "",
+                }
+        except Exception:
+            pass
+
     try:
         res = VideosSearch(query, limit=1)
         data = await res.next()
@@ -83,11 +95,11 @@ async def _search_yt(query: str) -> Optional[dict]:
             return None
         item = items[0]
         return {
-            "vid_id":    _extract_vid_id(item.get("link") or ""),
-            "title":     item.get("title") or "Unknown",
-            "duration":  item.get("duration") or "?",
-            "channel":   (item.get("channel") or {}).get("name") or "Unknown",
-            "url":       item.get("link") or "",
+            "vid_id": _extract_vid_id(item.get("link") or ""),
+            "title": item.get("title") or "Unknown",
+            "duration": item.get("duration") or "?",
+            "channel": (item.get("channel") or {}).get("name") or "Unknown",
+            "url": item.get("link") or "",
             "thumbnail": ((item.get("thumbnails") or [{}])[0].get("url") or "").split("?")[0],
         }
     except Exception:
@@ -95,22 +107,20 @@ async def _search_yt(query: str) -> Optional[dict]:
 
 
 def _dl_yt(vid_id: str, quality: str) -> Optional[str]:
-    # ── Audio: use smart_download (client rotation + Invidious fallback) ───────
     if quality in _IS_AUDIO:
         return smart_download(vid_id, _SONG_DL_DIR, fmt=_QUALITY_FMT[quality])
 
-    # ── Video: yt-dlp with permissive format fallbacks ─────────────────────────
     fmt = _QUALITY_FMT[quality]
     ts = int(time.time())
     out_tmpl = os.path.join(_SONG_DL_DIR, f"{vid_id}_{quality}_{ts}.%(ext)s")
     opts = get_base_ytdlp_opts(_SONG_DL_DIR)
     opts.update({
-        "format":              fmt,
-        "outtmpl":             out_tmpl,
-        "quiet":               True,
-        "no_warnings":         True,
-        "retries":             5,
-        "prefer_ffmpeg":       True,
+        "format": fmt,
+        "outtmpl": out_tmpl,
+        "quiet": True,
+        "no_warnings": True,
+        "retries": 5,
+        "prefer_ffmpeg": True,
         "merge_output_format": "mp4",
     })
     try:
@@ -156,46 +166,57 @@ async def song_cmd(client, message: Message):
     info: Optional[dict] = None
 
     if vid_id:
-        info = {
-            "vid_id":   vid_id,
-            "title":    query,
-            "duration": "?",
-            "channel":  "YouTube",
-            "url":      f"https://youtu.be/{vid_id}",
-            "thumbnail": "",
-        }
-        try:
-            loop = asyncio.get_running_loop()
-            opts = get_base_ytdlp_opts(_SONG_DL_DIR)
-            opts.update({"skip_download": True, "quiet": True})
-            def _fetch_info():
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    return ydl.extract_info(info["url"], download=False)
-            meta = await asyncio.wait_for(loop.run_in_executor(None, _fetch_info), timeout=12)
-            if meta:
-                info["title"]     = meta.get("title") or info["title"]
-                info["duration"]  = str(int((meta.get("duration") or 0) // 60)) + ":" + \
-                                    str(int((meta.get("duration") or 0) % 60)).zfill(2)
-                info["channel"]   = meta.get("uploader") or info["channel"]
-                info["thumbnail"] = meta.get("thumbnail") or info["thumbnail"]
-        except Exception:
-            pass
+        info = await _search_yt(vid_id)
+        if not info:
+            info = {
+                "vid_id": vid_id,
+                "title": query,
+                "duration": "?",
+                "channel": "YouTube",
+                "url": f"https://youtu.be/{vid_id}",
+                "thumbnail": "",
+            }
+            try:
+                loop = asyncio.get_running_loop()
+                opts = get_base_ytdlp_opts(_SONG_DL_DIR)
+                opts.update({"skip_download": True, "quiet": True})
+
+                def _fetch_info():
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        return ydl.extract_info(info["url"], download=False)
+
+                meta = await asyncio.wait_for(loop.run_in_executor(None, _fetch_info), timeout=12)
+                if meta:
+                    info["title"] = meta.get("title") or info["title"]
+                    info["duration"] = (
+                        str(int((meta.get("duration") or 0) // 60))
+                        + ":"
+                        + str(int((meta.get("duration") or 0) % 60)).zfill(2)
+                    )
+                    info["channel"] = meta.get("uploader") or info["channel"]
+                    info["thumbnail"] = meta.get("thumbnail") or info["thumbnail"]
+            except Exception:
+                pass
     else:
         info = await _search_yt(query)
 
     if not info or not info.get("vid_id"):
         return await searching.edit_text(
-            f"<blockquote>{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{query}</b></blockquote>"
+            f"<blockquote>{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{html.escape(query)}</b></blockquote>"
         )
 
     key = searching.id
     _pending[key] = info
 
+    safe_title = html.escape(str(info["title"]))
+    safe_channel = html.escape(str(info["channel"]))
+    safe_dur = html.escape(str(info["duration"]))
+
     caption = (
         f"<blockquote>"
-        f"{_EM['audio']} <b>{info['title']}</b>\n"
-        f"{_EM['dot']} ᴄʜᴀɴɴᴇʟ: {info['channel']}\n"
-        f"{_EM['dot']} ᴅᴜʀᴀᴛɪᴏɴ: {info['duration']}\n\n"
+        f"{_EM['audio']} <b>{safe_title}</b>\n"
+        f"{_EM['dot']} ᴄʜᴀɴɴᴇʟ: {safe_channel}\n"
+        f"{_EM['dot']} ᴅᴜʀᴀᴛɪᴏɴ: <code>{safe_dur}</code>\n\n"
         f"ᴄʜᴏᴏsᴇ ǫᴜᴀʟɪᴛʏ ↓"
         f"</blockquote>"
     )
@@ -239,15 +260,16 @@ async def song_dl_cb(client, cb: CallbackQuery):
     if not info:
         return await cb.answer("⚠️ Session expired. Send /song again.", show_alert=True)
 
-    await cb.answer(f"⬇️ Downloading {_QUALITY_LABELS.get(quality, quality)} …")
+    await cb.answer(f"⬇️ Downloading {quality} …")
 
     vid_id = info["vid_id"]
     title = info["title"]
+    safe_title = html.escape(str(title))
 
     try:
         await cb.message.edit_caption(
-            f"<blockquote>{_EM['wait']} ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ {_QUALITY_LABELS.get(quality,'')}\n"
-            f"{_EM['dot']} <b>{title}</b>\nᴘʟᴇᴀsᴇ ᴡᴀɪᴛ...</blockquote>"
+            f"<blockquote>{_EM['wait']} ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ {_QUALITY_LABELS.get(quality, '')}\n"
+            f"{_EM['dot']} <b>{safe_title}</b>\nᴘʟᴇᴀsᴇ ᴡᴀɪᴛ...</blockquote>"
         )
     except Exception:
         try:
@@ -257,14 +279,27 @@ async def song_dl_cb(client, cb: CallbackQuery):
         except Exception:
             pass
 
-    loop = asyncio.get_running_loop()
-    try:
-        file_path = await asyncio.wait_for(
-            loop.run_in_executor(None, _dl_yt, vid_id, quality),
-            timeout=180,
-        )
-    except Exception:
-        file_path = None
+    file_path: Optional[str] = None
+    if _cf_client.is_configured and quality in _IS_AUDIO:
+        try:
+            file_path = await _cf_client.download_file(
+                vid_id,
+                download_dir=_SONG_DL_DIR,
+                media_type="audio",
+                title=title,
+            )
+        except Exception:
+            file_path = None
+
+    if not file_path:
+        loop = asyncio.get_running_loop()
+        try:
+            file_path = await asyncio.wait_for(
+                loop.run_in_executor(None, _dl_yt, vid_id, quality),
+                timeout=180,
+            )
+        except Exception:
+            file_path = None
 
     if not file_path or not os.path.exists(file_path):
         try:
@@ -288,8 +323,8 @@ async def song_dl_cb(client, cb: CallbackQuery):
 
     caption_send = (
         f"<blockquote>"
-        f"{_EM['ok']} <b>{title}</b>\n"
-        f"{_EM['dot']} ǫᴜᴀʟɪᴛʏ: {_QUALITY_LABELS.get(quality,'')}\n"
+        f"{_EM['ok']} <b>{safe_title}</b>\n"
+        f"{_EM['dot']} ǫᴜᴀʟɪᴛʏ: {_QUALITY_LABELS.get(quality, '')}\n"
         f"{_EM['dot']} sɪᴢᴇ: {file_size_mb:.1f} ᴍʙ"
         f"</blockquote>"
     )

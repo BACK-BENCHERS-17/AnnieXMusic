@@ -3,81 +3,70 @@ from . import InlineKeyboardButton
 
 
 def setting_markup(_):
-    buttons = [
+    return [
         [
-            InlineKeyboardButton(text=_["ST_B_1"], callback_data="AUTH_SETTINGS", style="primary"),
-            InlineKeyboardButton(text=_["ST_B_3"], callback_data="LANGUAGE_SETTINGS", style="primary"),
+            InlineKeyboardButton(text=f"🛡 {_['ST_B_1']}", callback_data="AUTH_SETTINGS", style="default"),
+            InlineKeyboardButton(text=f"🌐 {_['ST_B_3']}", callback_data="LANGUAGE_SETTINGS", style="default"),
         ],
         [
-            InlineKeyboardButton(text=_["ST_B_2"], callback_data="PLAYBACK_SETTINGS", style="primary"),
+            InlineKeyboardButton(text=f"🎚 {_['ST_B_2']}", callback_data="PLAYBACK_SETTINGS", style="primary"),
+            InlineKeyboardButton(text=f"🗳 {_['ST_B_4']}", callback_data="VOTE_SETTINGS", style="default"),
         ],
         [
-            InlineKeyboardButton(text=_["ST_B_4"], callback_data="VOTE_SETTINGS", style="primary"),
+            InlineKeyboardButton(text="🔁 ᴀᴜᴛᴏᴘʟᴀʏ", callback_data="AUTOPLAY_SETTINGS", style="success"),
         ],
         [
-            InlineKeyboardButton(text="🔁 ᴀᴜᴛᴏᴘʟᴀʏ", callback_data="AUTOPLAY_SETTINGS", style="primary"),
-        ],
-        [
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(text=f"✖ {_['CLOSE_BUTTON']}", callback_data="close", style="danger"),
         ],
     ]
-    return buttons
 
 
 def vote_mode_markup(_, current, mode: Union[bool, str] = None):
-    buttons = [
+    is_on = mode is True
+    return [
         [
-            InlineKeyboardButton(text="🗳 Vᴏᴛɪɴɢ ᴍᴏᴅᴇ ➜", callback_data="VOTE_MODE_INFO", style="primary"),
+            InlineKeyboardButton(text="🗳 ᴠᴏᴛɪɴɢ ᴍᴏᴅᴇ", callback_data="VOTE_MODE_INFO", style="default"),
             InlineKeyboardButton(
-                text=_["ST_B_5"] if mode == True else _["ST_B_6"],
+                text=f"✅ {_['ST_B_5']}" if is_on else f"❌ {_['ST_B_6']}",
                 callback_data="TOGGLE_VOTE_MODE",
-                style="success" if mode == True else "danger"
+                style="success" if is_on else "danger",
             ),
         ],
         [
-            InlineKeyboardButton(text="-2", callback_data="DECREASE_VOTE_COUNT", style="primary"),
+            InlineKeyboardButton(text="−2", callback_data="DECREASE_VOTE_COUNT", style="default"),
             InlineKeyboardButton(
-                text=f"ᴄᴜʀʀᴇɴᴛ : {current}",
+                text=f"ᴠᴏᴛᴇs : {current}",
                 callback_data="CURRENT_VOTE_INFO",
-                style="primary"
+                style="primary",
             ),
-            InlineKeyboardButton(text="+2", callback_data="INCREASE_VOTE_COUNT", style="primary"),
+            InlineKeyboardButton(text="+2", callback_data="INCREASE_VOTE_COUNT", style="default"),
         ],
         [
-            InlineKeyboardButton(
-                text=_["BACK_BUTTON"],
-                callback_data="SETTINGS_BACK",
-                style="primary"
-            ),
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(text=f"◁ {_['BACK_BUTTON']}", callback_data="SETTINGS_BACK", style="default"),
+            InlineKeyboardButton(text=f"✖ {_['CLOSE_BUTTON']}", callback_data="close", style="danger"),
         ],
     ]
-    return buttons
 
 
 def auth_users_markup(_, status: Union[bool, str] = None):
-    buttons = [
+    admins_only = status is True
+    return [
         [
-            InlineKeyboardButton(text=_["ST_B_7"], callback_data="AUTH_USERS_INFO", style="primary"),
+            InlineKeyboardButton(text=_["ST_B_7"], callback_data="AUTH_USERS_INFO", style="default"),
             InlineKeyboardButton(
-                text=_["ST_B_8"] if status == True else _["ST_B_9"],
+                text=f"🛡 {_['ST_B_8']}" if admins_only else f"👥 {_['ST_B_9']}",
                 callback_data="TOGGLE_AUTH_MODE",
-                style="success" if status == True else "danger"
+                style="success" if admins_only else "primary",
             ),
         ],
         [
-            InlineKeyboardButton(text=_["ST_B_1"], callback_data="VIEW_AUTH_USERS", style="primary"),
+            InlineKeyboardButton(text=f"📋 {_['ST_B_1']}", callback_data="VIEW_AUTH_USERS", style="primary"),
         ],
         [
-            InlineKeyboardButton(
-                text=_["BACK_BUTTON"],
-                callback_data="SETTINGS_BACK",
-                style="primary"
-            ),
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(text=f"◁ {_['BACK_BUTTON']}", callback_data="SETTINGS_BACK", style="default"),
+            InlineKeyboardButton(text=f"✖ {_['CLOSE_BUTTON']}", callback_data="close", style="danger"),
         ],
     ]
-    return buttons
 
 
 def playmode_users_markup(
@@ -86,38 +75,36 @@ def playmode_users_markup(
     Group: Union[bool, str] = None,
     Playtype: Union[bool, str] = None,
 ):
-    buttons = [
+    is_direct = Direct is True
+    is_admins = Group is True
+    is_play_admin = Playtype is True
+    return [
         [
-            InlineKeyboardButton(text=_["ST_B_10"], callback_data="SEARCH_MODE_INFO", style="primary"),
+            InlineKeyboardButton(text=_["ST_B_10"], callback_data="SEARCH_MODE_INFO", style="default"),
             InlineKeyboardButton(
-                text=_["ST_B_11"] if Direct == True else _["ST_B_12"],
+                text=f"⚡ {_['ST_B_11']}" if is_direct else f"🔎 {_['ST_B_12']}",
                 callback_data="TOGGLE_SEARCH_MODE",
-                style="success" if Direct == True else "danger"
+                style="success" if is_direct else "primary",
             ),
         ],
         [
-            InlineKeyboardButton(text=_["ST_B_13"], callback_data="CHANNEL_MODE_INFO", style="primary"),
+            InlineKeyboardButton(text=_["ST_B_13"], callback_data="CHANNEL_MODE_INFO", style="default"),
             InlineKeyboardButton(
-                text=_["ST_B_8"] if Group == True else _["ST_B_9"],
+                text=f"🛡 {_['ST_B_8']}" if is_admins else f"👥 {_['ST_B_9']}",
                 callback_data="TOGGLE_CHANNEL_MODE",
-                style="success" if Group == True else "danger"
+                style="success" if is_admins else "primary",
             ),
         ],
         [
-            InlineKeyboardButton(text=_["ST_B_14"], callback_data="PLAY_TYPE_INFO", style="primary"),
+            InlineKeyboardButton(text=_["ST_B_14"], callback_data="PLAY_TYPE_INFO", style="default"),
             InlineKeyboardButton(
-                text=_["ST_B_8"] if Playtype == True else _["ST_B_9"],
+                text=f"🛡 {_['ST_B_8']}" if is_play_admin else f"👥 {_['ST_B_9']}",
                 callback_data="TOGGLE_PLAY_TYPE",
-                style="success" if Playtype == True else "danger"
+                style="success" if is_play_admin else "primary",
             ),
         ],
         [
-            InlineKeyboardButton(
-                text=_["BACK_BUTTON"],
-                callback_data="SETTINGS_BACK",
-                style="primary"
-            ),
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(text=f"◁ {_['BACK_BUTTON']}", callback_data="SETTINGS_BACK", style="default"),
+            InlineKeyboardButton(text=f"✖ {_['CLOSE_BUTTON']}", callback_data="close", style="danger"),
         ],
     ]
-    return buttons

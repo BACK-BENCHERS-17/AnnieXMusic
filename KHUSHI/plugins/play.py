@@ -1,6 +1,7 @@
 """KHUSHI — Play Plugin: direct VC stream, same notification as AnnieMusic."""
 
 import asyncio
+import html
 import logging
 import random
 
@@ -22,8 +23,9 @@ from KHUSHI.utils.database import (
     is_maintenance,
 )
 from KHUSHI.utils.decorators import KhushiAdminCheck as AdminRightsCheck
+from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.downloader import _trigger_bg_cache, extract_video_id
-from KHUSHI.utils.inline import aq_markup, stream_markup, stream_markup_timer
+from KHUSHI.utils.inline import aq_markup, speed_markup, stream_markup, stream_markup_timer
 from KHUSHI.utils.stream.queue import put_queue
 from KHUSHI.utils.thumbnails import get_thumb
 from config import AYU, BANNED_USERS, BOT_USERNAME, DURATION_LIMIT, OWNER_ID, PING_IMG_URL, START_IMGS, SUPPORT_CHAT, adminlist
@@ -277,7 +279,8 @@ async def _handle_play(message: Message, video: bool = False):
                 user_name, "telegram", user_id, streamtype,
             )
             button = stream_markup_timer(_, vc_chat_id, "0:00", duration, autoplay_on=await is_autoplay(vc_chat_id))
-            _tg_title_short = title[:35] + "..." if len(title) > 35 else title
+            _tg_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
+            _tg_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
             _tg_type = "ᴠɪᴅᴇᴏ" if is_video_type else "ᴀᴜᴅɪᴏ"
             _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
             caption = (
@@ -287,7 +290,7 @@ async def _handle_play(message: Message, video: bool = False):
                 f'┆\n'
                 f'┆{_tg_type_icon} <b>ᴛʏᴘᴇ :</b>  {_tg_type} ꜰɪʟᴇ\n'
                 f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration}\n'
-                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {user_name}\n'
+                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b>  {_tg_user}\n'
                 f"└──────────────────●"
                 f"</blockquote>"
             )
@@ -499,7 +502,7 @@ async def _handle_play(message: Message, video: bool = False):
             user_name, vidid, user_id, streamtype,
         )
         button = stream_markup_timer(_, vc_chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(vc_chat_id))
-        _title_short = title_t[:35] + "..." if len(title_t) > 35 else title_t
+        _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
         caption = (
             f"<blockquote>"
             f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
@@ -615,17 +618,19 @@ async def kseek(_, message: Message, lang, chat_id):
 )
 @AdminRightsCheck
 async def kspeed(_, message: Message, lang, chat_id):
-    if len(message.command) < 2:
-        return await message.reply_text(
-            _panel("ꜱᴘᴇᴇᴅ", [
-                f"" '<emoji id="5042334757040423886">🚀</emoji>' f" <code>/speed [0.5 – 4.0]</code>",
-                f"" '<emoji id="5972072533833289156">🔹</emoji>' f" 1.0 = ɴᴏʀᴍᴀʟ  •  2.0 = 2× ꜰᴀꜱᴛ  •  0.5 = ʜᴀʟꜰ",
-            ])
-        )
     check = db.get(chat_id)
     if not check:
         return await message.reply_text(
             _msg("ɴᴏᴛʜɪɴɢ ᴘʟᴀʏɪɴɢ", "ꜱᴛᴀʀᴛ ᴀ ꜱᴏɴɢ ꜰɪʀꜱᴛ ᴡɪᴛʜ <code>/play</code>.", emoji_key="warn")
+        )
+    if len(message.command) < 2:
+        current_speed = float(check[0].get("speed", 1.0) or 1.0)
+        return await message.reply_text(
+            _panel("ᴘʟᴀʏʙᴀᴄᴋ ꜱᴘᴇᴇᴅ", [
+                f"" '<emoji id="5042334757040423886">🚀</emoji>' f" ᴄᴜʀʀᴇɴᴛ: <b>{current_speed:g}×</b>",
+                f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴛᴀᴘ ᴀ ᴘʀᴇꜱᴇᴛ ᴏʀ ᴜꜱᴇ <code>/speed [0.5–4.0]</code>",
+            ]),
+            reply_markup=speed_markup(lang, chat_id, current_speed=current_speed),
         )
     try:
         speed = float(message.command[1])
@@ -637,10 +642,45 @@ async def kspeed(_, message: Message, lang, chat_id):
         file_path = check[0].get("file", "")
         await JARVIS.speedup_stream(chat_id, file_path, speed, check)
         await message.reply_text(
-            _msg("ꜱᴘᴇᴇᴅ ᴄʜᴀɴɢᴇᴅ", f"ᴘʟᴀʏɪɴɢ ᴀᴛ <b>{speed}×</b> ꜱᴘᴇᴇᴅ.", emoji_key="speed")
+            _msg("ꜱᴘᴇᴇᴅ ᴄʜᴀɴɢᴇᴅ", f"ᴘʟᴀʏɪɴɢ ᴀᴛ <b>{speed}×</b> ꜱᴘᴇᴇᴅ.", emoji_key="speed"),
+            reply_markup=speed_markup(lang, chat_id, current_speed=speed),
         )
     except Exception as e:
         await message.reply_text(_err(f"ꜱᴘᴇᴇᴅ ᴄʜᴀɴɢᴇ ꜰᴀɪʟᴇᴅ: <code>{type(e).__name__}</code>"))
+
+
+@app.on_callback_query(filters.regex(r"^SpeedUP\s") & ~BANNED_USERS)
+@ActualAdminCB
+async def speed_preset_cb(client, query, _):
+    try:
+        payload = query.data.split(None, 1)[1]
+        chat_str, val_str = payload.split("|", 1)
+        chat_id = int(chat_str)
+        speed = float(val_str)
+    except Exception:
+        return await query.answer("ɪɴᴠᴀʟɪᴅ ꜱᴘᴇᴇᴅ ʀᴇǫᴜᴇꜱᴛ.", show_alert=True)
+
+    check = db.get(chat_id)
+    if not check:
+        return await query.answer("ɴᴏᴛʜɪɴɢ ɪꜱ ᴘʟᴀʏɪɴɢ ʀɪɢʜᴛ ɴᴏᴡ.", show_alert=True)
+
+    current_speed = float(check[0].get("speed", 1.0) or 1.0)
+    if abs(current_speed - speed) < 0.05:
+        return await query.answer(f"ᴀʟʀᴇᴀᴅʏ ᴘʟᴀʏɪɴɢ ᴀᴛ {speed:g}×")
+
+    await query.answer(f"⚙️ ꜱᴇᴛᴛɪɴɢ ꜱᴘᴇᴇᴅ ᴛᴏ {speed:g}×…")
+    try:
+        file_path = check[0].get("file", "")
+        await JARVIS.speedup_stream(chat_id, file_path, speed, check)
+        await query.message.edit_text(
+            _panel("ᴘʟᴀʏʙᴀᴄᴋ ꜱᴘᴇᴇᴅ", [
+                f"" '<emoji id="5042334757040423886">🚀</emoji>' f" ᴄᴜʀʀᴇɴᴛ: <b>{speed:g}×</b>",
+                f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴛᴀᴘ ᴀ ᴘʀᴇꜱᴇᴛ ᴏʀ ᴜꜱᴇ <code>/speed [0.5–4.0]</code>",
+            ]),
+            reply_markup=speed_markup(_, chat_id, current_speed=speed),
+        )
+    except Exception as e:
+        await query.message.reply_text(_err(f"ꜱᴘᴇᴇᴅ ᴄʜᴀɴɢᴇ ꜰᴀɪʟᴇᴅ: <code>{type(e).__name__}</code>"))
 
 
 # ── RELATED SONG PLAY CALLBACK (rp:{song_name}) ───────────────────────────────
@@ -718,7 +758,9 @@ async def related_play_cb(client, query):
     # ── DM: Download and send audio file directly ──────────────────────────────
     if is_private:
         try:
-            file_path, direct = await YouTube.download(vidid, None, videoid=True, video=False)
+            file_path, direct = await YouTube.download(
+                vidid, None, videoid=True, songaudio=True, title=title
+            )
         except Exception as e:
             return await mystic.edit_text(
                 _err(f"ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ: <code>{type(e).__name__}</code>")
@@ -730,6 +772,7 @@ async def related_play_cb(client, query):
         except Exception:
             pass
         title_t = title.title()
+        safe_dm_title = html.escape(title_t)
         try:
             await client.send_audio(
                 chat_id=chat_id,
@@ -737,13 +780,13 @@ async def related_play_cb(client, query):
                 title=title_t,
                 duration=duration_sec or 0,
                 caption=(
-                    f"<b>{title_t}</b>\n"
+                    f"<b>{safe_dm_title}</b>\n"
                     f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴅᴜʀᴀᴛɪᴏɴ: <code>{duration_min}</code>\n"
                     f"" '<emoji id="5042334757040423886">⚡️</emoji>' f" ᴘᴏᴡᴇʀᴇᴅ ʙʏ ᴋʜᴜsʜɪ"
                 ),
             )
         except Exception:
-            await client.send_document(chat_id=chat_id, document=file_path, caption=title_t)
+            await client.send_document(chat_id=chat_id, document=file_path, caption=safe_dm_title)
         return
 
     # ── Download ──────────────────────────────────────────────────────────────
@@ -796,7 +839,7 @@ async def related_play_cb(client, query):
             user_name, vidid, user_id, "audio",
         )
         button = stream_markup_timer(_, chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(chat_id))
-        _cb_title_short = title_t[:35] + "..." if len(title_t) > 35 else title_t
+        _cb_title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
         caption = (
             f"<blockquote>"
             f'┌────── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴩʟᴀʏɪɴɢ ˼ ─── ⏤‌●\n'
@@ -818,5 +861,6 @@ async def related_play_cb(client, query):
 async def close_cb(_, query):
     try:
         await query.message.delete()
-    except Exception:
         await query.answer()
+    except Exception:
+        await query.answer("ᴄʟᴏsᴇᴅ", show_alert=False)
