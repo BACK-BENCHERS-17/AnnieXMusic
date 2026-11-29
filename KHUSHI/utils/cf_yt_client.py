@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 from pathlib import Path
@@ -11,6 +12,22 @@ except Exception:
     _DEFAULT_API_URL = "https://khushi-yt-worker-api.botxcore.workers.dev"
     _DEFAULT_API_KEY = "mine"
 
+_shared_session: Optional[aiohttp.ClientSession] = None
+_session_lock = asyncio.Lock()
+
+
+async def _get_shared_session() -> aiohttp.ClientSession:
+    global _shared_session
+    if _shared_session is not None and not _shared_session.closed:
+        return _shared_session
+    async with _session_lock:
+        if _shared_session is not None and not _shared_session.closed:
+            return _shared_session
+        connector = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300, enable_cleanup_closed=True)
+        timeout = aiohttp.ClientTimeout(total=30.0, sock_connect=10.0)
+        _shared_session = aiohttp.ClientSession(connector=connector, timeout=timeout)
+        return _shared_session
+
 
 def _safe_filename(name: str, ext: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", name).strip()[:100] or "youtube_media"
@@ -19,7 +36,7 @@ def _safe_filename(name: str, ext: str) -> str:
 
 
 class CloudflareYouTubeClient:
-    """Async client for the KHUSHI Cloudflare Worker YouTube API."""
+    """Async keep-alive client for the KHUSHI Cloudflare Worker YouTube API."""
 
     def __init__(
         self,
@@ -46,13 +63,13 @@ class CloudflareYouTubeClient:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
 
         url = f"{self.base_url}{path}"
-        async with aiohttp.ClientSession(timeout=self.timeout) as session:
-            async with session.get(url, params=params, headers=self._headers()) as resp:
-                data = await resp.json(content_type=None)
-                if resp.status >= 400:
-                    msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
-                    raise RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
-                return data
+        session = await _get_shared_session()
+        async with session.get(url, params=params, headers=self._headers(), timeout=self.timeout) as resp:
+            data = await resp.json(content_type=None)
+            if resp.status >= 400:
+                msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
+                raise RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
+            return data
 
     async def search(self, query: str, limit: int = 5) -> List[Dict[str, Any]]:
         data = await self._get_json("/api/search", {"q": query, "limit": limit})
@@ -109,6 +126,7 @@ class CloudflareYouTubeClient:
         media_type: str = "audio",
         format_id: Optional[str] = None,
         title: Optional[str] = None,
+        filename_stem: Optional[str] = None,
     ) -> str:
         if not self.is_configured:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
@@ -131,16 +149,18 @@ class CloudflareYouTubeClient:
         resolved_title = title or stream_meta.get("title") or vid
         out_dir = Path(download_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        dest_path = out_dir / _safe_filename(f"{resolved_title}_{vid}", ext)
+        stem = filename_stem if filename_stem else f"{resolved_title}_{vid}"
+        dest_path = out_dir / _safe_filename(stem, ext)
+        tmp_path = dest_path.with_suffix(dest_path.suffix + ".tmp")
 
         dl_timeout = aiohttp.ClientTimeout(total=300.0, sock_connect=15.0)
-        async with aiohttp.ClientSession(timeout=dl_timeout) as session:
-            async with session.get(download_url) as resp:
-                if resp.status >= 400:
-                    raise RuntimeError(f"Download failed with HTTP {resp.status}")
-                with dest_path.open("wb") as fp:
-                    async for chunk in resp.content.iter_chunked(65536):
-                        if chunk:
-                            fp.write(chunk)
-
+        session = await _get_shared_session()
+        async with session.get(download_url, timeout=dl_timeout) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"Download failed with HTTP {resp.status}")
+            with tmp_path.open("wb") as fp:
+                async for chunk in resp.content.iter_chunked(65536):
+                    if chunk:
+                        fp.write(chunk)
+        os.replace(tmp_path, dest_path)
         return str(dest_path)

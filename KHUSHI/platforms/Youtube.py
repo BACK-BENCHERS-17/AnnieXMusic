@@ -14,7 +14,7 @@ from youtubesearchpython.__future__ import VideosSearch
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.logger_setup import LOGGER
 from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
-from KHUSHI.utils.downloader import extract_video_id, fast_get_stream, yt_dlp_download
+from KHUSHI.utils.downloader import _cache_cdn_url, extract_video_id, fast_get_stream, yt_dlp_download
 from KHUSHI.utils.errors import capture_internal_err
 from KHUSHI.utils.formatters import time_to_seconds
 from KHUSHI.utils.tuning import YTDLP_TIMEOUT, YOUTUBE_META_MAX, YOUTUBE_META_TTL
@@ -25,9 +25,23 @@ _cache: Dict[str, Tuple[float, List[Dict]]] = {}
 _cache_lock = asyncio.Lock()
 _formats_cache: Dict[str, Tuple[float, List[Dict], str]] = {}
 _formats_lock = asyncio.Lock()
+_video_url_cache: Dict[str, Tuple[str, float]] = {}
 _cookie_file_cache: Optional[str] = None
 
 cf_client = CloudflareYouTubeClient()
+
+
+def _warm_worker_stream_caches(info: Dict) -> None:
+    vid = info.get("id")
+    if not vid:
+        return
+    audio_url = info.get("audio_stream_url")
+    if isinstance(audio_url, str) and audio_url:
+        ext = (info.get("best_audio") or {}).get("ext") or "m4a"
+        _cache_cdn_url(vid, audio_url, ext)
+    video_url = info.get("video_stream_url")
+    if isinstance(video_url, str) and video_url:
+        _video_url_cache[vid] = (video_url, time.time() + 3300)
 
 
 def _resolve_cookie_file() -> Optional[str]:
@@ -268,7 +282,9 @@ class YouTubeAPI:
 
         if cf_client.is_configured:
             try:
-                return await cf_client.info(q)
+                info = await cf_client.info(q)
+                _warm_worker_stream_caches(info)
+                return info
             except Exception as err:
                 LOGGER(__name__).warning(f"CF Worker info failed, falling back: {err}")
 
@@ -361,6 +377,7 @@ class YouTubeAPI:
         if cf_client.is_configured:
             try:
                 info = await cf_client.info(prepared)
+                _warm_worker_stream_caches(info)
                 return (
                     info.get("title", ""),
                     info.get("duration"),
@@ -598,6 +615,10 @@ class YouTubeAPI:
                 if status == 1:
                     return stream_url, None
                 raise ValueError("Unable to fetch live stream link")
+            vid = extract_video_id(link)
+            cached_vid = _video_url_cache.get(vid) if vid else None
+            if cached_vid and time.time() < cached_vid[1]:
+                return cached_vid[0], False
             if cf_client.is_configured:
                 try:
                     stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
@@ -608,6 +629,13 @@ class YouTubeAPI:
             p = await yt_dlp_download(link, type="video")
             return (p, True) if p else (None, None)
 
+        vid = extract_video_id(link)
+        if vid:
+            p = await fast_get_stream(vid)
+            if p:
+                is_local = not p.startswith("http")
+                return (p, is_local)
+
         if cf_client.is_configured:
             try:
                 stream_url = await cf_client.get_stream_url(link, media_type="audio", prefer_proxy=True)
@@ -615,13 +643,6 @@ class YouTubeAPI:
                     return stream_url, False
             except Exception as err:
                 LOGGER(__name__).warning(f"CF Worker audio stream failed, falling back: {err}")
-
-        vid = extract_video_id(link)
-        if vid:
-            p = await fast_get_stream(vid)
-            if p:
-                is_local = not p.startswith("http")
-                return (p, is_local)
 
         p = await yt_dlp_download(link, type="audio", title=title)
         return (p, True) if p else (None, None)

@@ -556,21 +556,36 @@ async def _trigger_bg_cache(vid: str) -> None:
 
     async def _bg():
         try:
-            # Also tell the webserver to download in its own thread pool
-            try:
-                params = {"v": vid, "key": get_secret()}
-                timeout = aiohttp.ClientTimeout(total=5)
-                async with aiohttp.ClientSession(timeout=timeout) as s:
-                    await s.get(_PREPARE_ENDPOINT, params=params)
-            except Exception:
-                pass
-            loop = asyncio.get_running_loop()
-            fmt = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
-            path = await loop.run_in_executor(None, smart_download, vid, _DOWNLOAD_DIR, fmt)
+            from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+
+            cf = CloudflareYouTubeClient()
+            path = None
+            if cf.is_configured:
+                try:
+                    path = await cf.download_file(
+                        vid,
+                        download_dir=_DOWNLOAD_DIR,
+                        media_type="audio",
+                        filename_stem=vid,
+                    )
+                except Exception as cf_err:
+                    LOGGER(__name__).debug(f"[BG-CACHE] CF download failed for {vid}: {cf_err}")
+
+            if not path and not cf.is_configured:
+                # Also tell the webserver to download in its own thread pool
+                try:
+                    params = {"v": vid, "key": get_secret()}
+                    timeout = aiohttp.ClientTimeout(total=5)
+                    async with aiohttp.ClientSession(timeout=timeout) as s:
+                        await s.get(_PREPARE_ENDPOINT, params=params)
+                except Exception:
+                    pass
+                loop = asyncio.get_running_loop()
+                fmt = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
+                path = await loop.run_in_executor(None, smart_download, vid, _DOWNLOAD_DIR, fmt)
+
             if path:
                 LOGGER(__name__).info(f"[BG-CACHE] Cached for next play: {path}")
-                # Save absolute file path to MongoDB permanently so any restart
-                # finds the file instantly without re-downloading or re-extracting.
                 try:
                     from KHUSHI.utils.url_cache import put_file_path as _pfp
                     await _pfp(vid, os.path.abspath(path))
@@ -740,24 +755,29 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                 LOGGER(__name__).debug(f"[FAST] CF Worker stream miss for {vid}: {e}")
             return None
 
-        # Race Cloudflare Worker + webserver cache check vs fresh extraction — all start at t=0.
-        tasks = [asyncio.create_task(_cf_worker_check())]
-        if not video:
-            tasks.append(asyncio.create_task(_webserver_check()))
-            tasks.append(asyncio.create_task(_extract()))
-        url = None
-        for coro in asyncio.as_completed(tasks):
-            try:
-                result = await coro
-                if result:
-                    url = result
-                    break
-            except Exception:
-                pass
+        from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
 
-        for t in tasks:
-            if not t.done():
-                t.cancel()
+        cf = CloudflareYouTubeClient()
+        url = None
+        if cf.is_configured:
+            url = await _cf_worker_check()
+
+        if not url:
+            tasks = []
+            if not video:
+                tasks.append(asyncio.create_task(_webserver_check()))
+                tasks.append(asyncio.create_task(_extract()))
+            for coro in asyncio.as_completed(tasks):
+                try:
+                    result = await coro
+                    if result:
+                        url = result
+                        break
+                except Exception:
+                    pass
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
 
         if url:
             if not video:
@@ -855,6 +875,22 @@ async def download_audio_concurrent(link: str) -> Optional[str]:
     key = f"rac:{link}"
 
     async def run():
+        from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+
+        cf = CloudflareYouTubeClient()
+        if cf.is_configured:
+            try:
+                cf_path = await cf.download_file(
+                    vid,
+                    download_dir=_DOWNLOAD_DIR,
+                    media_type="audio",
+                    filename_stem=vid,
+                )
+                if cf_path:
+                    return cf_path
+            except Exception as e:
+                LOGGER(__name__).debug(f"[CF-DL] Failed for {vid}, falling back: {e}")
+
         loop = asyncio.get_running_loop()
         from KHUSHI.utils.ytdl_smart import _CLIENT_UA, _JSLESS_CLIENTS
 
