@@ -228,7 +228,6 @@ async def song_cmd(client, message: Message):
                 photo=info["thumbnail"],
                 caption=caption,
                 reply_markup=_quality_markup(key),
-                has_spoiler=True,
             )
             _pending[key]["picker_id"] = picker.id
         else:
@@ -335,14 +334,13 @@ async def song_dl_cb(client, cb: CallbackQuery):
                 video=file_path,
                 caption=caption_send,
                 supports_streaming=True,
-                has_spoiler=True,
             )
         else:
             await cb.message.reply_audio(
                 audio=file_path,
                 caption=caption_send,
                 title=title,
-                performer="KHUSHI Bot",
+                performer="Billi Music",
             )
         try:
             await cb.message.delete()

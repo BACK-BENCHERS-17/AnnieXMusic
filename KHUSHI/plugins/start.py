@@ -57,7 +57,7 @@ _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 
 START_TEXT = (
     "<blockquote>"
-    f"┌── ˹ {_ZAP} ᴋʜᴜꜱʜɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+    f"┌── ˹ {_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
     "┆{mention}, ɪ'ᴍ <b>{bot}</b>\n"
     "┆ᴜʟᴛʀᴀ-ꜰᴀsᴛ ᴠᴄ ᴀᴜᴅɪᴏ &amp; ᴠɪᴅᴇᴏ ᴘʟᴀʏᴇʀ.\n"
     "┆\n"
@@ -117,12 +117,13 @@ async def _get_lang(user_id):
         return "en"
 
 
-async def _raw_edit(client, chat_id, msg_id, caption, markup) -> bool:
-    """Edit a message caption via raw MTProto (same parser as SendMedia, supports custom emoji)."""
+async def _raw_edit(client, chat_id, msg_id, caption, markup, media_url: str = None) -> bool:
+    """Edit a message caption via raw MTProto (supports custom emoji and optional invert_media preview)."""
     try:
         peer = await client.resolve_peer(chat_id)
         parser = Parser(client)
-        parsed = await parser.parse(caption, mode=enums.ParseMode.HTML)
+        payload = f'<a href="{media_url}">\u200c</a>{caption}' if media_url else caption
+        parsed = await parser.parse(payload, mode=enums.ParseMode.HTML)
         text = parsed.get("message", "")
         entities = parsed.get("entities") or []
         raw_markup = await markup.write(client) if markup else None
@@ -133,7 +134,8 @@ async def _raw_edit(client, chat_id, msg_id, caption, markup) -> bool:
                 message=text,
                 entities=entities,
                 reply_markup=raw_markup,
-                no_webpage=True,
+                no_webpage=not bool(media_url),
+                invert_media=bool(media_url),
             )
         )
         return True
@@ -145,7 +147,7 @@ async def _raw_edit(client, chat_id, msg_id, caption, markup) -> bool:
 
 
 async def _try_send_photo(client, chat_id, photo_url, caption, markup) -> bool:
-    """Try to send a photo with spoiler via raw API, then fallback to plain message.
+    """Try to send a photo via raw API, then fallback to send_photo / plain message.
 
     Logs every layer's failure so we can diagnose why a message never appeared.
     """
@@ -157,7 +159,7 @@ async def _try_send_photo(client, chat_id, photo_url, caption, markup) -> bool:
         text = parsed.get("message", "")
         entities = parsed.get("entities") or []
         raw_markup = await markup.write(client) if markup else None
-        media = raw_types.InputMediaPhotoExternal(url=photo_url, spoiler=True)
+        media = raw_types.InputMediaPhotoExternal(url=photo_url)
         await client.invoke(
             raw_func.messages.SendMedia(
                 peer=peer,
@@ -281,7 +283,7 @@ async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
-        f"┌── ˹ {_FIRE} ᴋʜᴜꜱʜɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+        f"┌── ˹ {_FIRE} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
         f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
         f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
         "┆\n"
@@ -440,19 +442,14 @@ async def bot_added_to_group(client, message: Message):
     adder_mention = adder.mention if adder else "ᴀᴅᴍɪɴ"
     caption = (
         "<blockquote>"
-        f"{_FIRE}"
-        f" <b>ʜᴇʟʟᴏ {grp}!</b>\n\n"
-        f"{_DOT}"
-        f" ᴛʜᴀɴᴋ ʏᴏᴜ {adder_mention} ꜰᴏʀ ᴀᴅᴅɪɴɢ ᴍᴇ!\n\n"
-        f"{_ZAP}"
-        " <b>ᴍᴇʀɪ ᴩᴏᴡᴇʀ</b>\n"
-        f"{_DOT} {_MUSIC} ʜɪɴᴅɪ · ᴩᴜɴᴊᴀʙɪ · ʙᴏʟʟʏᴡᴏᴏᴅ · ɪɴᴛᴇʀɴᴀᴛɪᴏɴᴀʟ\n"
-        f"{_DOT} ᴜʟᴛʀᴀ ᴩᴏꜱᴛ VC ꜱᴛʀᴇᴀᴍɪɴɢ\n"
-        f"{_DOT} ʏᴏᴜᴛᴜʙᴇ · ꜱᴩᴏᴛɪꜰʏ · ꜱᴏᴜɴᴅᴄʟᴏᴜᴅ\n"
-        f"{_DOT} ɢʀᴏᴜᴩ ꜱᴇᴄᴜʀɪᴛʏ + ʜᴜ ᴍᴏᴅᴇʀᴀᴛɪᴏɴ\n\n"
-        f"{_SPARKLE}"
-        " <code>/play [ɢᴀᴀɴᴀ ᴋᴀ ɴᴀᴀᴍ]</code> ꜱᴇ ʙᴀᴊᴀᴏ!\n"
-        "<b>ᴍᴜᴊʜᴇ ᴀᴅᴍɪɴ ʙᴀɴᴀᴏ ᴛᴀᴋɪ ᴍᴀɪɴ VC ᴄʜᴀʟᴀ ꜱᴀᴋᴏᴏɴ.</b>"
+        f"┌── ˹ {_FIRE} ʙɪʟʟɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+        f"┆ʜᴇʟʟᴏ <b>{grp}</b>! ᴛʜᴀɴᴋs {adder_mention}\n"
+        f"┆\n"
+        f"┆{_MUSIC} ʜɪɴᴅɪ · ᴩᴜɴᴊᴀʙɪ · ɪɴᴛᴇʀɴᴀᴛɪᴏɴᴀʟ\n"
+        f"┆{_ZAP} ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ\n"
+        f"┆{_SPARKLE} <code>/play [sᴏɴɢ]</code> ᴛᴏ sᴛᴀʀᴛ ᴘʟᴀʏɪɴɢ\n"
+        f"┆{_DOT} ᴘʀᴏᴍᴏᴛᴇ ᴍᴇ ᴀs ᴀᴅᴍɪɴ ꜰᴏʀ ᴠᴄ ᴄᴏɴᴛʀᴏʟs\n"
+        "└───────────────●"
         "</blockquote>"
     )
     markup = InlineKeyboardMarkup([
@@ -553,7 +550,8 @@ async def khushi_help_cb(client, query):
     caption = _["help_1"].format(SUPPORT_CHAT)
 
     msg = query.message
-    edited = await _raw_edit(client, msg.chat.id, msg.id, caption, keyboard)
+    _preview = None if (msg.photo or msg.video) else HELP_IMG_URL
+    edited = await _raw_edit(client, msg.chat.id, msg.id, caption, keyboard, media_url=_preview)
 
     if not edited:
         try:
@@ -606,7 +604,8 @@ async def help_section_cb(client, query):
     back_kb = help_back_markup(_, number)
 
     msg = query.message
-    edited = await _raw_edit(client, msg.chat.id, msg.id, help_text, back_kb)
+    _preview = None if (msg.photo or msg.video) else HELP_IMG_URL
+    edited = await _raw_edit(client, msg.chat.id, msg.id, help_text, back_kb, media_url=_preview)
 
     if not edited:
         try:
@@ -657,8 +656,8 @@ async def help_nav_cb(client, query):
 
     nav_kb = help_back_markup(_, section)
     nav_msg = query.message
-
-    edited = await _raw_edit(client, nav_msg.chat.id, nav_msg.id, help_text, nav_kb)
+    _preview = None if (nav_msg.photo or nav_msg.video) else HELP_IMG_URL
+    edited = await _raw_edit(client, nav_msg.chat.id, nav_msg.id, help_text, nav_kb, media_url=_preview)
 
     if not edited:
         try:
@@ -702,7 +701,8 @@ async def help_back_cb(client, query):
     caption = _["help_1"].format(SUPPORT_CHAT)
 
     bk_msg = query.message
-    edited = await _raw_edit(client, bk_msg.chat.id, bk_msg.id, caption, keyboard)
+    _preview = None if (bk_msg.photo or bk_msg.video) else HELP_IMG_URL
+    edited = await _raw_edit(client, bk_msg.chat.id, bk_msg.id, caption, keyboard, media_url=_preview)
 
     if not edited:
         try:
@@ -741,48 +741,22 @@ async def back_to_main_cb(client, query):
         START_TEXT.format(mention=query.from_user.mention, bot=app.mention)
     )
     markup = _start_kb()
-    img = random.choice(START_IMGS)
-
+    msg = query.message
     edited = False
-    try:
-        await query.message.edit_media(
-            InputMediaPhoto(media=img, caption=caption, parse_mode=enums.ParseMode.HTML),
-            reply_markup=markup,
+    if not msg.photo and not msg.video:
+        edited = await _raw_edit(
+            client, msg.chat.id, msg.id, caption, markup, media_url=START_VID_URL or None
         )
-        edited = True
-    except Exception:
-        pass
-
     if not edited:
         try:
-            await query.message.edit_caption(
-                caption, reply_markup=markup, parse_mode=enums.ParseMode.HTML
-            )
-            edited = True
+            await msg.delete()
         except Exception:
             pass
-
-    if not edited:
-        try:
-            await query.message.edit_text(
-                caption, reply_markup=markup,
-                parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
-            )
-            edited = True
-        except Exception:
-            pass
-
-    if not edited:
-        try:
-            await query.message.delete()
-        except Exception:
-            pass
-        sent = await _try_send_photo(client, query.message.chat.id, img, caption, markup)
+        sent = await _try_send_start_media(client, msg.chat.id, caption, markup)
         if not sent:
             try:
                 await client.send_message(
-                    query.message.chat.id,
+                    msg.chat.id,
                     caption,
                     reply_markup=markup,
                     parse_mode=enums.ParseMode.HTML,
@@ -801,29 +775,27 @@ async def khushi_back_cb(client, query):
         START_TEXT.format(mention=query.from_user.mention, bot=app.mention)
     )
     markup = _start_kb()
-    img = random.choice(START_IMGS)
+    msg = query.message
     edited = False
-    try:
-        await query.message.edit_caption(
-            caption, reply_markup=markup, parse_mode=enums.ParseMode.HTML
+    if not msg.photo and not msg.video:
+        edited = await _raw_edit(
+            client, msg.chat.id, msg.id, caption, markup, media_url=START_VID_URL or None
         )
-        edited = True
-    except Exception:
-        pass
     if not edited:
         try:
-            await query.message.edit_text(
-                caption, reply_markup=markup,
-                parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
-            )
-            edited = True
+            await msg.delete()
         except Exception:
             pass
-    if not edited:
-        try:
-            await query.message.delete()
-        except Exception:
-            pass
-        await _try_send_photo(client, query.message.chat.id, img, caption, markup)
+        sent = await _try_send_start_media(client, msg.chat.id, caption, markup)
+        if not sent:
+            try:
+                await client.send_message(
+                    msg.chat.id,
+                    caption,
+                    reply_markup=markup,
+                    parse_mode=enums.ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
+            except Exception:
+                pass
 

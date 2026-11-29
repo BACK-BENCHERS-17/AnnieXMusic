@@ -1,5 +1,6 @@
 """KHUSHI — Music Controls: pause, resume, skip, stop, loop, seek, shuffle, volume, 247, speed."""
 
+import asyncio
 import html
 import random
 import re
@@ -174,6 +175,9 @@ async def kskip(_, message: Message, lang, chat_id):
     try:
         popped = check.pop(0)
         if popped:
+            if popped.get("mystic"):
+                from KHUSHI.core.call import _finalize_mystic
+                asyncio.create_task(_finalize_mystic(chat_id, popped.get("mystic"), completed=False))
             await auto_clean(popped)
         if not check:
             await message.reply_text(
@@ -423,6 +427,10 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         try:
             popped = check.pop(0)
             if popped:
+                _old_m = popped.get("mystic")
+                if _old_m and getattr(_old_m, "id", None) != getattr(query.message, "id", None):
+                    from KHUSHI.core.call import _finalize_mystic
+                    asyncio.create_task(_finalize_mystic(chat_id, _old_m, completed=False))
                 await auto_clean(popped)
         except Exception:
             return await query.answer("ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ", show_alert=True)

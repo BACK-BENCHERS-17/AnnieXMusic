@@ -78,7 +78,7 @@ async def _main_text() -> str:
     UP, CPU, RAM, DISK = await bot_sys_stats()
     return (
         "<blockquote>"
-        "┌────── ˹ ᴋʜᴜsʜɪ sᴛᴀᴛs ˼─── ⏤‌‌●\n"
+        "┌── ˹ ʙɪʟʟɪ sᴛᴀᴛs ˼ ──●\n"
         f"┆{_E['globe']} <b>sᴇʀᴠᴇᴅ ɢʀᴏᴜᴘs :</b> <code>{served_chats}</code>\n"
         f"┆{_E['user']} <b>sᴇʀᴠᴇᴅ ᴜsᴇʀs :</b> <code>{served_users}</code>\n"
         f"┆{_E['music']} <b>ᴀᴄᴛɪᴠᴇ ᴀᴜᴅɪᴏ :</b> <code>{active_audio}</code>\n"

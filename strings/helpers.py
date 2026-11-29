@@ -11,7 +11,7 @@ _CROWN   = '<emoji id="5039727497143387500">👑</emoji>'
 _SEARCH  = '<emoji id="5972072533833289156">🔍</emoji>'
 _GIFT    = '<emoji id="5409029744693897259">🎁</emoji>'
 
-_ANNIE = ""
+_ANNIE = f"<blockquote><b>{_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ — ʜᴇʟᴘ</b></blockquote>\n"
 
 HELP_1 = _ANNIE + f"""
 <blockquote><b>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</b></blockquote>

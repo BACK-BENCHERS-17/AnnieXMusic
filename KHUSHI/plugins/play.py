@@ -803,7 +803,7 @@ async def related_play_cb(client, query):
                 caption=(
                     f"<b>{safe_dm_title}</b>\n"
                     f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴅᴜʀᴀᴛɪᴏɴ: <code>{duration_min}</code>\n"
-                    f"" '<emoji id="5042334757040423886">⚡️</emoji>' f" ᴘᴏᴡᴇʀᴇᴅ ʙʏ ᴋʜᴜsʜɪ"
+                    f"" '<emoji id="5042334757040423886">⚡️</emoji>' f" ᴘᴏᴡᴇʀᴇᴅ ʙʏ ʙɪʟʟɪ"
                 ),
             )
         except Exception:

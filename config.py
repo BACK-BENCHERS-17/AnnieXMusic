@@ -99,7 +99,7 @@ PLAY_VID_URLS = [
     "https://files.catbox.moe/3ivvgo.mp4",
 ]
 PLAYLIST_IMG_URL = "https://files.catbox.moe/sn49xa.png"
-STATS_VID_URL = "https://telegra.ph/file/e2ab6106ace2e95862372.mp4"
+STATS_VID_URL = "https://files.catbox.moe/ov0bl4.mp4"
 TELEGRAM_AUDIO_URL = "https://files.catbox.moe/qcydig.png"
 TELEGRAM_VIDEO_URL = "https://files.catbox.moe/bgjn01.png"
 STREAM_IMG_URL = "https://files.catbox.moe/452e1q.png"

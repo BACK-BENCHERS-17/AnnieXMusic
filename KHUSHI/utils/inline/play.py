@@ -1,23 +1,18 @@
 from . import ICONS, InlineKeyboardButton
 from config import BOT_USERNAME as _BOT_USERNAME
 
-_PLAYED = "▬"
-_CURSOR = "●"
-_REMAIN = "─"
+_PLAYED = "▰"
+_REMAIN = "▱"
 _BAR_LEN = 10
 
 
 def _progress_bar(played_sec: int, duration_sec: int) -> str:
     """Return the styled progress bar string."""
     if duration_sec <= 0:
-        pct = 0.0
-    else:
-        pct = min(played_sec / duration_sec, 1.0)
-
+        return _REMAIN * _BAR_LEN
+    pct = min(max(played_sec, 0) / duration_sec, 1.0)
     filled = max(0, min(int(round(_BAR_LEN * pct)), _BAR_LEN))
-    if filled >= _BAR_LEN:
-        return _PLAYED * _BAR_LEN + _CURSOR
-    return _PLAYED * filled + _CURSOR + _REMAIN * (_BAR_LEN - filled)
+    return _PLAYED * filled + _REMAIN * (_BAR_LEN - filled)
 
 
 def _fmt(sec: int) -> str:
@@ -125,16 +120,18 @@ def control_buttons(_, chat_id, autoplay_on=None):
 def stream_markup_timer(_, chat_id, played, dur, autoplay_on=None):
     from KHUSHI.utils.formatters import time_to_seconds
 
-    played_sec = time_to_seconds(played)
-    duration_sec = time_to_seconds(dur)
+    played_sec = max(0, time_to_seconds(played))
+    duration_sec = max(0, time_to_seconds(dur))
+    if duration_sec > 0:
+        played_sec = min(played_sec, duration_sec)
     bar = _progress_bar(played_sec, duration_sec)
+    dur_label = str(dur).strip() if duration_sec > 0 and ":" in str(dur) else _fmt(duration_sec)
 
     progress_row = [
         InlineKeyboardButton(
-            text=f"{_fmt(played_sec)}  {bar}  {_fmt(duration_sec)}",
+            text=f"{_fmt(played_sec)} {bar} {dur_label}",
             callback_data=f"ADMIN Progress|{chat_id}",
             style="default",
-            icon_custom_emoji_id=ICONS["music"],
         )
     ]
     return [progress_row] + control_buttons(_, chat_id, autoplay_on=autoplay_on)

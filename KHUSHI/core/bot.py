@@ -51,7 +51,7 @@ class KhushiBot(Client):
                     f"ɪᴅ : <code>{self.id}</code>\n"
                     f"ɴᴀᴍᴇ : {self.name}\n"
                     f"ᴜꜱᴇʀɴᴀᴍᴇ : @{self.username}\n"
-                    f"ᴍᴏᴅᴇ : <b>" '<emoji id="5042334757040423886">⚡️</emoji>' f" ᴋʜᴜsʜɪ</b></blockquote>"
+                    f"ᴍᴏᴅᴇ : <b>" '<emoji id="5042334757040423886">⚡️</emoji>' f" ʙɪʟʟɪ</b></blockquote>"
                 ),
             )
         except Exception as e:

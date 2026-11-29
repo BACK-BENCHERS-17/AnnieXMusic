@@ -36,7 +36,7 @@ async def _send_ping_photo(client, message: Message, caption: str, markup: Inlin
         text = parsed.get("message", "")
         entities = parsed.get("entities") or []
         raw_markup = await markup.write(client) if markup else None
-        media = raw_types.InputMediaPhotoExternal(url=img, spoiler=True)
+        media = raw_types.InputMediaPhotoExternal(url=img)
         await client.invoke(
             raw_func.messages.SendMedia(
                 peer=peer,
@@ -55,7 +55,6 @@ async def _send_ping_photo(client, message: Message, caption: str, markup: Inlin
             photo=img,
             caption=caption,
             reply_markup=markup,
-            has_spoiler=True,
         )
         return
     except Exception:
@@ -76,7 +75,7 @@ async def khushi_ping(client, message: Message):
 
     caption = (
         f"<blockquote>"
-        f"┌────── ˹ ᴘɪɴɢ ˼─── ⏤‌‌●\n"
+        f"┌── ˹ ʙɪʟʟɪ ᴘɪɴɢ ˼ ──●\n"
         f"┆{_E['ping']} <b>ᴘɪɴɢ :</b> <code>{ms} ᴍs</code>\n"
         f"┆{_E['vc']} <b>ᴠᴄ ᴘɪɴɢ :</b> <code>{tgping}</code>\n"
         f"├──────────────────────\n"

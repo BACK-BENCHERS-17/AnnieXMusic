@@ -232,9 +232,29 @@ def _cancel_progress_timer(chat_id: int) -> None:
         task.cancel()
 
 
+async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: bool = False) -> None:
+    """Update an outgoing Now Playing card so its timeline never stays stuck mid-song."""
+    if not mystic:
+        return
+    try:
+        lang = await get_lang(chat_id)
+        _ = get_string(lang)
+        ap_on = await is_autoplay(chat_id)
+        if completed and dur_str and ":" in str(dur_str):
+            btn = stream_markup_timer(_, chat_id, dur_str, dur_str, autoplay_on=ap_on)
+        else:
+            btn = stream_markup(_, chat_id, autoplay_on=ap_on)
+        await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+    except Exception:
+        pass
+
+
 async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
+    from KHUSHI.utils.formatters import time_to_seconds as _tts
+
     TICK = 5
     await asyncio.sleep(3)
+    last_tick = _time.monotonic()
     while True:
         await asyncio.sleep(TICK)
         try:
@@ -243,18 +263,44 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
             check = db.get(chat_id)
             if not check:
                 break
+            now = _time.monotonic()
             if not await is_music_playing(chat_id):
+                last_tick = now
                 continue
 
             mystic = check[0].get("mystic")
-            played = int(check[0].get("played", 0)) + TICK
-            check[0]["played"] = played
-            dur_str = check[0].get("dur", "0:00")
-            dur_sec = int(check[0].get("seconds", 0))
+            dur_str = str(check[0].get("dur", "0:00") or "0:00")
+            full_dur = max(0, _tts(dur_str))
+            dur_sec = int(check[0].get("seconds", 0) or 0)
+            if dur_sec <= 0 and full_dur > 0:
+                dur_sec = max(1, full_dur - 3)
+                check[0]["seconds"] = dur_sec
+            if dur_sec <= 0:
+                # Live stream or unknown duration — do not tick a timeline endlessly.
+                break
 
-            if dur_sec > 0 and played >= dur_sec:
-                # Song should have ended. Wait one more tick so normal StreamEnded can run;
-                # only force play() if the stream generation is still unchanged and not paused.
+            speed = float(check[0].get("speed", 1.0) or 1.0)
+            dt = max(1.0, now - last_tick)
+            last_tick = now
+            played = int(round(float(check[0].get("played", 0) or 0) + dt * speed))
+            if full_dur > 0:
+                played = min(played, full_dur)
+            check[0]["played"] = played
+
+            if played >= dur_sec:
+                if mystic:
+                    try:
+                        lang = await get_lang(chat_id)
+                        _ = get_string(lang)
+                        ap_on = await is_autoplay(chat_id)
+                        done_str = dur_str if full_dur > 0 else seconds_to_min(played)
+                        btn = stream_markup_timer(_, chat_id, done_str, done_str, autoplay_on=ap_on)
+                        await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+                    except Exception:
+                        pass
+
+                # Wait one short tick so normal StreamEnded can transition first;
+                # only force play() if this generation is still active and playing.
                 await asyncio.sleep(TICK)
                 if _chat_stream_gen.get(chat_id, 0) != expected_gen:
                     break
@@ -622,8 +668,12 @@ class Call:
     @capture_internal_err
     async def stop_stream(self, chat_id: int) -> None:
         assistant = await group_assistant(self, chat_id)
+        cur = db.get(chat_id)
+        old_mystic = cur[0].get("mystic") if cur else None
+        old_dur = cur[0].get("dur", "") if cur else ""
         await _clear_(chat_id)
         _bump_stream_gen(chat_id)
+        asyncio.create_task(_finalize_mystic(chat_id, old_mystic, old_dur, completed=False))
         try:
             await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
         except Exception:
@@ -663,9 +713,13 @@ class Call:
         except AssistantErr:
             assistant = None
 
+        _cancel_progress_timer(chat_id)
+        _bump_stream_gen(chat_id)
         try:
             check = db.get(chat_id)
             if check:
+                old_mystic = check[0].get("mystic")
+                asyncio.create_task(_finalize_mystic(chat_id, old_mystic, completed=False))
                 check.pop(0)
         except (IndexError, KeyError):
             pass
@@ -1404,7 +1458,6 @@ class Call:
         if video:
             await add_active_video_chat(chat_id)
         trigger_prefetch(chat_id)
-        _start_progress_timer(chat_id)
 
         if await is_autoend():
             counter[chat_id] = {}
@@ -1435,6 +1488,10 @@ class Call:
         try:
             if loop == 0:
                 popped = check.pop(0)
+                if popped and isinstance(popped, dict) and popped.get("mystic"):
+                    asyncio.create_task(
+                        _finalize_mystic(chat_id, popped.get("mystic"), str(popped.get("dur", "")), completed=True)
+                    )
             else:
                 loop = loop - 1
                 await set_loop(chat_id, loop)
@@ -1573,7 +1630,7 @@ class Call:
                                     "title":      ap_title,
                                     "dur":        ap_dur,
                                     "streamtype": "audio",
-                                    "by":         "Annie AutoPlay",
+                                    "by":         "ᴀᴜᴛᴏᴘʟᴀʏ",
                                     "user_id":    0,
                                     "chat_id":    original_chat_id,
                                     "file":       ap_file,
@@ -1606,7 +1663,7 @@ class Call:
                                         f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
                                         f'┆\n'
                                         f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{ap_dur}</code>\n'
-                                        f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴋʜᴜꜱʜɪ ᴀᴜᴛᴏᴘʟᴀʏ\n'
+                                        f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ\n'
                                         f"└───────────────●"
                                         f"</blockquote>"
                                     )
@@ -1942,7 +1999,8 @@ class Call:
                 )
                 db[chat_id][0]["mystic"] = run
                 db[chat_id][0]["markup"] = "tg"
-                _start_progress_timer(chat_id)
+                _cancel_progress_timer(chat_id)
+                _bump_stream_gen(chat_id)
 
             else:
                 stream = dynamic_media_stream(path=queued, video=video)
