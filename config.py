@@ -86,6 +86,7 @@ START_IMGS = [
     "https://files.catbox.moe/0ou7ub.jpg",
     "https://files.catbox.moe/f2k08q.jpg",
 ]
+START_VID_URL = getenv("START_VID_URL", "https://files.catbox.moe/1e20mi.mp4")
 STICKERS = [
     "CAACAgUAAx0Cd6nKUAACASBl_rnalOle6g7qS-ry-aZ1ZpVEnwACgg8AAizLEFfI5wfykoCR4h4E",
     "CAACAgUAAx0Cd6nKUAACATJl_rsEJOsaaPSYGhU7bo7iEwL8AAPMDgACu2PYV8Vb8aT4_HUPHgQ",

@@ -10,9 +10,7 @@ _log = logging.getLogger(__name__)
 
 
 def _strip_invisible_link(text: str) -> str:
-    """Remove the invisible-link anchor prefix used for the invert_media trick.
-    Handles both \u200C (zero-width non-joiner) and \u200B (zero-width space)
-    as the anchor body, and their HTML-entity equivalents."""
+    """Remove the invisible-link anchor prefix used for the invert_media trick."""
     return re.sub(
         r'^<a href="[^"]*">(?:\u200c|\u200b|&#8203;|&#8204;)</a>',
         "",
@@ -22,8 +20,7 @@ def _strip_invisible_link(text: str) -> str:
 
 
 def _strip_all_anchors(text: str) -> str:
-    """Remove ALL <a href> tags from HTML text, keeping the visible link text.
-    This prevents Telegram from rejecting CDN/stream URLs as DOCUMENT_INVALID."""
+    """Remove ALL <a href> tags from HTML text, keeping visible link text."""
     text = re.sub(r'<a\b[^>]*>', "", text)
     text = re.sub(r'</a>', "", text)
     return text
@@ -37,28 +34,11 @@ async def send_msg_invert_preview(
     reply_to_message_id: int = None,
 ):
     """
-    Send a message with the link preview displayed ABOVE the text
-    (invert_media=True) using Pyrogram's raw API.
-    Falls back through multiple layers if the raw call fails.
+    Send a message with an invisible-link media preview displayed ABOVE the text
+    (invert_media=True) using Pyrogram's raw API, preserving clickable title &
+    user-mention anchors. Falls back cleanly through multiple layers if needed.
     """
-    # A real video message reliably renders media above its caption in one
-    # Telegram message when invert_media is unavailable in Pyrogram.
-    try:
-        media_match = re.match(r'^<a href="([^"]+\.mp4)">', text, re.IGNORECASE)
-        if media_match:
-            clean_text = _strip_all_anchors(_strip_invisible_link(text))
-            return await client.send_video(
-                chat_id,
-                video=media_match.group(1),
-                caption=clean_text,
-                reply_markup=reply_markup,
-                parse_mode=ParseMode.HTML,
-                reply_to_message_id=reply_to_message_id,
-            )
-    except Exception as e:
-        _log.warning("[raw_send] Video preview failed for chat=%s: %s", chat_id, e)
-
-    # ── Layer 1: Raw API with invert_media ───────────────────────────────────
+    # ── Layer 1: Raw API with invert_media (invisible link preview above text) ─
     try:
         parser = html_mod.HTML(client)
         parsed = await parser.parse(text)
@@ -114,7 +94,24 @@ async def send_msg_invert_preview(
     except Exception as e:
         _log.warning("[raw_send] Layer 1 (raw+invert_media) failed for chat=%s: %s", chat_id, e)
 
-    # ── Layer 2: Regular send_message with link preview ──────────────────────
+    # ── Layer 2: Native video fallback if invisible link points to .mp4 ─────────
+    try:
+        media_match = re.match(r'^<a href="([^"]+\.mp4)">', text, re.IGNORECASE)
+        if media_match:
+            clean_caption = _strip_invisible_link(text)
+            return await client.send_video(
+                chat_id,
+                video=media_match.group(1),
+                caption=clean_caption,
+                supports_streaming=True,
+                reply_markup=reply_markup,
+                parse_mode=ParseMode.HTML,
+                reply_to_message_id=reply_to_message_id,
+            )
+    except Exception as e:
+        _log.warning("[raw_send] Layer 2 (send_video fallback) failed for chat=%s: %s", chat_id, e)
+
+    # ── Layer 3: Regular send_message with link preview ──────────────────────
     try:
         return await client.send_message(
             chat_id,
@@ -125,11 +122,9 @@ async def send_msg_invert_preview(
             reply_to_message_id=reply_to_message_id,
         )
     except Exception as e:
-        _log.warning("[raw_send] Layer 2 (send_message w/ preview) failed for chat=%s: %s", chat_id, e)
+        _log.warning("[raw_send] Layer 3 (send_message w/ preview) failed for chat=%s: %s", chat_id, e)
 
-    # ── Layer 3: Plain send_message without link preview ────────────────────
-    # Strip ALL anchor tags so Telegram never receives a URL entity pointing
-    # to a CDN/stream URL, which triggers DOCUMENT_INVALID on messages.SendMessage.
+    # ── Layer 4: Plain send_message without link preview ────────────────────
     try:
         clean_text = _strip_all_anchors(_strip_invisible_link(text))
         return await client.send_message(
@@ -141,5 +136,5 @@ async def send_msg_invert_preview(
             reply_to_message_id=reply_to_message_id,
         )
     except Exception as e:
-        _log.error("[raw_send] Layer 3 (plain send_message) also failed for chat=%s: %s", chat_id, e)
+        _log.error("[raw_send] Layer 4 (plain send_message) also failed for chat=%s: %s", chat_id, e)
         return None

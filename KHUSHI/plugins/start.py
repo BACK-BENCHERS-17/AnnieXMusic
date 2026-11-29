@@ -41,9 +41,10 @@ from KHUSHI.utils.database import (
     remove_served_chat,
 )
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
+from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
-from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, SUPPORT_CHAT, SUPPORT_CHANNEL
+from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, START_VID_URL, SUPPORT_CHAT, SUPPORT_CHANNEL
 from strings import get_string, helpers
 
 _DOT = '<emoji id="5972072533833289156">🔹</emoji>'
@@ -55,13 +56,43 @@ _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 
 START_TEXT = (
-    "<blockquote><b>{mention}</b>, ɪ'ᴍ <b>{bot}</b> — ᴀ ꜱᴜᴘᴇʀ ꜰᴀꜱᴛ ᴍᴜꜱɪᴄ ʙᴏᴛ ᴡɪᴛʜ\n"
-    "ʜɪɢʜ ǫᴜᴀʟɪᴛʏ ᴀᴜᴅɪᴏ & ᴠɪᴅᴇᴏ ꜱᴛʀᴇᴀᴍɪɴɢ.\n\n"
-    f"{_DOT} ᴘʟᴀʏ ꜱᴏɴɢꜱ ꜰʀᴏᴍ ʏᴏᴜᴛᴜʙᴇ, ꜱᴘᴏᴛɪꜰʏ, ꜱᴏᴜɴᴅᴄʟᴏᴜᴅ\n"
-    f"{_DOT} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ, ʟᴏᴏᴘ, ꜱʜᴜꜰꜰʟᴇ, ꜱᴇᴇᴋ\n"
-    f"{_DOT} 24/7 ᴍᴏᴅᴇ, ᴠᴏʟᴜᴍᴇ, ꜱᴘᴇᴇᴅ ᴄᴏɴᴛʀᴏʟ\n"
-    f"{_DOT} ɴꜱꜰᴡ ꜰɪʟᴛᴇʀ, ᴄᴏɴᴛᴇɴᴛ ɢᴜᴀʀᴅ</blockquote>"
+    "<blockquote>"
+    f"┌── ˹ {_ZAP} ᴋʜᴜꜱʜɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+    "┆{mention}, ɪ'ᴍ <b>{bot}</b>\n"
+    "┆ᴜʟᴛʀᴀ-ꜰᴀsᴛ ᴠᴄ ᴀᴜᴅɪᴏ &amp; ᴠɪᴅᴇᴏ ᴘʟᴀʏᴇʀ.\n"
+    "┆\n"
+    f"┆{_MUSIC} ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ\n"
+    f"┆{_DOT} ǫᴜᴇᴜᴇ · ʟᴏᴏᴘ · sʜᴜꜰꜰʟᴇ · sᴇᴇᴋ · sᴘᴇᴇᴅ\n"
+    f"┆{_SPARKLE} ᴀᴜᴛᴏᴘʟᴀʏ · ʀᴇᴄᴏ · 24/7 ᴍᴏᴅᴇ\n"
+    "└───────────────●"
+    "</blockquote>"
 )
+
+
+async def _try_send_start_media(client, chat_id, caption, markup) -> bool:
+    """Send start card with the configured start video preview above caption."""
+    if START_VID_URL:
+        try:
+            invert_text = f'<a href="{START_VID_URL}">\u200c</a>{caption}'
+            res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
+            if res:
+                return True
+        except Exception as e:
+            _LOGGER.warning("[START_MEDIA] preview failed for chat=%s: %s", chat_id, e)
+        try:
+            await client.send_video(
+                chat_id=chat_id,
+                video=START_VID_URL,
+                caption=caption,
+                supports_streaming=True,
+                reply_markup=markup,
+                parse_mode=enums.ParseMode.HTML,
+            )
+            return True
+        except Exception as e:
+            _LOGGER.warning("[START_MEDIA] send_video failed for chat=%s: %s", chat_id, e)
+    img = random.choice(START_IMGS)
+    return await _try_send_photo(client, chat_id, img, caption, markup)
 
 
 def _start_kb():
@@ -239,8 +270,7 @@ async def khushi_start_private(client, message: Message):
         START_TEXT.format(mention=message.from_user.mention, bot=app.mention)
     )
     markup = _start_kb()
-    img = random.choice(START_IMGS)
-    sent = await _try_send_photo(client, message.chat.id, img, caption, markup)
+    sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
 
@@ -251,20 +281,14 @@ async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
-        f"{_FIRE}"
-        f" ɴᴀᴍᴀsᴛᴇ {mention}!\n\n"
-        f"{_DOT}"
-        f" <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
-        f"{_DOT}"
-        " ᴍᴇɪɴ ᴀᴀᴘᴋᴇ ɢʀᴏᴜᴘ ᴋᴀ ᴍᴜꜱɪᴄ ʙᴏᴛ ʜᴏᴏɴ.\n\n"
-        f"{_ZAP}"
-        " <b>ǫᴜɪᴄᴋ ᴄᴏᴍᴍᴀɴᴅꜱ</b>\n"
-        f"{_DOT}"
-        " <code>/play [ɢᴀᴀɴᴀ]</code> — VC ᴍᴇɪɴ ʙᴀᴊᴀᴏ\n"
-        f"{_DOT}"
-        " <code>/reco</code> — ʜɪɴᴅɪ / ᴘᴜɴᴊᴀʙɪ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ\n"
-        f"{_DOT}"
-        " <code>/help</code> — ᴘᴜʀᴀ ʜᴇʟᴘ ᴅᴇᴋʜᴏ"
+        f"┌── ˹ {_FIRE} ᴋʜᴜꜱʜɪ ᴍᴜꜱɪᴄ ˼ ──●\n"
+        f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
+        f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
+        "┆\n"
+        f"┆{_ZAP} <code>/play [ɢᴀᴀɴᴀ]</code> — ᴠᴄ ᴀᴜᴅɪᴏ\n"
+        f"┆{_DOT} <code>/vplay [ᴠɪᴅᴇᴏ]</code> — ᴠᴄ ᴠɪᴅᴇᴏ\n"
+        f"┆{_DOT} <code>/reco</code> · <code>/help</code>\n"
+        "└───────────────●"
         "</blockquote>"
     )
     markup = InlineKeyboardMarkup([
@@ -280,8 +304,7 @@ async def khushi_start_group(client, message: Message):
             InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
         ],
     ])
-    img = random.choice(START_IMGS)
-    sent = await _try_send_photo(client, message.chat.id, img, caption, markup)
+    sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
 
@@ -442,8 +465,7 @@ async def bot_added_to_group(client, message: Message):
             InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
         ],
     ])
-    img = random.choice(START_IMGS)
-    sent = await _try_send_photo(client, message.chat.id, img, caption, markup)
+    sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
 

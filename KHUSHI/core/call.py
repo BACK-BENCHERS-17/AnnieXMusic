@@ -2206,6 +2206,47 @@ class Call:
                             return
 
                         try:
+                            # Mid-song HTTP drop self-healing: if a track ended early well before duration,
+                            # refresh the stream URL and resume from the dropped timestamp once.
+                            cur_q = db.get(chat_id)
+                            if (
+                                cur_q
+                                and isinstance(cur_q[0], dict)
+                                and not cur_q[0].get("_resumed_drop")
+                                and str(cur_q[0].get("file", "")).startswith("http")
+                                and cur_q[0].get("vidid") not in ("telegram", "soundcloud", None, "")
+                                and int(cur_q[0].get("seconds", 0) or 0) >= 40
+                                and 3 <= int(cur_q[0].get("played", 0) or 0) < int(cur_q[0].get("seconds", 0) or 0) - 25
+                                and await is_music_playing(chat_id)
+                            ):
+                                _cur = cur_q[0]
+                                _cur["_resumed_drop"] = True
+                                _drop_pos = int(_cur.get("played", 0) or 0)
+                                _drop_vid = _cur.get("vidid")
+                                _drop_is_vid = str(_cur.get("streamtype", "audio")) == "video"
+                                LOGGER(__name__).warning(
+                                    f"[StreamEnded] Premature drop at {_drop_pos}s/{_cur.get('seconds')}s "
+                                    f"for chat={chat_id} vid={_drop_vid} — attempting auto-resume"
+                                )
+                                try:
+                                    from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
+                                    await invalidate_cached_stream(_drop_vid)
+                                    _fresh = await fast_get_stream(_drop_vid, video=_drop_is_vid)
+                                    if _fresh:
+                                        _cur["file"] = _fresh
+                                        _dur_s = str(_cur.get("dur") or seconds_to_min(int(_cur.get("seconds", 0))))
+                                        await self.seek_stream(
+                                            chat_id,
+                                            _fresh,
+                                            seconds_to_min(_drop_pos),
+                                            _dur_s,
+                                            "video" if _drop_is_vid else "audio",
+                                        )
+                                        _start_progress_timer(chat_id)
+                                        return
+                                except Exception as _rec_err:
+                                    LOGGER(__name__).warning(f"[StreamEnded] Auto-resume failed: {_rec_err}")
+
                             await self.play(assistant, chat_id)
                         except Exception as _play_err:
                             # play() failed — ensure VC state is cleaned up completely

@@ -4,6 +4,7 @@ import asyncio
 import html
 import logging
 import random
+import re
 
 from pyrogram import enums, filters
 from pyrogram.enums import ParseMode
@@ -34,6 +35,22 @@ from KHUSHI.utils.security import check_and_alert
 from KHUSHI.utils.exceptions import AssistantErr
 
 _log = logging.getLogger(__name__)
+
+
+def _format_user_html(user) -> str:
+    if not user:
+        return "ᴜꜱᴇʀ"
+    display = html.escape(str(getattr(user, "first_name", None) or getattr(user, "username", None) or "ᴜꜱᴇʀ"))
+    uid = getattr(user, "id", None)
+    return f'<a href="tg://user?id={uid}">{display}</a>' if uid else display
+
+
+def _safe_requester_html(raw_val) -> str:
+    s = str(raw_val or "ᴜꜱᴇʀ")
+    m = re.fullmatch(r'\s*<a\s+href=[\'"]?(tg://user\?id=\d+)[\'"]?\s*>(.*?)</a>\s*', s, flags=re.IGNORECASE | re.DOTALL)
+    if m:
+        return f'<a href="{m.group(1)}">{html.escape(m.group(2))}</a>'
+    return html.escape(s)
 
 
 _BRAND = ""
@@ -152,7 +169,7 @@ async def _handle_play(message: Message, video: bool = False):
 
     msg_chat_id = message.chat.id  # group — always used for sending messages
     user = message.from_user
-    user_name = user.mention
+    user_name = _format_user_html(user)
     user_id = user.id
 
     if await _check_maintenance(message):
@@ -280,7 +297,7 @@ async def _handle_play(message: Message, video: bool = False):
             )
             button = stream_markup_timer(_, vc_chat_id, "0:00", duration, autoplay_on=await is_autoplay(vc_chat_id))
             _tg_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
-            _tg_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
+            _tg_user = _safe_requester_html(user_name)
             _tg_type = "ᴠɪᴅᴇᴏ" if is_video_type else "ᴀᴜᴅɪᴏ"
             _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
             caption = (
@@ -388,7 +405,7 @@ async def _handle_play(message: Message, video: bool = False):
                     )
                     button = stream_markup(_, vc_chat_id)
                     _live_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
-                    _live_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
+                    _live_user = _safe_requester_html(user_name)
                     caption = (
                         f"<blockquote>"
                         f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ ˼ ──●\n'
@@ -503,7 +520,7 @@ async def _handle_play(message: Message, video: bool = False):
         )
         button = stream_markup_timer(_, vc_chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(vc_chat_id))
         _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
-        _req_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
+        _req_user = _safe_requester_html(user_name)
         _yt_kind = "ᴠɪᴅᴇᴏ" if video else "ᴀᴜᴅɪᴏ"
         _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5994566609002303309">🎵</emoji>'
         caption = (
@@ -672,7 +689,7 @@ async def speed_preset_cb(client, query, _):
     if abs(current_speed - speed) < 0.05:
         return await query.answer(f"ᴀʟʀᴇᴀᴅʏ ᴘʟᴀʏɪɴɢ ᴀᴛ {speed:g}×")
 
-    await query.answer(f"⚙️ ꜱᴇᴛᴛɪɴɢ ꜱᴘᴇᴇᴅ ᴛᴏ {speed:g}×…")
+    await query.answer(f"ꜱᴇᴛᴛɪɴɢ ꜱᴘᴇᴇᴅ ᴛᴏ {speed:g}×…")
     try:
         file_path = check[0].get("file", "")
         await JARVIS.speedup_stream(chat_id, file_path, speed, check)
@@ -699,7 +716,7 @@ async def related_play_cb(client, query):
     user = query.from_user
     is_private = chat_id > 0  # positive IDs = private/DM chats
 
-    user_name = user.first_name or user.username or "ᴜꜱᴇʀ"
+    user_name = _format_user_html(user)
     user_id = user.id
 
     # New format: "{11-char-vidid}:{title}"  vs old: "{song_name}"
@@ -711,7 +728,7 @@ async def related_play_cb(client, query):
         song_name = raw
 
     if is_private:
-        await query.answer("⬇️ ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ…", show_alert=False)
+        await query.answer("ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ…", show_alert=False)
     else:
         await query.answer("ᴘʟᴀʏɪɴɢ… 🎵", show_alert=False)
 
@@ -844,7 +861,7 @@ async def related_play_cb(client, query):
         )
         button = stream_markup_timer(_, chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(chat_id))
         _cb_title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
-        _cb_user = html.escape(str(user_name or "ᴜꜱᴇʀ"))
+        _cb_user = _safe_requester_html(user_name)
         caption = (
             f"<blockquote>"
             f'┌── ˹ <emoji id="5994566609002303309">🎵</emoji> ɴᴏᴡ ᴘʟᴀʏɪɴɢ ˼ ──●\n'

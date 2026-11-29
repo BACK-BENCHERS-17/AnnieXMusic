@@ -2,6 +2,7 @@
 
 import html
 import random
+import re
 
 from pyrogram import filters
 from pyrogram.errors import MessageNotModified
@@ -50,6 +51,14 @@ _EM = {
     "play":   '<emoji id="5039937555403899813">▶️</emoji>',
     "stop":   '<emoji id="5040042498634810056">⏹</emoji>',
 }
+
+def _safe_requester_html(raw_val) -> str:
+    s = str(raw_val or "User")
+    m = re.fullmatch(r'\s*<a\s+href=[\'"]?(tg://user\?id=\d+)[\'"]?\s*>(.*?)</a>\s*', s, flags=re.IGNORECASE | re.DOTALL)
+    if m:
+        return f'<a href="{m.group(1)}">{html.escape(m.group(2))}</a>'
+    return html.escape(s)
+
 
 def _close():
     return InlineKeyboardMarkup([[
@@ -435,7 +444,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             next_title = html.escape(str(next_item.get("title", "Unknown")).title()[:35])
             next_dur = html.escape(str(next_item.get("dur", "0:00")))
             next_vid = next_item.get("vidid", "")
-            next_by = html.escape(str(next_item.get("by", "User")))
+            next_by = _safe_requester_html(next_item.get("by", "User"))
             next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
             next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
             ap_on = await is_autoplay(chat_id)
@@ -456,7 +465,12 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 try:
                     await mystic.edit_caption(new_cap, reply_markup=InlineKeyboardMarkup(btn))
                 except Exception:
-                    await mystic.edit_text(new_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
+                    from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
+                    _preview_cap = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{new_cap}'
+                    try:
+                        await mystic.edit_text(_preview_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=False)
+                    except Exception:
+                        await mystic.edit_text(new_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
         except Exception:
             pass
 
