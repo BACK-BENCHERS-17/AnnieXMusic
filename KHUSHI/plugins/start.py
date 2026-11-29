@@ -70,9 +70,9 @@ START_TEXT = (
 )
 
 
-async def _try_send_start_media(client, chat_id, caption, markup) -> bool:
+async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None) -> bool:
     """Send start card with an alternating start video preview above caption."""
-    vid_url = next_start_video() or START_VID_URL
+    vid_url = vid_url or next_start_video() or START_VID_URL
     if vid_url:
         try:
             invert_text = f'<a href="{vid_url}">\u200c</a>{caption}'
@@ -296,7 +296,7 @@ async def khushi_start_private(client, message: Message):
         effect_id=EFFECT_HEART,
     )
     if not sent:
-        ok = await _try_send_start_media(client, message.chat.id, caption, markup)
+        ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
         if not ok:
             await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:

@@ -118,6 +118,28 @@ async def _set_menu_button():
         pass
 
 
+async def _set_bot_settings():
+    """Apply Bot API 10.5 (Nov 22, 2026) bot settings and inspect BotFullInfo."""
+    try:
+        from KHUSHI.utils.draft_stream import get_bot_full_info, set_my_settings
+
+        ok = await set_my_settings(
+            can_join_groups=True,
+            supports_inline_queries=True,
+            inline_query_placeholder="Search a song to play or download...",
+            callback_query_mode="default",
+        )
+        info = await get_bot_full_info()
+        if info:
+            LOGGER("KHUSHI").info(
+                f"Bot API 10.5 settings={'OK' if ok else 'SKIP'} | "
+                f"usernames={info.get('active_usernames')} | "
+                f"topic_sidebar={info.get('has_topic_sidebar')}"
+            )
+    except Exception as e:
+        LOGGER("KHUSHI").debug(f"setMySettings skipped: {e}")
+
+
 async def _graceful_shutdown():
     global _WEB_RUNNER
     try:
@@ -202,6 +224,7 @@ async def main():
 
     await _set_commands()
     await _set_menu_button()
+    await _set_bot_settings()
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     LOGGER("KHUSHI").info("       A N N I E  is  L I V E !   ")
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")

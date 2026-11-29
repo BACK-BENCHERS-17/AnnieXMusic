@@ -96,6 +96,7 @@ async def send_message_draft(
     draft_id: int,
     text: str,
     parse_mode: Optional[str] = "HTML",
+    message_thread_id: Optional[int] = None,
 ) -> bool:
     """Send or update an ephemeral Bot API 9.3+ `sendMessageDraft` in private chat."""
     if not chat_id or not draft_id or text is None:
@@ -105,6 +106,8 @@ async def send_message_draft(
         "draft_id": int(draft_id),
         "text": _to_bot_api_html(text) if parse_mode == "HTML" else text,
     }
+    if message_thread_id:
+        payload["message_thread_id"] = int(message_thread_id)
     if parse_mode:
         payload["parse_mode"] = parse_mode
     data = await _bot_api_post("sendMessageDraft", payload)
@@ -127,6 +130,7 @@ async def stream_draft_words(
     hold_end: float = 0.75,
     draft_id: Optional[int] = None,
     fallback_client=None,
+    message_thread_id: Optional[int] = None,
 ) -> tuple[int, bool]:
     """Stream text progressively word-by-word via Bot API `sendMessageDraft`.
 
@@ -161,7 +165,9 @@ async def stream_draft_words(
     fallback_msg = None
     for idx, (frame_text, wait_s) in enumerate(frames):
         if used_draft:
-            ok = await send_message_draft(chat_id, did, frame_text, parse_mode="HTML")
+            ok = await send_message_draft(
+                chat_id, did, frame_text, parse_mode="HTML", message_thread_id=message_thread_id
+            )
             if not ok:
                 used_draft = False
                 if fallback_client is not None:
@@ -197,6 +203,7 @@ async def send_bot_api_message(
     preview_url: Optional[str] = None,
     show_above_text: bool = True,
     effect_id: Optional[str] = None,
+    message_thread_id: Optional[int] = None,
 ) -> Optional[dict]:
     """Send a permanent message using official Bot API `sendMessage` (preview + effect + styles)."""
     payload: dict = {
@@ -204,6 +211,8 @@ async def send_bot_api_message(
         "text": _to_bot_api_html(text),
         "parse_mode": "HTML",
     }
+    if message_thread_id:
+        payload["message_thread_id"] = int(message_thread_id)
     if preview_url:
         payload["link_preview_options"] = {
             "is_disabled": False,
@@ -228,4 +237,44 @@ async def send_bot_api_message(
         res = await _bot_api_post("sendMessage", payload)
         if res:
             return res.get("result")
+    return None
+
+
+async def set_my_settings(
+    *,
+    can_join_groups: Optional[bool] = None,
+    supports_inline_queries: Optional[bool] = None,
+    inline_query_placeholder: Optional[str] = None,
+    can_read_all_group_messages: Optional[bool] = None,
+    has_topics_enabled: Optional[bool] = None,
+    allows_users_to_create_topics: Optional[bool] = None,
+    has_topic_sidebar: Optional[bool] = None,
+    callback_query_mode: Optional[str] = None,
+) -> bool:
+    """Bot API 10.5 (Nov 22, 2026): update bot settings via `setMySettings`."""
+    payload: dict = {}
+    params = {
+        "can_join_groups": can_join_groups,
+        "supports_inline_queries": supports_inline_queries,
+        "inline_query_placeholder": inline_query_placeholder,
+        "can_read_all_group_messages": can_read_all_group_messages,
+        "has_topics_enabled": has_topics_enabled,
+        "allows_users_to_create_topics": allows_users_to_create_topics,
+        "has_topic_sidebar": has_topic_sidebar,
+        "callback_query_mode": callback_query_mode,
+    }
+    for k, v in params.items():
+        if v is not None:
+            payload[k] = v
+    if not payload:
+        return False
+    res = await _bot_api_post("setMySettings", payload)
+    return bool(res and res.get("result"))
+
+
+async def get_bot_full_info() -> Optional[dict]:
+    """Bot API 10.5 (Nov 22, 2026): fetch `BotFullInfo` from `getMe`."""
+    res = await _bot_api_post("getMe", {})
+    if res:
+        return res.get("result")
     return None
