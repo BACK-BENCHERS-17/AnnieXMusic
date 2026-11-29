@@ -1,10 +1,15 @@
 import asyncio
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import aiohttp
+
+_EXTRACT_COOLDOWN_UNTIL: float = 0.0
+_EXTRACT_COOLDOWN_SEC: float = 180.0
+_NO_RETRY_CODES = {"YOUTUBE_BOT_OR_LOGIN_REQUIRED", "EXTRACTION_FAILED", "STREAM_UNAVAILABLE", "NOT_FOUND", "UNAUTHORIZED"}
 
 try:
     from config import CF_YT_API_KEY as _DEFAULT_API_KEY, CF_YT_API_URL as _DEFAULT_API_URL
@@ -58,9 +63,14 @@ class CloudflareYouTubeClient:
             "Accept": "application/json",
         }
 
-    async def _get_json(self, path: str, params: Dict[str, Any], retries: int = 2) -> Dict[str, Any]:
+    async def _get_json(self, path: str, params: Dict[str, Any], retries: int = 1) -> Dict[str, Any]:
+        global _EXTRACT_COOLDOWN_UNTIL
         if not self.is_configured:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
+
+        is_extract_route = path in ("/api/info", "/api/stream", "/api/formats")
+        if is_extract_route and time.time() < _EXTRACT_COOLDOWN_UNTIL:
+            raise RuntimeError("Cloudflare Worker extraction in cooldown")
 
         url = f"{self.base_url}{path}"
         session = await _get_shared_session()
@@ -71,17 +81,20 @@ class CloudflareYouTubeClient:
                     data = await resp.json(content_type=None)
                     if resp.status >= 400:
                         msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
+                        code = data.get("code", "") if isinstance(data, dict) else ""
+                        if is_extract_route and code in _NO_RETRY_CODES:
+                            _EXTRACT_COOLDOWN_UNTIL = time.time() + _EXTRACT_COOLDOWN_SEC
                         err = RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
-                        if resp.status in (429, 500, 502, 503, 504) and attempt < retries:
+                        if code not in _NO_RETRY_CODES and resp.status in (429, 500, 502, 503, 504) and attempt < retries:
                             last_err = err
-                            await asyncio.sleep(0.4 * (attempt + 1))
+                            await asyncio.sleep(0.35 * (attempt + 1))
                             continue
                         raise err
                     return data
             except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
                 last_err = net_err
                 if attempt < retries:
-                    await asyncio.sleep(0.4 * (attempt + 1))
+                    await asyncio.sleep(0.35 * (attempt + 1))
                     continue
                 raise
         raise last_err or RuntimeError("Cloudflare Worker API request failed")

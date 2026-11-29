@@ -374,7 +374,7 @@ class YouTubeAPI:
     @capture_internal_err
     async def details(self, link: str, videoid: Union[str, bool, None] = None) -> Tuple[str, Optional[str], int, str, str]:
         prepared = self._prepare_link(link, videoid)
-        if cf_client.is_configured:
+        if prepared.startswith("http") and cf_client.is_configured:
             try:
                 info = await cf_client.info(prepared)
                 _warm_worker_stream_caches(info)
@@ -386,7 +386,7 @@ class YouTubeAPI:
                     info.get("id", ""),
                 )
             except Exception as err:
-                LOGGER(__name__).warning(f"CF Worker details failed, falling back: {err}")
+                LOGGER(__name__).debug(f"CF Worker details skipped: {err}")
 
         if is_api_available():
             try:

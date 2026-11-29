@@ -441,11 +441,10 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             ap_on = await is_autoplay(chat_id)
             btn = stream_markup_timer(_, chat_id, "0:00", next_item.get("dur", "0:00"), autoplay_on=ap_on)
             new_cap = (
-                f"<blockquote>"
-                f'{next_icon} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>{next_kind}</code>\n'
-                f'<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
-                f'<emoji id="5123230779593196220">⏰</emoji> <code>{next_dur}</code>  •  <emoji id="6030722571412967168">🎤</emoji> {next_by}'
-                f"</blockquote>"
+                f"<blockquote>{next_icon} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</b>  ·  <code>{next_kind}</code></blockquote>\n"
+                f"<blockquote><emoji id=\"5039827436737397847\">✨</emoji> <b><a href='https://www.youtube.com/watch?v={next_vid}'>{next_title}</a></b>\n\n"
+                f"<emoji id=\"5123230779593196220\">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ</b>   <code>{next_dur}</code>\n"
+                f"<emoji id=\"6030722571412967168\">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛ</b>    {next_by}</blockquote>"
             )
             mystic = next_item.get("mystic") or query.message
             if mystic:

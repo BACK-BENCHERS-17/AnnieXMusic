@@ -753,45 +753,40 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             if not cf.is_configured:
                 return None
             media_type = "video" if video else "audio"
-            for _attempt in range(2):
-                try:
-                    stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
-                    if stream_url:
-                        ext = "mp4" if video else "m4a"
-                        if not video:
-                            _cache_cdn_url(vid, stream_url, ext)
-                            asyncio.create_task(_put_url(vid, stream_url, ext))
-                        LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
-                        return stream_url
-                except Exception as e:
-                    LOGGER(__name__).debug(f"[FAST] CF Worker stream miss ({_attempt + 1}/2) for {vid}: {e}")
-                if _attempt == 0:
-                    await asyncio.sleep(0.35)
+            try:
+                stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
+                if stream_url:
+                    ext = "mp4" if video else "m4a"
+                    if not video:
+                        _cache_cdn_url(vid, stream_url, ext)
+                        asyncio.create_task(_put_url(vid, stream_url, ext))
+                    LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
+                    return stream_url
+            except Exception as e:
+                LOGGER(__name__).debug(f"[FAST] CF Worker stream miss for {vid}: {e}")
             return None
 
         from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
 
         cf = CloudflareYouTubeClient()
         url = None
+        tasks = []
         if cf.is_configured:
-            url = await _cf_worker_check()
-
-        if not url:
-            tasks = []
-            if not video:
-                tasks.append(asyncio.create_task(_webserver_check()))
-                tasks.append(asyncio.create_task(_extract()))
-            for coro in asyncio.as_completed(tasks):
-                try:
-                    result = await coro
-                    if result:
-                        url = result
-                        break
-                except Exception:
-                    pass
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+            tasks.append(asyncio.create_task(_cf_worker_check()))
+        if not video:
+            tasks.append(asyncio.create_task(_webserver_check()))
+            tasks.append(asyncio.create_task(_extract()))
+        for coro in asyncio.as_completed(tasks):
+            try:
+                result = await coro
+                if result:
+                    url = result
+                    break
+            except Exception:
+                pass
+        for t in tasks:
+            if not t.done():
+                t.cancel()
 
         if url:
             if not video and not cf.is_configured:

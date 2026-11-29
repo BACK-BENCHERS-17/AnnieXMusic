@@ -196,18 +196,27 @@ def piped_extract(vid: str) -> Optional[Dict]:
                     continue
                 data = json.loads(raw)
 
+            best_m4a_url, best_m4a_br = None, 0
             best_url, best_br = None, 0
             for stream in data.get("audioStreams", []):
+                url_s = stream.get("url")
+                if not url_s:
+                    continue
                 br = int(stream.get("bitrate", 0))
-                if br > best_br and stream.get("url"):
-                    best_br = br
-                    best_url = stream["url"]
+                mime = (stream.get("mimeType") or "").lower()
+                if "mp4" in mime or "m4a" in mime:
+                    if br >= best_m4a_br:
+                        best_m4a_br, best_m4a_url = br, url_s
+                elif br > best_br:
+                    best_br, best_url = br, url_s
 
-            if best_url:
-                _log.info(f"[Piped] OK {inst} for {vid}")
+            chosen_url = best_m4a_url or best_url
+            chosen_ext = "m4a" if best_m4a_url else "webm"
+            if chosen_url:
+                _log.info(f"[Piped] OK {inst} ({chosen_ext}) for {vid}")
                 return {
-                    "url":      best_url,
-                    "ext":      "webm",
+                    "url":      chosen_url,
+                    "ext":      chosen_ext,
                     "title":    data.get("title", "Unknown"),
                     "channel":  data.get("uploader", ""),
                     "duration": int(data.get("duration") or 0),

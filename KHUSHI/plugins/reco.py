@@ -267,32 +267,85 @@ _RECO_SKIP_KW = {
     "top 10", "top 20", "top 50", "compilation", "jhankar",
     "ringtone", "full album", "all songs", "audio jukebox",
     "video jukebox", "best of", "hits of", "back to back",
+    "reaction", "explained", "status", "shorts", "1 hour",
+    "slowed", "reverb", "karaoke", "instrumental", "cover by",
+    "unplugged", "teaser", "trailer", "bgm", "edit",
 }
 
 
+def _clean_reco_title(raw: str) -> str:
+    import re as _re
+    t = _re.sub(r"[\(\[][^\)\]]{1,60}[\)\]]", " ", str(raw or ""))
+    t = _re.sub(
+        r"\b(official\s+(music\s+|lyrical\s+)?video|official\s+audio|lyrical\s+video|full\s+(song|video)|"
+        r"4k\s+video|hd\s+video|t-?series|zee\s+music|sony\s+music|yrf|saregama|tips\s+official|"
+        r"latest\s+songs?\s*\d{0,4}|new\s+hindi\s+songs?\s*\d{0,4})\b",
+        " ",
+        t,
+        flags=_re.IGNORECASE,
+    )
+    t = _re.sub(r"\s*[|│•]\s*.*$", "", t)
+    t = _re.sub(r"\s{2,}", " ", t).strip(" -–—|:")
+    return t or str(raw or "").strip()
+
+
 async def _yt_related(query: str, n: int) -> list[str]:
-    """Search YouTube for songs related to `query` and return their titles."""
-    from youtubesearchpython.__future__ import VideosSearch
+    """Search YouTube for real songs related to `query` and return clean titles."""
+    from KHUSHI.utils.formatters import time_to_seconds as _tts
+
+    try:
+        from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+        _cf = CloudflareYouTubeClient()
+    except Exception:
+        _cf = None
+
+    try:
+        from youtubesearchpython.__future__ import VideosSearch
+    except Exception:
+        VideosSearch = None
+
+    clean_q = _clean_reco_title(query)
+    seed_prefix = clean_q.lower()[:14]
     titles: list[str] = []
-    for suffix in [f"songs like {query}", f"{query} similar songs"]:
-        try:
-            res = await VideosSearch(suffix, limit=12).next()
-            for item in (res.get("result") or []):
-                title = item.get("title", "")
-                dur = item.get("duration") or ""
-                if not title or not dur:
-                    continue
-                if any(kw in title.lower() for kw in _RECO_SKIP_KW):
-                    continue
-                # Skip if it's literally the queried song itself
-                if query.lower()[:15] in title.lower():
-                    continue
-                if title not in titles:
-                    titles.append(title)
-                if len(titles) >= n:
-                    return titles
-        except Exception:
-            pass
+    search_queries = [
+        f"{clean_q} hit songs",
+        f"{clean_q} romantic audio song",
+    ]
+    for sq in search_queries:
+        items = []
+        if _cf and _cf.is_configured:
+            try:
+                items = await asyncio.wait_for(_cf.search(sq, limit=12), timeout=6)
+            except Exception:
+                items = []
+        if not items and VideosSearch is not None:
+            try:
+                res = await asyncio.wait_for(VideosSearch(sq, limit=12).next(), timeout=6)
+                items = res.get("result") or []
+            except Exception:
+                items = []
+
+        for item in items:
+            raw_title = item.get("title", "")
+            dur = item.get("duration") or ""
+            if not raw_title or not dur:
+                continue
+            tl = raw_title.lower()
+            if any(kw in tl for kw in _RECO_SKIP_KW):
+                continue
+            if seed_prefix and len(seed_prefix) >= 5 and seed_prefix in tl:
+                continue
+            try:
+                dur_s = int(_tts(dur) or 0)
+            except Exception:
+                dur_s = 0
+            if dur_s and not (90 <= dur_s <= 480):
+                continue
+            display = _clean_reco_title(raw_title)[:45]
+            if display and display not in titles:
+                titles.append(display)
+            if len(titles) >= n:
+                return titles
     return titles
 
 
