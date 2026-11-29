@@ -5,6 +5,12 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
+try:
+    from config import CF_YT_API_KEY as _DEFAULT_API_KEY, CF_YT_API_URL as _DEFAULT_API_URL
+except Exception:
+    _DEFAULT_API_URL = "https://api.khushi.eu.cc"
+    _DEFAULT_API_KEY = "mine"
+
 
 def _safe_filename(name: str, ext: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", name).strip()[:100] or "youtube_media"
@@ -21,8 +27,8 @@ class CloudflareYouTubeClient:
         api_key: Optional[str] = None,
         timeout_sec: float = 25.0,
     ) -> None:
-        self.base_url = (base_url or os.getenv("CF_YT_API_URL", "")).rstrip("/")
-        self.api_key = api_key or os.getenv("CF_YT_API_KEY", "")
+        self.base_url = (base_url or os.getenv("CF_YT_API_URL") or _DEFAULT_API_URL).rstrip("/")
+        self.api_key = api_key or os.getenv("CF_YT_API_KEY") or _DEFAULT_API_KEY
         self.timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=10.0)
 
     @property

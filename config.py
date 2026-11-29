@@ -42,6 +42,8 @@ API_URL = getenv("API_URL")        # optional
 API_KEY = getenv("API_KEY")        # optional
 DEEP_API = getenv("DEEP_API")      # optional
 YOUTUBE_API_KEY = getenv("YOUTUBE_API_KEY", "")  # YouTube Data API v3 key (optional but recommended for fast search)
+CF_YT_API_URL = getenv("CF_YT_API_URL", "https://api.khushi.eu.cc")
+CF_YT_API_KEY = getenv("CF_YT_API_KEY", "mine")
 
 # ── Web Player (Mini App) ──────────────────────────────────────────────────────
 # Auto-detected from RAILWAY_PUBLIC_DOMAIN / REPLIT_DEV_DOMAIN.
