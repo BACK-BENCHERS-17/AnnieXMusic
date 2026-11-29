@@ -280,7 +280,7 @@ class YouTubeAPI:
     async def _fetch_video_info(self, query: str, *, use_cache: bool = True) -> Optional[Dict]:
         q = self._prepare_link(query)
 
-        if cf_client.is_configured:
+        if q.startswith("http") and cf_client.is_configured:
             try:
                 info = await cf_client.info(q)
                 _warm_worker_stream_caches(info)

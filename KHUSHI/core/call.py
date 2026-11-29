@@ -1601,10 +1601,14 @@ class Call:
                                         autoplay_on=True,
                                     )
                                     _ap_caption = (
-                                        f"<blockquote><emoji id=\"6030657343744644592\">🔁</emoji> <b>ᴀᴜᴛᴏᴘʟᴀʏ</b>  ·  <code>ᴀᴜᴅɪᴏ</code></blockquote>\n"
-                                        f"<blockquote><emoji id=\"5039827436737397847\">✨</emoji> <b><a href='https://www.youtube.com/watch?v={ap_vidid}'>{ap_title_short}</a></b>\n\n"
-                                        f"<emoji id=\"5123230779593196220\">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ</b>   <code>{ap_dur}</code>\n"
-                                        f"<emoji id=\"5994566609002303309\">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛ</b>    ᴋʜᴜꜱʜɪ ᴀᴜᴛᴏᴘʟᴀʏ</blockquote>"
+                                        f"<blockquote>"
+                                        f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> ᴀᴜᴛᴏᴘʟᴀʏ ˼ ──●\n'
+                                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
+                                        f'┆\n'
+                                        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{ap_dur}</code>\n'
+                                        f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴋʜᴜꜱʜɪ ᴀᴜᴛᴏᴘʟᴀʏ\n'
+                                        f"└───────────────●"
+                                        f"</blockquote>"
                                     )
                                     _ap_markup = InlineKeyboardMarkup(btn)
                                     LOGGER(__name__).info(f"[AUTOPLAY] Sending notification to chat={original_chat_id} song={ap_title_short}")
@@ -1700,9 +1704,10 @@ class Call:
                     )
                     _end_text = (
                         f"<blockquote>"
-                        f"{_E_STAR} <b>ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ</b>\n"
-                        + (f"{_E_DOT} ʟᴀsᴛ: <b>{_last_short}</b>\n" if _last_short else "")
-                        + f"{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>"
+                        f"┌── ˹ {_E_STAR} ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ ˼ ──●\n"
+                        + (f"┆{_last_line}" if _last_short else "")
+                        + f"┆{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>\n"
+                        f"└───────────────●"
                         f"</blockquote>"
                     )
                     # Build plain-button fallback rows (no styles, guaranteed to work)

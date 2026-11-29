@@ -770,23 +770,25 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
 
         cf = CloudflareYouTubeClient()
         url = None
-        tasks = []
         if cf.is_configured:
-            tasks.append(asyncio.create_task(_cf_worker_check()))
-        if not video:
-            tasks.append(asyncio.create_task(_webserver_check()))
-            tasks.append(asyncio.create_task(_extract()))
-        for coro in asyncio.as_completed(tasks):
-            try:
-                result = await coro
-                if result:
-                    url = result
-                    break
-            except Exception:
-                pass
-        for t in tasks:
-            if not t.done():
-                t.cancel()
+            url = await _cf_worker_check()
+
+        if not url:
+            tasks = []
+            if not video:
+                tasks.append(asyncio.create_task(_webserver_check()))
+                tasks.append(asyncio.create_task(_extract()))
+            for coro in asyncio.as_completed(tasks):
+                try:
+                    result = await coro
+                    if result:
+                        url = result
+                        break
+                except Exception:
+                    pass
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
 
         if url:
             if not video and not cf.is_configured:
