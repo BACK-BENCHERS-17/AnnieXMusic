@@ -98,8 +98,8 @@ async def _set_commands():
             {"command": "language",  "description": "ᴄʜᴀɴɢᴇ ʙᴏᴛ ʟᴀɴɢᴜᴀɢᴇ"},
             {"command": "ping",      "description": "ʙᴏᴛ ꜱᴛᴀᴛᴜꜱ & ꜱʏꜱᴛᴇᴍ ꜱᴛᴀᴛꜱ"},
             {"command": "stats",     "description": "ʙᴏᴛ ꜱᴛᴀᴛɪꜱᴛɪᴄꜱ"},
-            {"command": "start",     "description": "ꜱᴛᴀʀᴛ ᴋʜᴜsʜɪ"},
-            {"command": "help",      "description": "ᴋʜᴜsʜɪ ʜᴇʟᴘ ᴍᴇɴᴜ"},
+            {"command": "start",     "description": "ꜱᴛᴀʀᴛ ʙɪʟʟɪ"},
+            {"command": "help",      "description": "ʙɪʟʟɪ ʜᴇʟᴘ ᴍᴇɴᴜ"},
         ]
         url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/setMyCommands"
         r = await asyncio.to_thread(requests.post, url, json={"commands": cmds}, timeout=10)

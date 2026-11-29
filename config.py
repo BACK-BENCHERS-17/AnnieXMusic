@@ -89,7 +89,7 @@ START_IMGS = [
 ]
 START_VID_URLS = [
     "https://files.catbox.moe/1e20mi.mp4",
-    "https://files.catbox.moe/3ivvgo.mp4",
+    "https://files.catbox.moe/o1hb2y.mp4",
 ]
 _env_start_vid = getenv("START_VID_URL")
 if _env_start_vid and _env_start_vid not in START_VID_URLS:

@@ -15,7 +15,7 @@ from youtubesearchpython.__future__ import VideosSearch
 from KHUSHI import app
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
-from KHUSHI.utils.draft_stream import new_draft_id, send_message_draft
+from KHUSHI.utils.draft_stream import new_draft_id, send_message_draft, stream_draft_words
 from KHUSHI.utils.formatters import time_to_seconds
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.ytdl_smart import get_base_ytdlp_opts, smart_download
@@ -156,13 +156,13 @@ async def song_cmd(client, message: Message):
     query = " ".join(message.command[1:]).strip() if len(message.command) > 1 else ""
     if not query:
         return await message.reply_text(
-            f"<blockquote>{_EM['dot']} ᴜsᴀɢᴇ: <code>/song &lt;song name or YouTube URL&gt;</code>\n"
-            f"{_EM['dot']} ᴇxᴀᴍᴘʟᴇ: <code>/song arijit singh tum hi ho</code></blockquote>",
+            f"{_EM['dot']} ᴜsᴀɢᴇ: <code>/song &lt;song name or YouTube URL&gt;</code>\n"
+            f"{_EM['dot']} ᴇxᴀᴍᴘʟᴇ: <code>/song arijit singh tum hi ho</code>",
             disable_web_page_preview=True,
         )
 
     searching = await message.reply_text(
-        f"<blockquote>{_EM['wait']} sᴇᴀʀᴄʜɪɴɢ...</blockquote>"
+        f"{_EM['wait']} sᴇᴀʀᴄʜɪɴɢ..."
     )
 
     vid_id = _extract_vid_id(query)
@@ -205,7 +205,7 @@ async def song_cmd(client, message: Message):
 
     if not info or not info.get("vid_id"):
         return await searching.edit_text(
-            f"<blockquote>{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{html.escape(query)}</b></blockquote>"
+            f"{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{html.escape(query)}</b>"
         )
 
     key = searching.id
@@ -216,12 +216,10 @@ async def song_cmd(client, message: Message):
     safe_dur = html.escape(str(info["duration"]))
 
     caption = (
-        f"<blockquote>"
         f"{_EM['audio']} <b>{safe_title}</b>\n"
         f"{_EM['dot']} ᴄʜᴀɴɴᴇʟ: {safe_channel}\n"
         f"{_EM['dot']} ᴅᴜʀᴀᴛɪᴏɴ: <code>{safe_dur}</code>\n\n"
         f"ᴄʜᴏᴏsᴇ ǫᴜᴀʟɪᴛʏ ↓"
-        f"</blockquote>"
     )
 
     try:
@@ -281,32 +279,12 @@ async def song_dl_cb(client, cb: CallbackQuery):
         except Exception:
             pass
 
-    file_path: Optional[str] = None
-    if _cf_client.is_configured and quality in _IS_AUDIO:
-        try:
-            file_path = await _cf_client.download_file(
-                vid_id,
-                download_dir=_SONG_DL_DIR,
-                media_type="audio",
-                title=title,
-            )
-        except Exception:
-            file_path = None
-
-    if not file_path:
-        loop = asyncio.get_running_loop()
-        try:
-            file_path = await asyncio.wait_for(
-                loop.run_in_executor(None, _dl_yt, vid_id, quality),
-                timeout=180,
-            )
-        except Exception:
-            file_path = None
+    file_path = await _download_dm_media(vid_id, quality, title=title)
 
     if not file_path or not os.path.exists(file_path):
         try:
             await cb.message.edit_text(
-                f"<blockquote>{_EM['err']} ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ. ᴛʀʏ ᴀɴᴏᴛʜᴇʀ ǫᴜᴀʟɪᴛʏ ᴏʀ <code>/song</code> ᴀɢᴀɪɴ.</blockquote>"
+                f"{_EM['err']} ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴘʟᴇᴀsᴇ ᴛʀʏ ᴀɢᴀɪɴ."
             )
         except Exception:
             pass
@@ -316,19 +294,17 @@ async def song_dl_cb(client, cb: CallbackQuery):
     if file_size_mb > 48:
         try:
             await cb.message.edit_text(
-                f"<blockquote>{_EM['err']} ꜰɪʟᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ({file_size_mb:.1f} ᴍʙ). ᴛʀʏ ᴀ ʟᴏᴡᴇʀ ǫᴜᴀʟɪᴛʏ.</blockquote>"
+                f"{_EM['err']} ꜰɪʟᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ({file_size_mb:.1f} ᴍʙ). ᴛʀʏ ᴀ ʟᴏᴡᴇʀ ǫᴜᴀʟɪᴛʏ."
             )
         except Exception:
             pass
-        os.remove(file_path)
+        _cleanup_dm_file(file_path)
         return
 
     caption_send = (
-        f"<blockquote>"
         f"{_EM['ok']} <b>{safe_title}</b>\n"
         f"{_EM['dot']} ǫᴜᴀʟɪᴛʏ: {_QUALITY_LABELS.get(quality, '')}\n"
         f"{_EM['dot']} sɪᴢᴇ: {file_size_mb:.1f} ᴍʙ"
-        f"</blockquote>"
     )
 
     try:
@@ -353,39 +329,113 @@ async def song_dl_cb(client, cb: CallbackQuery):
     except Exception as e:
         try:
             await cb.message.edit_text(
-                f"<blockquote>{_EM['err']} sᴇɴᴅ ꜰᴀɪʟᴇᴅ: {type(e).__name__}</blockquote>"
+                f"{_EM['err']} sᴇɴᴅ ꜰᴀɪʟᴇᴅ: {type(e).__name__}"
             )
         except Exception:
             pass
     finally:
-        try:
-            os.remove(file_path)
-        except Exception:
-            pass
+        _cleanup_dm_file(file_path)
 
 
 # ── Direct DM Song Search & Download (Bot API sendMessageDraft animated) ─────
 
+def _cleanup_dm_file(path: Optional[str]) -> None:
+    """Only delete temporary files we created inside _SONG_DL_DIR."""
+    if not path:
+        return
+    try:
+        if os.path.abspath(path).startswith(os.path.abspath(_SONG_DL_DIR)):
+            os.remove(path)
+    except Exception:
+        pass
+
+
+async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = "") -> Optional[str]:
+    """Download audio/video reliably using Cloudflare Worker, concurrent CDN, then yt-dlp."""
+    media_type = "video" if quality in _IS_VIDEO else "audio"
+    if _cf_client.is_configured:
+        try:
+            cf_path = await _cf_client.download_file(
+                vid_id,
+                download_dir=_SONG_DL_DIR,
+                media_type=media_type,
+                title=title or vid_id,
+                filename_stem=f"{vid_id}_{quality}",
+            )
+            if cf_path and os.path.exists(cf_path) and os.path.getsize(cf_path) > 0:
+                return cf_path
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    if quality in _IS_AUDIO:
+        try:
+            from KHUSHI.utils.downloader import download_audio_concurrent
+            dl_path = await asyncio.wait_for(download_audio_concurrent(vid_id), timeout=90)
+            if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 0:
+                return dl_path
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    loop = asyncio.get_running_loop()
+    try:
+        dl_path = await asyncio.wait_for(
+            loop.run_in_executor(None, _dl_yt, vid_id, quality),
+            timeout=150,
+        )
+        if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 0:
+            return dl_path
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+    return None
+
+
 async def _search_yt_list(query: str, limit: int = 5) -> list[dict]:
     """Return up to `limit` YouTube results for DM quick-pick."""
     results: list[dict] = []
-    try:
-        res = VideosSearch(query, limit=limit)
-        data = await res.next()
-        for item in (data or {}).get("result") or []:
-            vid_id = _extract_vid_id(item.get("link") or "") or item.get("id")
-            if not vid_id:
-                continue
-            results.append({
-                "vid_id": vid_id,
-                "title": item.get("title") or "Unknown",
-                "duration": item.get("duration") or "0:00",
-                "channel": (item.get("channel") or {}).get("name") or "Billi Music",
-                "url": item.get("link") or f"https://youtu.be/{vid_id}",
-                "thumbnail": ((item.get("thumbnails") or [{}])[0].get("url") or "").split("?")[0],
-            })
-    except Exception:
-        pass
+    if _cf_client.is_configured:
+        try:
+            cf_items = await _cf_client.search(query, limit=limit)
+            for item in cf_items or []:
+                vid_id = item.get("id") or _extract_vid_id(item.get("link") or "")
+                if not vid_id:
+                    continue
+                results.append({
+                    "vid_id": vid_id,
+                    "title": item.get("title") or "Unknown",
+                    "duration": item.get("duration") or "0:00",
+                    "channel": (item.get("channel") or {}).get("name") or "Billi Music",
+                    "url": item.get("link") or f"https://youtu.be/{vid_id}",
+                    "thumbnail": item.get("thumbnail") or "",
+                })
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    if not results:
+        try:
+            res = VideosSearch(query, limit=limit)
+            data = await res.next()
+            for item in (data or {}).get("result") or []:
+                vid_id = _extract_vid_id(item.get("link") or "") or item.get("id")
+                if not vid_id:
+                    continue
+                results.append({
+                    "vid_id": vid_id,
+                    "title": item.get("title") or "Unknown",
+                    "duration": item.get("duration") or "0:00",
+                    "channel": (item.get("channel") or {}).get("name") or "Billi Music",
+                    "url": item.get("link") or f"https://youtu.be/{vid_id}",
+                    "thumbnail": ((item.get("thumbnails") or [{}])[0].get("url") or "").split("?")[0],
+                })
+        except Exception:
+            pass
     if not results:
         single = await _search_yt(query)
         if single and single.get("vid_id"):
@@ -476,26 +526,35 @@ async def dm_direct_song_msg(client, message: Message):
 
     chat_id = message.chat.id
     draft_id = new_draft_id()
-    safe_query = html.escape(query[:60])
+    plain_query = query[:50]
+    safe_query = html.escape(plain_query)
 
-    # Run YouTube search immediately in parallel with the animated draft text.
+    # Run YouTube search in parallel with progressive Bot API word-by-word draft streaming.
     search_task = asyncio.create_task(_search_yt_list(query, limit=5))
-    draft_ok = await send_message_draft(chat_id, draft_id, "Analysing...")
-    if draft_ok:
-        await asyncio.sleep(0.4)
-        await send_message_draft(chat_id, draft_id, f"Oh, You want to download <b>{safe_query}</b>...")
+    _, draft_ok = await stream_draft_words(
+        chat_id,
+        [
+            "Analysing...",
+            f"Oh, You want to download {plain_query}...",
+        ],
+        word_delay=0.14,
+        line_pause=0.35,
+        hold_end=0.25,
+        draft_id=draft_id,
+        fallback_client=client,
+    )
 
     items = await search_task
     if not items:
         await message.reply_text(
-            f"<blockquote>{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{safe_query}</b></blockquote>",
+            f"{_EM['err']} ɴᴏ ʀᴇsᴜʟᴛs ꜰᴏᴜɴᴅ ꜰᴏʀ: <b>{safe_query}</b>",
             disable_web_page_preview=True,
         )
         return
 
     if draft_ok:
         await send_message_draft(chat_id, draft_id, "Found! Sending options...")
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.45)
 
     key = message.id
     _dm_pending[key] = {
@@ -504,12 +563,10 @@ async def dm_direct_song_msg(client, message: Message):
         "items": items,
     }
     picker_text = (
-        f"<blockquote>"
         f"┌── ˹ {_EM['audio']} <b>ꜰᴏᴜɴᴅ! ᴘɪᴄᴋ ᴀ sᴏɴɢ</b> ˼ ──●\n"
         f"┆{_EM['dot']} <b>ǫᴜᴇʀʏ :</b> {safe_query}\n"
         f"┆{_EM['wait']} <i>ᴛʜɪs ᴍᴇssᴀɢᴇ ᴡɪʟʟ ʙᴇ ᴅᴇʟᴇᴛᴇᴅ ɪɴ 10 ᴍɪɴᴜᴛᴇs</i>\n"
         f"└───────────────●"
-        f"</blockquote>"
     )
     picker = await message.reply_text(
         picker_text,
@@ -567,16 +624,16 @@ async def dm_song_pick_cb(client, cb: CallbackQuery):
 
     draft_id = new_draft_id()
     pulse_task = asyncio.create_task(
-        _pulse_draft(chat_id, draft_id, f"Sending <b>{safe_title[:45]}</b>")
+        _pulse_draft(chat_id, draft_id, f"Sending {title[:45]}")
     )
 
-    loop = asyncio.get_running_loop()
     file_path = None
     thumb_path = None
     try:
-        dl_fut = loop.run_in_executor(None, _dl_yt, vid_id, "a_best")
-        thumb_fut = _download_thumb(item.get("thumbnail") or "", key)
-        file_path, thumb_path = await asyncio.gather(dl_fut, thumb_fut)
+        file_path, thumb_path = await asyncio.gather(
+            _download_dm_media(vid_id, "a_best", title=title),
+            _download_thumb(item.get("thumbnail") or "", key),
+        )
     except asyncio.CancelledError:
         pulse_task.cancel()
         raise
@@ -594,30 +651,25 @@ async def dm_song_pick_cb(client, cb: CallbackQuery):
     if not file_path or not os.path.exists(file_path):
         await client.send_message(
             chat_id,
-            f"<blockquote>{_EM['err']} ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴘʟᴇᴀsᴇ ᴛʀʏ ᴀɢᴀɪɴ.</blockquote>",
+            f"{_EM['err']} ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴘʟᴇᴀsᴇ ᴛʀʏ ᴀɢᴀɪɴ.",
             disable_web_page_preview=True,
         )
         return
 
     file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
     if file_size_mb > 48:
-        try:
-            os.remove(file_path)
-        except Exception:
-            pass
+        _cleanup_dm_file(file_path)
         await client.send_message(
             chat_id,
-            f"<blockquote>{_EM['err']} ꜰɪʟᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ({file_size_mb:.1f} ᴍʙ &gt; 48 ᴍʙ).</blockquote>",
+            f"{_EM['err']} ꜰɪʟᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ({file_size_mb:.1f} ᴍʙ &gt; 48 ᴍʙ).",
             disable_web_page_preview=True,
         )
         return
 
     caption_send = (
-        f"<blockquote>"
         f"{_EM['audio']} <b>{safe_title}</b>\n"
         f"{_EM['dot']} ᴅᴜʀᴀᴛɪᴏɴ: <code>{safe_dur}</code>\n"
         f"{_EM['dot']} ʙʏ: {cb.from_user.mention}"
-        f"</blockquote>"
     )
     try:
         await client.send_audio(
@@ -632,13 +684,13 @@ async def dm_song_pick_cb(client, cb: CallbackQuery):
     except Exception as e:
         await client.send_message(
             chat_id,
-            f"<blockquote>{_EM['err']} sᴇɴᴅ ꜰᴀɪʟᴇᴅ: <code>{html.escape(type(e).__name__)}</code></blockquote>",
+            f"{_EM['err']} sᴇɴᴅ ꜰᴀɪʟᴇᴅ: <code>{html.escape(type(e).__name__)}</code>",
             disable_web_page_preview=True,
         )
     finally:
-        for p in (file_path, thumb_path):
-            if p:
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
+        _cleanup_dm_file(file_path)
+        if thumb_path:
+            try:
+                os.remove(thumb_path)
+            except Exception:
+                pass

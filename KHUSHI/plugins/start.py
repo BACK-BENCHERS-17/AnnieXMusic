@@ -41,7 +41,7 @@ from KHUSHI.utils.database import (
     remove_served_chat,
 )
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
-from KHUSHI.utils.draft_stream import stream_draft_sequence
+from KHUSHI.utils.draft_stream import EFFECT_HEART, send_bot_api_message, stream_draft_words
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
@@ -270,30 +270,42 @@ async def khushi_start_private(client, message: Message):
         return
 
     # ── Normal /start ─────────────────────────────────────────────────────────
-    await stream_draft_sequence(
+    await stream_draft_words(
         message.chat.id,
         [
             "Started...",
-            "Hey, Welcome to <b>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</b>",
-            "Listen to free music in Telegram VCs &amp; download songs right here!",
+            "Hey, Welcome to Billi Music!",
+            "Listen to free music in Telegram VCs & download songs right here!",
         ],
-        delay=0.45,
+        word_delay=0.14,
+        line_pause=0.45,
+        hold_end=0.7,
+        fallback_client=client,
     )
     caption = (
         START_TEXT.format(mention=message.from_user.mention, bot=app.mention)
     )
     markup = _start_kb()
-    sent = await _try_send_start_media(client, message.chat.id, caption, markup)
+    vid_url = next_start_video() or START_VID_URL
+    sent = await send_bot_api_message(
+        message.chat.id,
+        caption,
+        markup=markup,
+        preview_url=vid_url or None,
+        show_above_text=True,
+        effect_id=EFFECT_HEART,
+    )
     if not sent:
-        await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
+        ok = await _try_send_start_media(client, message.chat.id, caption, markup)
+        if not ok:
+            await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:
-        await client.send_message(
+        await send_bot_api_message(
             message.chat.id,
             (
                 f"<blockquote>{_MUSIC} <b>ꜱᴇɴᴅ ᴛʜᴇ ꜱᴏɴɢ ɴᴀᴍᴇ ᴅɪʀᴇᴄᴛʟʏ ɪɴ ᴛʜɪꜱ ᴄʜᴀᴛ</b>, "
                 "ɪ'ʟʟ ᴅᴏᴡɴʟᴏᴀᴅ ɪᴛ ꜰᴏʀ ʏᴏᴜ, ᴏʀ ᴜꜱᴇ <code>/play [ꜱᴏɴɢ ɴᴀᴍᴇ]</code> ɪɴ ᴀ ɢʀᴏᴜᴘ.</blockquote>"
             ),
-            disable_web_page_preview=True,
         )
     except Exception:
         pass

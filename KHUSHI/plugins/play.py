@@ -78,7 +78,7 @@ def _msg(header: str, body: str, *, emoji_key: str = "dot", expandable: bool = F
 
 
 def _err(text: str) -> str:
-    return _msg("ᴇʀʀᴏʀ", text, emoji_key="cross")
+    return f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>\n{text}" if text else f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>"
 
 
 def _panel(title: str, rows: list[str], *, expandable: bool = False) -> str:
@@ -464,7 +464,7 @@ async def _handle_play(message: Message, video: bool = False):
         )
     except Exception as e:
         return await mystic.edit_text(
-            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(e).__name__}</blockquote>"
+            '<emoji id="5040042498634810056">❌</emoji>' f" ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {html.escape(type(e).__name__)}"
         )
 
     if not file_path:
@@ -473,7 +473,7 @@ async def _handle_play(message: Message, video: bool = False):
                 _err("ʏᴏᴜᴛᴜʙᴇ ᴄᴏᴜʟᴅ ɴᴏᴛ ᴘʀᴏᴠɪᴅᴇ ᴀ ᴘʟᴀʏᴀʙʟᴇ ᴠɪᴅᴇᴏ. ᴛʀʏ ᴀɴᴏᴛʜᴇʀ ᴠɪᴅᴇᴏ ᴏʀ ᴄʜᴇᴄᴋ ᴛʜᴇ ʏᴏᴜᴛᴜʙᴇ ᴄᴏᴏᴋɪᴇs.")
             )
         return await mystic.edit_text(
-            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴛʀʏ ᴀɢᴀɪɴ.</blockquote>"
+            '<emoji id="5040042498634810056">❌</emoji>' " ᴅᴏᴡɴʟᴏᴀᴅ ꜰᴀɪʟᴇᴅ — ᴛʀʏ ᴀɢᴀɪɴ."
         )
 
     try:

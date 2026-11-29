@@ -1,8 +1,9 @@
-"""Telegram Bot API 9.3+ `sendMessageDraft` streaming animation helper."""
+"""Telegram Bot API 9.3+ `sendMessageDraft` & native Bot API streaming/effect helpers."""
 
 import asyncio
 import logging
 import random
+import re
 from typing import Iterable, Optional
 
 import httpx
@@ -10,18 +11,23 @@ import httpx
 from config import BOT_TOKEN
 
 _log = logging.getLogger(__name__)
-_API_BASE = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessageDraft"
+_BOT_API_ROOT = f"https://api.telegram.org/bot{BOT_TOKEN}"
+
+# Official Telegram Bot API free animated message_effect_id values (private chats).
+EFFECT_FIRE = "5104841245755180586"
+EFFECT_HEART = "5159385139981059251"
+EFFECT_PARTY = "5046509860389126442"
 
 _client: Optional[httpx.AsyncClient] = None
 
 
 def _get_client() -> httpx.AsyncClient:
-    """Return a shared HTTP/2 client for low-latency Bot API draft calls."""
+    """Return a shared HTTP/2 client for low-latency Bot API calls."""
     global _client
     if _client is None or _client.is_closed:
         _client = httpx.AsyncClient(
-            timeout=httpx.Timeout(4.0, connect=2.5),
-            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            timeout=httpx.Timeout(6.0, connect=3.0),
+            limits=httpx.Limits(max_connections=25, max_keepalive_connections=12),
         )
     return _client
 
@@ -31,51 +37,195 @@ def new_draft_id() -> int:
     return random.randint(1, 2_147_483_647)
 
 
+def _to_bot_api_html(text: str) -> str:
+    """Convert Pyrogram `<emoji id="...">` tags to official Bot API `<tg-emoji emoji-id="...">`."""
+    return re.sub(
+        r'<emoji\s+id=["\'](\d+)["\']>(.*?)</emoji>',
+        r'<tg-emoji emoji-id="\1">\2</tg-emoji>',
+        text,
+        flags=re.DOTALL,
+    )
+
+
+def inline_kb_to_bot_api(markup) -> Optional[dict]:
+    """Serialize Pyrogram/Kurigram InlineKeyboardMarkup (including style & icon_custom_emoji_id)."""
+    if not markup or not getattr(markup, "inline_keyboard", None):
+        return None
+    rows = []
+    for row in markup.inline_keyboard:
+        btn_row = []
+        for btn in row:
+            item = {"text": btn.text}
+            if getattr(btn, "url", None):
+                item["url"] = btn.url
+            elif getattr(btn, "callback_data", None) is not None:
+                item["callback_data"] = btn.callback_data
+            style = getattr(btn, "style", None)
+            if style is not None:
+                style_val = getattr(style, "value", None) or str(style).split(".")[-1].lower()
+                if style_val in ("primary", "success", "danger"):
+                    item["style"] = style_val
+            icon_id = getattr(btn, "icon_custom_emoji_id", None)
+            if icon_id:
+                item["icon_custom_emoji_id"] = str(icon_id)
+            btn_row.append(item)
+        if btn_row:
+            rows.append(btn_row)
+    return {"inline_keyboard": rows}
+
+
+async def _bot_api_post(method: str, payload: dict) -> Optional[dict]:
+    if not BOT_TOKEN:
+        _log.warning("[BotAPI] %s skipped: BOT_TOKEN is missing", method)
+        return None
+    try:
+        res = await _get_client().post(f"{_BOT_API_ROOT}/{method}", json=payload)
+        data = res.json()
+        if res.status_code == 200 and data.get("ok"):
+            return data
+        _log.warning("[BotAPI] %s failed (%s): %s", method, res.status_code, data.get("description") or res.text[:200])
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _log.warning("[BotAPI] %s error: %s", method, e)
+    return None
+
+
 async def send_message_draft(
     chat_id: int,
     draft_id: int,
     text: str,
-    parse_mode: str = "HTML",
+    parse_mode: Optional[str] = "HTML",
 ) -> bool:
-    """Send or smoothly update an ephemeral Bot API message draft in private chat."""
-    if not BOT_TOKEN or not chat_id or not draft_id or not text:
+    """Send or update an ephemeral Bot API 9.3+ `sendMessageDraft` in private chat."""
+    if not chat_id or not draft_id or text is None:
         return False
     payload = {
         "chat_id": int(chat_id),
         "draft_id": int(draft_id),
-        "text": text,
+        "text": _to_bot_api_html(text) if parse_mode == "HTML" else text,
     }
     if parse_mode:
         payload["parse_mode"] = parse_mode
-    try:
-        res = await _get_client().post(_API_BASE, json=payload)
-        if res.status_code == 200:
-            data = res.json()
-            return bool(data.get("ok"))
-        _log.debug("[Draft] HTTP %s: %s", res.status_code, res.text[:200])
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:
-        _log.debug("[Draft] sendMessageDraft failed: %s", e)
+    data = await _bot_api_post("sendMessageDraft", payload)
+    if data is not None:
+        return True
+    # Retry without parse_mode in case HTML formatting was rejected
+    if parse_mode:
+        payload.pop("parse_mode", None)
+        payload["text"] = re.sub(r"<[^>]+>", "", text)
+        return (await _bot_api_post("sendMessageDraft", payload)) is not None
     return False
 
 
-async def stream_draft_sequence(
+async def stream_draft_words(
     chat_id: int,
-    stages: Iterable[str],
+    lines: Iterable[str],
     *,
-    delay: float = 0.42,
+    word_delay: float = 0.14,
+    line_pause: float = 0.45,
+    hold_end: float = 0.75,
     draft_id: Optional[int] = None,
-    parse_mode: str = "HTML",
-) -> int:
-    """Stream multiple progressive draft stages with the same draft_id."""
+    fallback_client=None,
+) -> tuple[int, bool]:
+    """Stream text progressively word-by-word via Bot API `sendMessageDraft`.
+
+    Returns `(draft_id, used_draft_api)`. If `sendMessageDraft` is rejected by
+    the API/chat, falls back once to an animated editMessageText bubble via
+    `fallback_client` so the user always sees smooth live typing.
+    """
     did = draft_id or new_draft_id()
-    items = [s for s in stages if s]
-    for idx, text in enumerate(items):
-        ok = await send_message_draft(chat_id, did, text, parse_mode=parse_mode)
-        if not ok and idx == 0:
-            # Skip remaining sleeps if Bot API / chat does not accept drafts.
-            break
-        if idx < len(items) - 1:
-            await asyncio.sleep(delay)
-    return did
+    items = [s for s in lines if s]
+    if not items:
+        return did, False
+
+    frames: list[tuple[str, float]] = []
+    for li, line in enumerate(items):
+        words = line.split(" ")
+        if len(words) <= 2:
+            frames.append((line, line_pause))
+        else:
+            acc = ""
+            # Group 2 words at a time for long phrases to avoid excess API hits
+            step = 1 if len(words) <= 6 else 2
+            for wi in range(0, len(words), step):
+                chunk = " ".join(words[wi : wi + step])
+                acc = f"{acc} {chunk}".strip()
+                is_last_word = (wi + step) >= len(words)
+                frames.append((acc, line_pause if is_last_word else word_delay))
+    if frames and hold_end > 0:
+        last_txt, _ = frames[-1]
+        frames[-1] = (last_txt, hold_end)
+
+    used_draft = True
+    fallback_msg = None
+    for idx, (frame_text, wait_s) in enumerate(frames):
+        if used_draft:
+            ok = await send_message_draft(chat_id, did, frame_text, parse_mode="HTML")
+            if not ok:
+                used_draft = False
+                if fallback_client is not None:
+                    try:
+                        fallback_msg = await fallback_client.send_message(
+                            chat_id, frame_text, disable_web_page_preview=True
+                        )
+                    except Exception:
+                        fallback_msg = None
+                else:
+                    break
+        elif fallback_msg is not None and idx % 2 == 0:
+            try:
+                await fallback_msg.edit_text(frame_text, disable_web_page_preview=True)
+            except Exception:
+                pass
+        if wait_s > 0:
+            await asyncio.sleep(wait_s)
+
+    if fallback_msg is not None:
+        try:
+            await fallback_msg.delete()
+        except Exception:
+            pass
+    return did, used_draft
+
+
+async def send_bot_api_message(
+    chat_id: int,
+    text: str,
+    *,
+    markup=None,
+    preview_url: Optional[str] = None,
+    show_above_text: bool = True,
+    effect_id: Optional[str] = None,
+) -> Optional[dict]:
+    """Send a permanent message using official Bot API `sendMessage` (preview + effect + styles)."""
+    payload: dict = {
+        "chat_id": int(chat_id),
+        "text": _to_bot_api_html(text),
+        "parse_mode": "HTML",
+    }
+    if preview_url:
+        payload["link_preview_options"] = {
+            "is_disabled": False,
+            "url": preview_url,
+            "prefer_large_media": True,
+            "show_above_text": show_above_text,
+        }
+    else:
+        payload["link_preview_options"] = {"is_disabled": True}
+
+    kb = inline_kb_to_bot_api(markup)
+    if kb:
+        payload["reply_markup"] = kb
+    if effect_id:
+        payload["message_effect_id"] = str(effect_id)
+
+    res = await _bot_api_post("sendMessage", payload)
+    if res:
+        return res.get("result")
+    if effect_id:
+        payload.pop("message_effect_id", None)
+        res = await _bot_api_post("sendMessage", payload)
+        if res:
+            return res.get("result")
+    return None
