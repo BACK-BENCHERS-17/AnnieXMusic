@@ -9,7 +9,7 @@ from KHUSHI.misc import SUDOERS
 from KHUSHI.utils.database import get_lang, set_lang
 from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.decorators_annie.language import language
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from config import BANNED_USERS
 from strings import languages_present
 
@@ -29,17 +29,18 @@ def _lang_markup(_, current_lang: str) -> InlineKeyboardMarkup:
     for i in range(0, len(items), 2):
         row = []
         for code, name in items[i:i+2]:
-            flag = _LANG_FLAGS.get(code, "🌐")
-            tick = "✅ " if code == current_lang else ""
+            clean_name = name.split()[-1] if len(name.split()) > 1 else name
+            is_cur = code == current_lang
             row.append(InlineKeyboardButton(
-                text=f"{tick}{flag} {name}",
+                text=clean_name,
                 callback_data=f"set_lang_{code}",
-                style="success" if code == current_lang else "primary",
+                style="success" if is_cur else "default",
+                icon_custom_emoji_id=ICONS["check"] if is_cur else ICONS["globe"],
             ))
         rows.append(row)
     rows.append([
-        InlineKeyboardButton(text=_["BACK_BUTTON"], callback_data="SETTINGS_BACK", style="primary"),
-        InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+        InlineKeyboardButton(text=_["BACK_BUTTON"], callback_data="SETTINGS_BACK", style="default", icon_custom_emoji_id=ICONS["prev"]),
+        InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
     ])
     return InlineKeyboardMarkup(rows)
 

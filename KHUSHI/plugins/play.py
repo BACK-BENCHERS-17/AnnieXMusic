@@ -9,7 +9,7 @@ from pyrogram import enums, filters
 from pyrogram.enums import ParseMode
 from pyrogram.types import InlineKeyboardMarkup, Message
 
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from strings import get_string
 from KHUSHI import YouTube, app
@@ -197,8 +197,8 @@ async def _handle_play(message: Message, video: bool = False):
             _sc = SUPPORT_CHAT if SUPPORT_CHAT.startswith("http") else f"https://t.me/{SUPPORT_CHAT.lstrip('@')}"
             _play_kb = InlineKeyboardMarkup([
                 [
-                    InlineKeyboardButton("˹ꜱᴜᴘᴘᴏʀᴛ˼", url=_sc, style="success"),
-                    InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger"),
+                    InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["user"]),
+                    InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
                 ]
             ])
             await app.send_message(

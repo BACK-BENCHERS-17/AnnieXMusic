@@ -1,4 +1,4 @@
-from . import InlineKeyboardButton
+from . import ICONS, InlineKeyboardButton
 from config import BOT_USERNAME as _BOT_USERNAME
 
 _PLAYED = "━"
@@ -33,9 +33,10 @@ def _add_group_btn():
     """Return the Add to Group button row."""
     return [[
         InlineKeyboardButton(
-            text="➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ",
+            text="ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ",
             url=f"https://t.me/{_BOT_USERNAME.lstrip('@')}?startgroup=true",
             style="primary",
+            icon_custom_emoji_id=ICONS["zap"],
         )
     ]]
 
@@ -44,14 +45,16 @@ def track_markup(_, videoid, user_id, channel, fplay):
     return [
         [
             InlineKeyboardButton(
-                text=f"🎵 {_['P_B_1']}",
+                text=_["P_B_1"],
                 callback_data=f"MusicStream {videoid}|{user_id}|a|{channel}|{fplay}",
-                style="success",
+                style="primary",
+                icon_custom_emoji_id=ICONS["music"],
             ),
             InlineKeyboardButton(
-                text=f"🎬 {_['P_B_2']}",
+                text=_["P_B_2"],
                 callback_data=f"MusicStream {videoid}|{user_id}|v|{channel}|{fplay}",
-                style="primary",
+                style="default",
+                icon_custom_emoji_id=ICONS["video"],
             ),
         ],
         [
@@ -59,23 +62,24 @@ def track_markup(_, videoid, user_id, channel, fplay):
                 text=_["CLOSE_BUTTON"],
                 callback_data=f"forceclose {videoid}|{user_id}",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             )
         ],
     ]
 
 
 def control_buttons(_, chat_id, autoplay_on=None):
-    ap_label = "🔁 ᴀᴜᴛᴏ · ᴏɴ" if autoplay_on else "🔁 ᴀᴜᴛᴏ · ᴏꜰꜰ"
+    ap_label = "ᴀᴜᴛᴏ · ᴏɴ" if autoplay_on else "ᴀᴜᴛᴏ · ᴏꜰꜰ"
     ap_style = "success" if autoplay_on else "default"
     return [
         [
             InlineKeyboardButton(
                 text="▷",
                 callback_data=f"ADMIN Resume|{chat_id}",
-                style="success",
+                style="default",
             ),
             InlineKeyboardButton(
-                text="⏸",
+                text="II",
                 callback_data=f"ADMIN Pause|{chat_id}",
                 style="default",
             ),
@@ -85,12 +89,12 @@ def control_buttons(_, chat_id, autoplay_on=None):
                 style="default",
             ),
             InlineKeyboardButton(
-                text="⏭",
+                text="‣‣I",
                 callback_data=f"ADMIN Skip|{chat_id}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
-                text="⏹",
+                text="▢",
                 callback_data=f"ADMIN Stop|{chat_id}",
                 style="danger",
             ),
@@ -100,16 +104,19 @@ def control_buttons(_, chat_id, autoplay_on=None):
                 text=ap_label,
                 callback_data=f"ADMIN Autoplay|{chat_id}",
                 style=ap_style,
+                icon_custom_emoji_id=ICONS["repeat"],
             ),
             InlineKeyboardButton(
-                text="📜 ǫᴜᴇᴜᴇ",
+                text="ǫᴜᴇᴜᴇ",
                 callback_data=f"ADMIN Queue|{chat_id}",
                 style="default",
+                icon_custom_emoji_id=ICONS["queue"],
             ),
             InlineKeyboardButton(
-                text=f"✖ {_['CLOSE_BUTTON']}",
+                text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ],
     ]
@@ -126,7 +133,8 @@ def stream_markup_timer(_, chat_id, played, dur, autoplay_on=None):
         InlineKeyboardButton(
             text=f"{_fmt(played_sec)}  {bar}  {_fmt(duration_sec)}",
             callback_data=f"ADMIN Progress|{chat_id}",
-            style="primary",
+            style="default",
+            icon_custom_emoji_id=ICONS["music"],
         )
     ]
     return [progress_row] + control_buttons(_, chat_id, autoplay_on=autoplay_on)
@@ -140,14 +148,16 @@ def playlist_markup(_, videoid, user_id, ptype, channel, fplay):
     return [
         [
             InlineKeyboardButton(
-                text=f"🎵 {_['P_B_1']}",
+                text=_["P_B_1"],
                 callback_data=f"AnniePlaylists {videoid}|{user_id}|{ptype}|a|{channel}|{fplay}",
-                style="success",
+                style="primary",
+                icon_custom_emoji_id=ICONS["music"],
             ),
             InlineKeyboardButton(
-                text=f"🎬 {_['P_B_2']}",
+                text=_["P_B_2"],
                 callback_data=f"AnniePlaylists {videoid}|{user_id}|{ptype}|v|{channel}|{fplay}",
-                style="primary",
+                style="default",
+                icon_custom_emoji_id=ICONS["video"],
             ),
         ],
         [
@@ -155,6 +165,7 @@ def playlist_markup(_, videoid, user_id, ptype, channel, fplay):
                 text=_["CLOSE_BUTTON"],
                 callback_data=f"forceclose {videoid}|{user_id}",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ],
     ]
@@ -164,9 +175,10 @@ def livestream_markup(_, videoid, user_id, mode, channel, fplay):
     return [
         [
             InlineKeyboardButton(
-                text=f"📡 {_['P_B_3']}",
+                text=_["P_B_3"],
                 callback_data=f"LiveStream {videoid}|{user_id}|{mode}|{channel}|{fplay}",
-                style="success",
+                style="primary",
+                icon_custom_emoji_id=ICONS["play"],
             )
         ],
         [
@@ -174,6 +186,7 @@ def livestream_markup(_, videoid, user_id, mode, channel, fplay):
                 text=_["CLOSE_BUTTON"],
                 callback_data=f"forceclose {videoid}|{user_id}",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             )
         ],
     ]
@@ -184,29 +197,32 @@ def slider_markup(_, videoid, user_id, query, query_type, channel, fplay):
     return [
         [
             InlineKeyboardButton(
-                text=f"🎵 {_['P_B_1']}",
+                text=_["P_B_1"],
                 callback_data=f"MusicStream {videoid}|{user_id}|a|{channel}|{fplay}",
-                style="success",
+                style="primary",
+                icon_custom_emoji_id=ICONS["music"],
             ),
             InlineKeyboardButton(
-                text=f"🎬 {_['P_B_2']}",
+                text=_["P_B_2"],
                 callback_data=f"MusicStream {videoid}|{user_id}|v|{channel}|{fplay}",
-                style="primary",
+                style="default",
+                icon_custom_emoji_id=ICONS["video"],
             ),
         ],
         [
             InlineKeyboardButton(
-                text="◁ ᴘʀᴇᴠ",
+                text="‹ ᴘʀᴇᴠ",
                 callback_data=f"slider B|{query_type}|{short_query}|{user_id}|{channel}|{fplay}",
                 style="default",
             ),
             InlineKeyboardButton(
-                text="✖",
+                text=_["CLOSE_BUTTON"],
                 callback_data=f"forceclose {short_query}|{user_id}",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
             InlineKeyboardButton(
-                text="ɴᴇxᴛ ▷",
+                text="ɴᴇxᴛ ›",
                 callback_data=f"slider F|{query_type}|{short_query}|{user_id}|{channel}|{fplay}",
                 style="default",
             ),

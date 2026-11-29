@@ -26,7 +26,7 @@ from KHUSHI.utils.database import (
 )
 from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.decorators_annie.language import language, languageCB
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.inline.settings import (
     auth_users_markup,
     playmode_users_markup,
@@ -306,8 +306,8 @@ async def auth_settings_cb(client, callback: CallbackQuery, _):
             msg += f"{counter}➤ {user_name}[<code>{user_id}</code>]\n"
             msg += f"   {_['auth_8']} {admin_name}[<code>{admin_id}</code>]\n\n"
         upl = InlineKeyboardMarkup([[
-            InlineKeyboardButton(text=_["BACK_BUTTON"], callback_data="AUTH_SETTINGS", style="primary"),
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(text=_["BACK_BUTTON"], callback_data="AUTH_SETTINGS", style="default", icon_custom_emoji_id=ICONS["prev"]),
+            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
         ]])
         try:
             return await callback.edit_message_text(msg, reply_markup=upl)

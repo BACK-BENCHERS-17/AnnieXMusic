@@ -7,7 +7,7 @@ from pyrogram import filters
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
 from KHUSHI.core.call import JARVIS
@@ -53,7 +53,7 @@ _EM = {
 
 def _close():
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger")
+        InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"])
     ]])
 
 def _reply(text):

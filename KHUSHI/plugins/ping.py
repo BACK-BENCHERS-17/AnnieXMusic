@@ -8,7 +8,7 @@ from pyrogram.parser import Parser
 from pyrogram.raw import functions as raw_func, types as raw_types
 from pyrogram.types import InlineKeyboardMarkup, Message
 
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
 from KHUSHI.core.call import JARVIS
@@ -90,7 +90,7 @@ async def khushi_ping(client, message: Message):
 
     _sc = SUPPORT_CHAT if SUPPORT_CHAT.startswith("http") else f"https://t.me/{SUPPORT_CHAT.lstrip('@')}"
     markup = InlineKeyboardMarkup([[
-        InlineKeyboardButton("˹ꜱᴜᴘᴘᴏʀᴛ˼", url=_sc, style="primary"),
+        InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["globe"]),
     ]])
 
     await _send_ping_photo(client, message, caption, markup)

@@ -6,7 +6,7 @@ from pyrogram.types import InlineKeyboardMarkup, Message
 from KHUSHI import app
 from KHUSHI.utils.database import autoplay_off, autoplay_on, is_autoplay
 from KHUSHI.utils.decorators import GroupAdminCheck as AdminRightsCheck
-from KHUSHI.utils.inline import close_markup, InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, close_markup, InlineKeyboardButton
 from config import BANNED_USERS
 
 
@@ -44,14 +44,16 @@ def autoplay_markup(_, enabled: bool, from_settings: bool = False):
     rows = [
         [
             InlineKeyboardButton(
-                text="✅ ᴏɴ" if enabled else "ᴏɴ",
+                text="ᴏɴ",
                 callback_data="AUTOPLAY_TOGGLE_ON",
-                style="success" if enabled else "primary",
+                style="success" if enabled else "default",
+                icon_custom_emoji_id=ICONS["check"] if enabled else None,
             ),
             InlineKeyboardButton(
-                text="ᴏꜰꜰ" if enabled else "❌ ᴏꜰꜰ",
+                text="ᴏꜰꜰ",
                 callback_data="AUTOPLAY_TOGGLE_OFF",
-                style="primary" if enabled else "danger",
+                style="default" if enabled else "danger",
+                icon_custom_emoji_id=ICONS["close"] if not enabled else None,
             ),
         ],
     ]
@@ -60,12 +62,14 @@ def autoplay_markup(_, enabled: bool, from_settings: bool = False):
             InlineKeyboardButton(
                 text=_["BACK_BUTTON"],
                 callback_data="SETTINGS_BACK",
-                style="primary",
+                style="default",
+                icon_custom_emoji_id=ICONS["prev"],
             ),
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ])
     else:
@@ -74,6 +78,7 @@ def autoplay_markup(_, enabled: bool, from_settings: bool = False):
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             )
         ])
     return InlineKeyboardMarkup(rows)

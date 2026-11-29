@@ -1,5 +1,5 @@
-from . import InlineKeyboardButton
 from pyrogram.types import InlineKeyboardMarkup
+from . import ICONS, InlineKeyboardButton
 
 
 class StatsCallbacks:
@@ -14,19 +14,22 @@ def build_stats_keyboard(_, is_sudo: bool) -> InlineKeyboardMarkup:
         InlineKeyboardButton(
             text=_["SA_B_1"],
             callback_data=StatsCallbacks.SHOW_OVERVIEW,
-            style="primary"
+            style="primary",
+            icon_custom_emoji_id=ICONS["sparkle"],
         )
     ]
     sudo_row = [
         InlineKeyboardButton(
             text=_["SA_B_2"],
             callback_data=StatsCallbacks.SHOW_BOT_STATS,
-            style="primary"
+            style="default",
+            icon_custom_emoji_id=ICONS["zap"],
         ),
         InlineKeyboardButton(
             text=_["SA_B_3"],
             callback_data=StatsCallbacks.SHOW_OVERVIEW,
-            style="primary"
+            style="primary",
+            icon_custom_emoji_id=ICONS["sparkle"],
         ),
     ]
     rows = [
@@ -35,7 +38,8 @@ def build_stats_keyboard(_, is_sudo: bool) -> InlineKeyboardMarkup:
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data=StatsCallbacks.CLOSE,
-                style="danger"
+                style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             )
         ],
     ]
@@ -48,12 +52,14 @@ def build_back_keyboard(_) -> InlineKeyboardMarkup:
             InlineKeyboardButton(
                 text=_["BACK_BUTTON"],
                 callback_data=StatsCallbacks.BACK,
-                style="primary"
+                style="default",
+                icon_custom_emoji_id=ICONS["prev"],
             ),
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data=StatsCallbacks.CLOSE,
-                style="danger"
+                style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ]
     ]

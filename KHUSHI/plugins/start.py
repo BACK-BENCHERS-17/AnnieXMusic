@@ -40,7 +40,7 @@ from KHUSHI.utils.database import (
     get_served_chats,
     remove_served_chat,
 )
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
 from config import BANNED_USERS, HELP_IMG_URL, LOGGER_ID, START_IMGS, SUPPORT_CHAT, SUPPORT_CHANNEL
@@ -67,14 +67,14 @@ START_TEXT = (
 def _start_kb():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("📖 ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="success"),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
         ],
         [
-            InlineKeyboardButton("💬 ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default"),
-            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
+            InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
+            InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
         ],
     ])
 
@@ -269,15 +269,15 @@ async def khushi_start_group(client, message: Message):
     )
     markup = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("➕ ᴀᴅᴅ ᴍᴇ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("📖 ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="success"),
-            InlineKeyboardButton("💬 sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default"),
+            InlineKeyboardButton("ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default", icon_custom_emoji_id=ICONS["user"]),
         ],
         [
-            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
-            InlineKeyboardButton("✖ ᴄʟᴏꜱᴇ", callback_data="close", style="danger"),
+            InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
+            InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
         ],
     ])
     img = random.choice(START_IMGS)
@@ -434,12 +434,12 @@ async def bot_added_to_group(client, message: Message):
     )
     markup = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary"),
+            InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("📖 ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="success"),
-            InlineKeyboardButton("💬 sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default"),
-            InlineKeyboardButton("📢 ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default"),
+            InlineKeyboardButton("ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default", icon_custom_emoji_id=ICONS["user"]),
+            InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
         ],
     ])
     img = random.choice(START_IMGS)

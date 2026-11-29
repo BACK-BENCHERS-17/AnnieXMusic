@@ -1,64 +1,73 @@
-from . import InlineKeyboardButton
 from pyrogram.types import InlineKeyboardMarkup
-
 from config import SUPPORT_CHAT
+from . import ICONS, InlineKeyboardButton
 
 
 def botplaylist_markup(_):
-    buttons = [
+    return [
         [
-            InlineKeyboardButton(text=_["S_B_4"], url=SUPPORT_CHAT, style="success"),
-            InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close", style="danger"),
+            InlineKeyboardButton(
+                text=_["S_B_4"],
+                url=SUPPORT_CHAT,
+                style="default",
+                icon_custom_emoji_id=ICONS["globe"],
+            ),
+            InlineKeyboardButton(
+                text=_["CLOSE_BUTTON"],
+                callback_data="close",
+                style="danger",
+                icon_custom_emoji_id=ICONS["close"],
+            ),
         ],
     ]
-    return buttons
 
 
 def close_markup(_):
-    upl = InlineKeyboardMarkup(
+    return InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton(
                     text=_["CLOSE_BUTTON"],
                     callback_data="close",
                     style="danger",
+                    icon_custom_emoji_id=ICONS["close"],
                 ),
             ]
         ]
     )
-    return upl
 
 
 def add_to_channel_markup(_, bot_username):
-    upl = InlineKeyboardMarkup(
+    return InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton(
-                    text="➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
+                    text="ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                     url=f"https://t.me/{bot_username}?startgroup=true",
                     style="primary",
+                    icon_custom_emoji_id=ICONS["zap"],
                 ),
                 InlineKeyboardButton(
                     text=_["CLOSE_BUTTON"],
                     callback_data="close",
                     style="danger",
+                    icon_custom_emoji_id=ICONS["close"],
                 ),
             ]
         ]
     )
-    return upl
 
 
 def supp_markup(_):
-    upl = InlineKeyboardMarkup(
+    return InlineKeyboardMarkup(
         [
             [
                 InlineKeyboardButton(
                     text=_["S_B_4"],
                     url=SUPPORT_CHAT,
-                    style="success",
+                    style="default",
+                    icon_custom_emoji_id=ICONS["globe"],
                 ),
             ]
         ]
     )
-    return upl

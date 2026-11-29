@@ -1,14 +1,15 @@
 from pyrogram.types import InlineKeyboardMarkup
-from . import InlineKeyboardButton
+from . import ICONS, InlineKeyboardButton
 
 
 def speed_markup(_, chat_id, current_speed: float = 1.0):
     def _btn(label: str, val: str, speed_num: float):
         is_active = abs(float(current_speed) - speed_num) < 0.05
         return InlineKeyboardButton(
-            text=f"✓ {label}" if is_active else label,
+            text=label,
             callback_data=f"SpeedUP {chat_id}|{val}",
             style="success" if is_active else "default",
+            icon_custom_emoji_id=ICONS["check"] if is_active else ICONS["zap"],
         )
 
     return InlineKeyboardMarkup(
@@ -24,9 +25,10 @@ def speed_markup(_, chat_id, current_speed: float = 1.0):
             ],
             [
                 InlineKeyboardButton(
-                    text=f"✖ {_['CLOSE_BUTTON']}",
+                    text=_["CLOSE_BUTTON"],
                     callback_data="close",
                     style="danger",
+                    icon_custom_emoji_id=ICONS["close"],
                 ),
             ],
         ]

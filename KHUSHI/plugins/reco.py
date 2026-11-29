@@ -8,7 +8,7 @@ from pyrogram import enums, filters
 from pyrogram.types import InlineKeyboardButton as _PlainBtn
 from pyrogram.types import InlineKeyboardMarkup, Message
 
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
 from KHUSHI.core.mongo import mongodb
@@ -192,19 +192,19 @@ def _build_reco_markup(picks: list[str], can_load_more: bool) -> InlineKeyboardM
     for s in picks:
         label = s[:35] + "…" if len(s) > 35 else s
         rows.append([InlineKeyboardButton(
-            label, callback_data=f"rp:{s[:40]}", style="primary",
+            label, callback_data=f"rp:{s[:40]}", style="default", icon_custom_emoji_id=ICONS["music"],
         )])
     bottom = []
     if can_load_more:
         bottom.append(InlineKeyboardButton(
-            "⚡️ ʟᴏᴀᴅ ᴍᴏʀᴇ", callback_data="rml:0", style="success",
+            "ʟᴏᴀᴅ ᴍᴏʀᴇ", callback_data="rml:0", style="primary", icon_custom_emoji_id=ICONS["zap"],
         ))
     bottom.append(InlineKeyboardButton(
-        "🔁 ʀᴇsʜᴜғғʟᴇ", callback_data="rsh:0", style="primary",
+        "ʀᴇsʜᴜғғʟᴇ", callback_data="rsh:0", style="default", icon_custom_emoji_id=ICONS["shuffle"],
     ))
-    bottom.append(InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger"))
+    bottom.append(InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]))
     rows.append(bottom)
-    rows.append([InlineKeyboardButton("˹ꜱᴜᴘᴘᴏʀᴛ˼", url=_sc_url(), style="success")])
+    rows.append([InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc_url(), style="default", icon_custom_emoji_id=ICONS["globe"])])
     return InlineKeyboardMarkup(rows)
 
 

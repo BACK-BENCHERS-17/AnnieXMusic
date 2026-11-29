@@ -1,5 +1,5 @@
 from pyrogram.types import InlineKeyboardMarkup
-from . import InlineKeyboardButton
+from . import ICONS, InlineKeyboardButton
 
 TOTAL_SECTIONS = 8
 SKIP_SECTIONS = set()
@@ -10,29 +10,71 @@ def first_page(_):
     """Help menu — all 8 categories cleanly grouped."""
     buttons = [
         [
-            InlineKeyboardButton(text=f"🎵 {_['H_B_1']}", callback_data="help_callback hb1_p1", style="success"),
-            InlineKeyboardButton(text=f"🎛 {_['H_B_2']}", callback_data="help_callback hb2_p1", style="primary"),
-        ],
-        [
-            InlineKeyboardButton(text=_["H_B_3"], callback_data="help_callback hb3_p1", style="default"),
-            InlineKeyboardButton(text=_["H_B_4"], callback_data="help_callback hb4_p1", style="default"),
-            InlineKeyboardButton(text=_["H_B_5"], callback_data="help_callback hb5_p1", style="default"),
-        ],
-        [
-            InlineKeyboardButton(text=_["H_B_6"], callback_data="help_callback hb6_p1", style="default"),
-            InlineKeyboardButton(text=_["H_B_7"], callback_data="help_callback hb7_p1", style="default"),
-            InlineKeyboardButton(text=_["H_B_8"], callback_data="help_callback hb8_p1", style="default"),
-        ],
-        [
             InlineKeyboardButton(
-                text=f"◁ {_['BACK_BUTTON']}",
-                callback_data="khushi_back",
+                text=_["H_B_1"],
+                callback_data="help_callback hb1_p1",
                 style="default",
+                icon_custom_emoji_id=ICONS["music"],
             ),
             InlineKeyboardButton(
-                text=f"✖ {_['CLOSE_BUTTON']}",
+                text=_["H_B_2"],
+                callback_data="help_callback hb2_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["play"],
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text=_["H_B_3"],
+                callback_data="help_callback hb3_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["queue"],
+            ),
+            InlineKeyboardButton(
+                text=_["H_B_4"],
+                callback_data="help_callback hb4_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["shield"],
+            ),
+            InlineKeyboardButton(
+                text=_["H_B_5"],
+                callback_data="help_callback hb5_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["video"],
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text=_["H_B_6"],
+                callback_data="help_callback hb6_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["settings"],
+            ),
+            InlineKeyboardButton(
+                text=_["H_B_7"],
+                callback_data="help_callback hb7_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["sparkle"],
+            ),
+            InlineKeyboardButton(
+                text=_["H_B_8"],
+                callback_data="help_callback hb8_p1",
+                style="default",
+                icon_custom_emoji_id=ICONS["zap"],
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text=_["BACK_BUTTON"],
+                callback_data="khushi_back",
+                style="default",
+                icon_custom_emoji_id=ICONS["prev"],
+            ),
+            InlineKeyboardButton(
+                text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ],
     ]
@@ -49,32 +91,36 @@ def action_sub_menu(_, current_page: int):
 
 
 def help_nav_markup(_, section: int):
-    """Navigation markup inside a help section — Menu + Prev + section indicator + Next."""
+    """Navigation markup inside a help section — Prev + Menu + Next."""
     next_s = (section % TOTAL_SECTIONS) + 1
     prev_s = ((section - 2) % TOTAL_SECTIONS) + 1
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                text="◁ ᴘʀᴇᴠ",
+                text="ᴘʀᴇᴠ",
                 callback_data=f"help_nav_{prev_s}",
                 style="default",
+                icon_custom_emoji_id=ICONS["prev"],
             ),
             InlineKeyboardButton(
-                text=f"☰ ᴍᴇɴᴜ ({section}/{TOTAL_SECTIONS})",
+                text=f"ᴍᴇɴᴜ ({section}/{TOTAL_SECTIONS})",
                 callback_data="help_back_1",
                 style="primary",
+                icon_custom_emoji_id=ICONS["queue"],
             ),
             InlineKeyboardButton(
-                text="ɴᴇxᴛ ▷",
+                text="ɴᴇxᴛ",
                 callback_data=f"help_nav_{next_s}",
                 style="default",
+                icon_custom_emoji_id=ICONS["skip"],
             ),
         ],
         [
             InlineKeyboardButton(
-                text=f"✖ {_['CLOSE_BUTTON']}",
+                text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",
+                icon_custom_emoji_id=ICONS["close"],
             ),
         ],
     ])
@@ -90,9 +136,10 @@ def private_help_panel(_):
     return [
         [
             InlineKeyboardButton(
-                text=f"📖 {_['S_B_3']}",
+                text=_["S_B_3"],
                 url=f"https://t.me/{app.username}?start=help",
                 style="primary",
+                icon_custom_emoji_id=ICONS["sparkle"],
             ),
         ],
     ]

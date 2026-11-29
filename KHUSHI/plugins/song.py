@@ -15,7 +15,7 @@ from youtubesearchpython.__future__ import VideosSearch
 from KHUSHI import app
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.ytdl_smart import get_base_ytdlp_opts, smart_download
 from config import BANNED_USERS
 
@@ -60,14 +60,14 @@ def _extract_vid_id(text: str) -> Optional[str]:
 def _quality_markup(key: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("🎵 ᴀᴜᴅɪᴏ 128ᴋ", callback_data=f"sdl_{key}_a128", style="success"),
-            InlineKeyboardButton("🎧 ᴀᴜᴅɪᴏ ʙᴇsᴛ", callback_data=f"sdl_{key}_a_best", style="success"),
+            InlineKeyboardButton("ᴀᴜᴅɪᴏ 128ᴋ", callback_data=f"sdl_{key}_a128", style="default", icon_custom_emoji_id=ICONS["music"]),
+            InlineKeyboardButton("ᴀᴜᴅɪᴏ ʙᴇsᴛ", callback_data=f"sdl_{key}_a_best", style="primary", icon_custom_emoji_id=ICONS["music"]),
         ],
         [
-            InlineKeyboardButton("📹 ᴠɪᴅᴇᴏ 360ᴘ", callback_data=f"sdl_{key}_v360", style="primary"),
-            InlineKeyboardButton("🎬 ᴠɪᴅᴇᴏ 720ᴘ", callback_data=f"sdl_{key}_v720", style="primary"),
+            InlineKeyboardButton("ᴠɪᴅᴇᴏ 360ᴘ", callback_data=f"sdl_{key}_v360", style="default", icon_custom_emoji_id=ICONS["video"]),
+            InlineKeyboardButton("ᴠɪᴅᴇᴏ 720ᴘ", callback_data=f"sdl_{key}_v720", style="default", icon_custom_emoji_id=ICONS["video"]),
         ],
-        [InlineKeyboardButton("✖ ᴄᴀɴᴄᴇʟ", callback_data=f"sdl_{key}_cancel", style="danger")],
+        [InlineKeyboardButton("ᴄᴀɴᴄᴇʟ", callback_data=f"sdl_{key}_cancel", style="danger", icon_custom_emoji_id=ICONS["close"])],
     ])
 
 
