@@ -20,9 +20,8 @@ BILLI_LOGO = (
     '<emoji id="5211032856154885824">🔤</emoji>'
 )
 BILLI_BRAND = f"{BILLI_LOGO} {_STAR} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> {_STAR}"
-_BRAND_HEADER = f"<blockquote>{BILLI_BRAND}</blockquote>\n"
 
-HELP_1 = _BRAND_HEADER + f"""
+HELP_1 = f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</u></b></blockquote>
 
 <blockquote>
@@ -45,7 +44,7 @@ HELP_1 = _BRAND_HEADER + f"""
 <blockquote>{_DOT} sᴜᴘᴘᴏʀᴛs: ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ · ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ · ᴅɪʀᴇᴄᴛ ʟɪɴᴋs · ᴛᴇʟᴇɢʀᴀᴍ ꜰɪʟᴇs · ʟɪᴠᴇ sᴛʀᴇᴀᴍs</blockquote>
 """
 
-HELP_2 = _BRAND_HEADER + f"""
+HELP_2 = f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏʙᴀᴄᴋ ᴄᴏɴᴛʀᴏʟs</u></b></blockquote>
 
 <blockquote>
@@ -65,7 +64,7 @@ HELP_2 = _BRAND_HEADER + f"""
 <blockquote>{_SPARKLE} ᴀᴅᴅ <b>c</b> ᴘʀᴇꜰɪx ꜰᴏʀ ᴄʜᴀɴɴᴇʟ ᴘʟᴀʏʙᴀᴄᴋ <code>(e.g. /cpause)</code></blockquote>
 """
 
-HELP_3 = _BRAND_HEADER + f"""
+HELP_3 = f"""
 <blockquote><b><u>{_SHUFFLE} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</u></b></blockquote>
 
 <blockquote>
@@ -77,7 +76,7 @@ HELP_3 = _BRAND_HEADER + f"""
 <blockquote>{_DOT} ǫᴜᴇᴜᴇ ᴄᴀᴘᴀᴄɪᴛʏ ɪs ᴜɴʟɪᴍɪᴛᴇᴅ — sᴛᴀᴄᴋ ᴀs ᴍᴀɴʏ ᴛʀᴀᴄᴋs ᴀs ʏᴏᴜ ᴡᴀɴᴛ!</blockquote>
 """
 
-HELP_4 = _BRAND_HEADER + f"""
+HELP_4 = f"""
 <blockquote><b><u>{_SHIELD} ᴀᴜᴛʜᴏʀɪᴢᴇᴅ ᴜsᴇʀs</u></b></blockquote>
 
 <blockquote>
@@ -89,7 +88,7 @@ HELP_4 = _BRAND_HEADER + f"""
 <blockquote>{_DOT} ᴀᴜᴛʜ ᴜsᴇʀs ᴄᴀɴ ᴄᴏɴᴛʀᴏʟ ᴍᴜsɪᴄ ᴡɪᴛʜᴏᴜᴛ ʙᴇɪɴɢ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ</blockquote>
 """
 
-HELP_5 = _BRAND_HEADER + f"""
+HELP_5 = f"""
 <blockquote><b><u>{_ZAP} ᴅᴏᴡɴʟᴏᴀᴅ</u></b></blockquote>
 
 <blockquote>
@@ -107,7 +106,7 @@ HELP_5 = _BRAND_HEADER + f"""
 <blockquote>{_ZAP} ᴡᴏʀᴋs ɪɴ ᴘʀɪᴠᴀᴛᴇ ᴄʜᴀᴛ ᴏɴʟʏ · 48 ᴍʙ ʟɪᴍɪᴛ · ʏᴏᴜᴛᴜʙᴇ sᴜᴘᴘᴏʀᴛ</blockquote>
 """
 
-HELP_6 = _BRAND_HEADER + f"""
+HELP_6 = f"""
 <blockquote><b><u>{_SPARKLE} sᴇᴛᴛɪɴɢs &amp; ᴍᴏᴅᴇs</u></b></blockquote>
 
 <blockquote>
@@ -124,7 +123,7 @@ HELP_6 = _BRAND_HEADER + f"""
 <blockquote>{_SPARKLE} ᴀʟʟ sᴇᴛᴛɪɴɢs ᴀʀᴇ ᴘᴇʀ-ɢʀᴏᴜᴘ ᴀɴᴅ sᴀᴠᴇᴅ ɪɴ ᴅᴀᴛᴀʙᴀsᴇ</blockquote>
 """
 
-HELP_7 = _BRAND_HEADER + f"""
+HELP_7 = f"""
 <blockquote><b><u>{_MUSIC} ˹ sᴏɴɢ ʀᴇᴄᴏ ˼</u></b></blockquote>
 
 <blockquote>
@@ -147,7 +146,7 @@ HELP_7 = _BRAND_HEADER + f"""
 <blockquote>{_DOT} ɢᴇɴʀᴇs: pop · hiphop · lofi · rock · indie · rnb · edm · classic · bollywood</blockquote>
 """
 
-HELP_8 = _BRAND_HEADER + f"""
+HELP_8 = f"""
 <blockquote><b><u>{_DOT} ʙᴏᴛ sᴛᴀᴛs &amp; ɪɴꜰᴏ</u></b></blockquote>
 
 <blockquote>
