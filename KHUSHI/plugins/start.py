@@ -68,7 +68,7 @@ _HEART = '<emoji id="5902433418699870159">❤️</emoji>'
 
 START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
-    "┆◍ ʜᴇʏ :- <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a>\n"
+    "┆◍ ʜᴇʏ :- {mention}\n"
     f"┆{_MUSIC} ɪ ᴀᴍ :- {_BILLI_LOGO}\n"
     "└──────────────────────•</blockquote>\n\n"
     f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
@@ -173,7 +173,7 @@ def _start_kb():
 
 async def _start_caption(mention: str, *, group: bool = False) -> str:
     if not group:
-        return START_TEXT
+        return START_TEXT.format(mention=mention)
 
     uptime, cpu, ram, disk = await bot_sys_stats()
     return GROUP_START_TEXT.format(
