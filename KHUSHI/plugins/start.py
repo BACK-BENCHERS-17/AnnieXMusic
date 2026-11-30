@@ -70,16 +70,18 @@ _BRAND = (
 )
 
 START_TEXT = (
-    "<blockquote>"
-    f"┌── ˹ {_BRAND} · <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
-    "┆{mention}, ɪ'ᴍ <b>{bot}</b>\n"
-    "┆ᴜʟᴛʀᴀ-ꜰᴀsᴛ ᴠᴄ ᴀᴜᴅɪᴏ &amp; ᴠɪᴅᴇᴏ ᴘʟᴀʏᴇʀ.\n"
-    "┆\n"
-    f"┆{_MUSIC} ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ\n"
-    f"┆{_DOT} ǫᴜᴇᴜᴇ · ʟᴏᴏᴘ · sʜᴜꜰꜰʟᴇ · sᴇᴇᴋ · sᴘᴇᴇᴅ\n"
-    f"┆{_SPARKLE} ᴀᴜᴛᴏᴘʟᴀʏ · ʀᴇᴄᴏ · 24/7 ᴍᴏᴅᴇ\n"
-    "└───────────────●"
-    "</blockquote>"
+    "<blockquote>🎵 <b>ʜᴇʟʟᴏ, {mention}!</b> 🎵</blockquote>\n\n"
+    "<blockquote><b><u>ᴀɴɴɪᴇ x ᴍᴜsɪᴄ</u></b>\n"
+    "⚡️ ɪ'ᴍ <b>{bot}</b>\n"
+    "ʏᴏᴜʀ ᴜʟᴛɪᴍᴀᴛᴇ ᴍᴜsɪᴄ sᴛʀᴇᴀᴍɪɴɢ ʙᴏᴛ ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs</blockquote>\n\n"
+    "<blockquote><b>🎵 ᴘʟᴀʏ</b> — ʏᴏᴜᴛᴜʙᴇ, sᴘᴏᴛɪꜰʏ, sᴏᴜɴᴅᴄʟᴏᴜᴅ, ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ\n"
+    "<b>📻 ʟɪᴠᴇ</b> — sᴛʀᴇᴀᴍ ʟɪᴠᴇ ʀᴀᴅɪᴏ &amp; ʏᴏᴜᴛᴜʙᴇ ʟɪᴠᴇ\n"
+    "<b>🎬 ᴠɪᴅᴇᴏ</b> — ꜰᴜʟʟ ᴠɪᴅᴇᴏ ᴘʟᴀʏʙᴀᴄᴋ ɪɴ ᴠᴄ\n"
+    "<b>🔀 ǫᴜᴇᴜᴇ</b> — ᴜɴʟɪᴍɪᴛᴇᴅ ᴛʀᴀᴄᴋ ǫᴜᴇᴜᴇ\n"
+    "<b>🔁 ʟᴏᴏᴘ</b> — ʟᴏᴏᴘ &amp; ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇs\n"
+    "<b>⚡️ ꜰᴀsᴛ</b> — ʜᴅ ᴀᴜᴅɪᴏ, ᴠᴏʟᴜᴍᴇ &amp; sᴘᴇᴇᴅ ᴄᴏɴᴛʀᴏʟ, 24/7 ᴘʟᴀʏʙᴀᴄᴋ</blockquote>\n\n"
+    "<blockquote>❄️ ᴀᴅᴅ ᴀɴɴɪᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ᴜsᴇ <code>/play</code> ᴛᴏ ʙᴇɢɪɴ!\n"
+    "🎧 ᴜsᴇ <code>/play [song]</code> ғᴏʀ ᴀᴜᴅɪᴏ ᴏʀ <code>/vplay [video]</code> ғᴏʀ ᴠɪᴅᴇᴏ.</blockquote>"
 )
 
 
@@ -317,7 +319,7 @@ async def khushi_start_private(client, message: Message):
         message.chat.id,
         [
             "Started...",
-            "Hey, Welcome to Billi Music!",
+            "Hey, Welcome to Annie X Music!",
             "Listen to free music in Telegram VCs & download songs right here!",
         ],
         word_delay=0.14,
