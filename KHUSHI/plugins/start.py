@@ -60,10 +60,18 @@ _SPARKLE = '<emoji id="5039827436737397847">✨</emoji>'
 _MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
+_BRAND = (
+    '<emoji id="5042192219960771668">🧸</emoji>'
+    '<emoji id="5213400521301313365">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+)
 
 START_TEXT = (
     "<blockquote>"
-    f"┌── ˹ {_ZAP} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
+    f"┌── ˹ {_BRAND} · <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
     "┆{mention}, ɪ'ᴍ <b>{bot}</b>\n"
     "┆ᴜʟᴛʀᴀ-ꜰᴀsᴛ ᴠᴄ ᴀᴜᴅɪᴏ &amp; ᴠɪᴅᴇᴏ ᴘʟᴀʏᴇʀ.\n"
     "┆\n"
@@ -322,17 +330,17 @@ async def khushi_start_private(client, message: Message):
     )
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
-    ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
-    if not ok:
-        sent = await send_bot_api_message(
-            message.chat.id,
-            caption,
-            markup=markup,
-            preview_url=vid_url or None,
-            show_above_text=True,
-            effect_id=EFFECT_HEART,
-        )
-        if not sent:
+    sent = await send_bot_api_message(
+        message.chat.id,
+        caption,
+        markup=markup,
+        preview_url=vid_url or None,
+        show_above_text=True,
+        effect_id=EFFECT_HEART,
+    )
+    if not sent:
+        ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
+        if not ok:
             await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:
         await send_bot_api_message(
@@ -352,7 +360,7 @@ async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
-        f"┌── ˹ {_FIRE} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
+        f"┌── ˹ {_BRAND} · <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
         f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
         f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
         "┆\n"
