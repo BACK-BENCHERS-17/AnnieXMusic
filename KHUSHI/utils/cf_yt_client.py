@@ -134,9 +134,25 @@ class CloudflareYouTubeClient:
             return None
         if data.get("is_live") and data.get("hls_manifest_url"):
             return data["hls_manifest_url"]
-        if prefer_proxy and data.get("proxy_stream_url"):
-            return data["proxy_stream_url"]
-        return data.get("stream_url") or data.get("proxy_stream_url")
+        proxy_url = data.get("proxy_stream_url")
+        direct_url = data.get("stream_url")
+        if prefer_proxy and proxy_url:
+            if media_type == "video" and direct_url and not str(direct_url).endswith(".m3u8"):
+                # Verify proxy URL returns >=200/206 before returning it; otherwise use direct stream_url
+                try:
+                    sess = await _get_shared_session()
+                    async with sess.get(
+                        proxy_url,
+                        headers={"Range": "bytes=0-0"},
+                        timeout=aiohttp.ClientTimeout(total=4.0),
+                    ) as probe:
+                        if probe.status in (200, 206):
+                            return proxy_url
+                except Exception:
+                    pass
+                return direct_url
+            return proxy_url
+        return direct_url or proxy_url
 
     async def download_file(
         self,

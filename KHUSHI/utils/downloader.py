@@ -374,6 +374,19 @@ async def yt_dlp_download(
                     LOGGER(__name__).info(f"[DL] Video cache hit: {existing}")
                     return existing
 
+                # Try SmartYTDL multi-client video race first (ios_producer, android_vr, etc.)
+                try:
+                    smart_vid = smart_download(
+                        vid,
+                        _DOWNLOAD_DIR,
+                        "18/best[height<=720][ext=mp4]/best[height<=720]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best",
+                    )
+                    if smart_vid and _video_file_exists(vid):
+                        LOGGER(__name__).info(f"[DL] SmartYTDL video ok: {smart_vid}")
+                        return _video_file_exists(vid)
+                except Exception as _sv_err:
+                    LOGGER(__name__).debug(f"[DL] SmartYTDL video fallback error for {vid}: {_sv_err}")
+
                 cookie_file = _find_cookie_file()
                 last_error = None
                 cookie_modes = [None]

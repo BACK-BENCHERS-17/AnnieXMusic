@@ -239,7 +239,7 @@ async def _handle_play(message: Message, video: bool = False):
     try:
         mystic = await app.send_message(
             msg_chat_id,
-            f"{random.choice(AYU)} <b><u>ʟᴏᴀᴅɪɴɢ...</u></b>",
+            random.choice(AYU),
         )
     except Exception:
         return
