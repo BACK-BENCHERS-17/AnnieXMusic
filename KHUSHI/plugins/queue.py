@@ -37,10 +37,12 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
         return f"<blockquote>{_E['zap']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ.</blockquote>", False
 
     now = q[0]
-    title = html.escape(str(now.get("title", "Unknown")).title())
+    raw_title = str(now.get("title", "Unknown")).title()
+    title = html.escape(raw_title[:36] + ("..." if len(raw_title) > 36 else ""))
     user = now.get("by", "Unknown")
     dur = html.escape(str(now.get("dur", "Unknown")))
-    stype = str(now.get("streamtype", "audio")).upper()
+    stype_raw = str(now.get("streamtype", "audio")).lower()
+    stype = "ᴠɪᴅᴇᴏ" if stype_raw == "video" else "ᴀᴜᴅɪᴏ"
     played = int(now.get("played", 0) or 0)
     seconds = int(now.get("seconds", 0) or 0)
 
@@ -51,35 +53,34 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
         bar = "━━ ʟɪᴠᴇ ━━"
         time_str = "ʟɪᴠᴇ"
 
-    stype_icon = _E["type"] if stype == "VIDEO" else _E["music"]
+    stype_icon = _E["type"] if stype_raw == "video" else _E["music"]
 
     text = (
         f"<blockquote>"
-        f"┌────── ˹ {_E['music']} <b><u>ɴᴏᴡ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
-        f"┆\n"
+        f"┌── ˹ {stype_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n"
         f"┆{_E['fire']} <b>{title}</b>\n"
         f"┆\n"
-        f"┆{stype_icon} <b>ᴛʏᴘᴇ :</b>  <code>{stype}</code>\n"
-        f"┆{_E['clock']} <b>ᴘʀᴏɢʀᴇꜱꜱ :</b>  <code>{time_str}</code>\n"
-        f"┆{_E['mic']} <b>ʀᴇǫᴜᴇꜱᴛᴇᴅ ʙʏ :</b>  {user}\n"
-        f"┆\n"
+        f"┆{stype_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{stype}</code>\n"
+        f"┆{_E['clock']} <b>ᴛɪᴍᴇ :</b>  <code>{time_str}</code>\n"
+        f"┆{_E['mic']} <b>ʀᴇǫᴜᴇꜱᴛᴇᴅ :</b>  {user}\n"
         f"┆<code>{bar}</code>\n"
-        f"└──────────────────●"
+        f"└───────────────●"
         f"</blockquote>"
     )
 
     has_next = len(q) > 1
     if has_next:
         remaining = len(q) - 1
-        text += f"\n\n<blockquote>┌────── ˹ {_E['list']} <b><u>ᴜᴩ ɴᴇxᴛ ({remaining})</u></b> ˼ ─── ⏤‌●\n"
+        text += f"\n\n<blockquote>┌── ˹ {_E['list']} <b><u>ᴜᴩ ɴᴇxᴛ ({remaining})</u></b> ˼ ──●\n"
         for i, item in enumerate(q[1:8], 1):
-            t = html.escape(str(item.get("title", "Unknown")).title()[:38])
+            t = html.escape(str(item.get("title", "Unknown")).title()[:32])
             d = html.escape(str(item.get("dur", "?")))
             by = item.get("by", "?")
-            text += f"┆{_E['next']} <b>{i}.</b> {t}  <code>{d}</code>  — {by}\n"
-        if len(q) > 9:
-            text += f"┆{_E['dot']} <i>... ᴀɴᴅ {len(q) - 9} ᴍᴏʀᴇ</i>\n"
-        text += "└──────────────────●</blockquote>"
+            text += f"┆<b>{i}.</b> {t}  ·  <code>{d}</code>\n"
+            text += f"┆   {_E['dot']} {by}\n"
+        if len(q) > 8:
+            text += f"┆{_E['star']} <i>+ {len(q) - 8} ᴍᴏʀᴇ ɪɴ ǫᴜᴇᴜᴇ</i>\n"
+        text += "└───────────────●</blockquote>"
 
     return text, has_next
 
@@ -117,4 +118,14 @@ async def kqueue(_, message: Message):
     text, has_next = build_queue_text(chat_id)
     lang = await get_lang(message.chat.id)
     _ = get_string(lang)
-    await message.reply_text(text, reply_markup=queue_panel_markup(_, chat_id, has_next=has_next))
+    markup = queue_panel_markup(_, chat_id, has_next=has_next)
+    from KHUSHI.utils.raw_send import send_msg_invert_preview
+    from config import next_play_video
+    res = await send_msg_invert_preview(
+        app,
+        message.chat.id,
+        f'<a href="{next_play_video()}">\u200c</a>{text}',
+        markup,
+    )
+    if not res:
+        await message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)

@@ -623,9 +623,42 @@ class YouTubeAPI:
                 try:
                     stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
                     if stream_url:
+                        if vid:
+                            _video_url_cache[vid] = (stream_url, time.time() + 1800)
                         return stream_url, False
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
+            if vid:
+                try:
+                    import aiohttp as _aio
+                    for _inst in (
+                        "https://pipedapi.ducks.party",
+                        "https://pipedapi.kavin.rocks",
+                        "https://api.piped.private.coffee",
+                    ):
+                        try:
+                            async with _aio.ClientSession() as _s:
+                                async with _s.get(
+                                    f"{_inst}/streams/{vid}",
+                                    timeout=_aio.ClientTimeout(total=6),
+                                    headers={"User-Agent": "Mozilla/5.0"},
+                                ) as _r:
+                                    if _r.status != 200:
+                                        continue
+                                    _pj = await _r.json(content_type=None)
+                                    _vstreams = [
+                                        v for v in (_pj.get("videoStreams") or [])
+                                        if v.get("url") and v.get("videoOnly") is False
+                                    ]
+                                    if _vstreams:
+                                        _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
+                                        _vurl = _vstreams[0]["url"]
+                                        _video_url_cache[vid] = (_vurl, time.time() + 1800)
+                                        return _vurl, False
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
             p = await yt_dlp_download(link, type="video")
             return (p, True) if p else (None, None)
 

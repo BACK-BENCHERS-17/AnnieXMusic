@@ -178,7 +178,7 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         caption = (
             f"<blockquote>"
             f"┌────── ˹ {_E['fire']} <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
-            f"┆{_E['star']} <b><a href='https://www.youtube.com/watch?v={vidid}'>{_title_short}</a></b>\n"
+            f"┆{_E['star']} <b><a href='https://t.me/{app.username}?start=info_{vidid}'>{_title_short}</a></b>\n"
             f"┆\n"
             f"┆{_E['clock']} <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n"
             f"┆{_E['mic']} <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}\n"
@@ -240,7 +240,7 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         caption = (
             f"<blockquote>"
             f"┌────── ˹ {_E['fire']} <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n"
-            f"┆{_E['star']} <b><a href='https://www.youtube.com/watch?v={vidid}'>{_title_short}</a></b>\n"
+            f"┆{_E['star']} <b><a href='https://t.me/{app.username}?start=info_{vidid}'>{_title_short}</a></b>\n"
             f"┆\n"
             f"┆{_E['clock']} <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n"
             f"┆{_E['mic']} <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}\n"

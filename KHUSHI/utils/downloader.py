@@ -796,6 +796,33 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             return url
 
         if video:
+            try:
+                sess = await _get_session()
+                for _inst in (
+                    "https://pipedapi.ducks.party",
+                    "https://pipedapi.kavin.rocks",
+                    "https://api.piped.private.coffee",
+                ):
+                    try:
+                        async with sess.get(
+                            f"{_inst}/streams/{vid}",
+                            timeout=aiohttp.ClientTimeout(total=6),
+                            headers={"User-Agent": "Mozilla/5.0"},
+                        ) as _r:
+                            if _r.status != 200:
+                                continue
+                            _pj = await _r.json(content_type=None)
+                            _vstreams = [
+                                v for v in (_pj.get("videoStreams") or [])
+                                if v.get("url") and v.get("videoOnly") is False
+                            ]
+                            if _vstreams:
+                                _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
+                                return _vstreams[0]["url"]
+                    except Exception:
+                        continue
+            except Exception:
+                pass
             link_full = f"https://www.youtube.com/watch?v={vid}"
             path = await yt_dlp_download(link_full, type="video")
             return path

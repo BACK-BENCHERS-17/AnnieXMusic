@@ -20,7 +20,7 @@ from KHUSHI.utils.database import (
     get_served_users,
     get_sudoers,
 )
-from config import BANNED_USERS, OWNER_ID
+from config import BANNED_USERS, OWNER_ID, STATS_VID_URL
 
 
 _E = {
@@ -166,14 +166,29 @@ async def stats_command(_, message: Message):
         )
     is_sudo = message.from_user.id in SUDOERS
     text = await _main_text()
-    await message.reply_text(text, reply_markup=_stats_keyboard(is_sudo))
+    markup = _stats_keyboard(is_sudo)
+    if STATS_VID_URL:
+        from KHUSHI.utils.raw_send import send_msg_invert_preview
+        res = await send_msg_invert_preview(
+            app, message.chat.id, f'<a href="{STATS_VID_URL}">\u200c</a>{text}', markup
+        )
+        if res:
+            return
+    await message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)
 
 
 @app.on_callback_query(filters.regex(r"^kstats:overview$") & ~BANNED_USERS)
 async def kstats_overview_cb(_, cb: CallbackQuery):
     text = await _overview_text()
+    markup = _back_keyboard()
     try:
-        await cb.message.edit_text(text, reply_markup=_back_keyboard())
+        from KHUSHI.plugins.start import _raw_edit
+        if await _raw_edit(app, cb.message.chat.id, cb.message.id, text, markup, media_url=STATS_VID_URL or None):
+            return
+    except Exception:
+        pass
+    try:
+        await cb.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
     except Exception:
         await cb.answer()
 
@@ -183,8 +198,15 @@ async def kstats_system_cb(_, cb: CallbackQuery):
     if cb.from_user.id not in SUDOERS:
         return await cb.answer("ᴏɴʟʏ sᴜᴅᴏᴇʀs!", show_alert=True)
     text = await _system_text()
+    markup = _back_keyboard()
     try:
-        await cb.message.edit_text(text, reply_markup=_back_keyboard())
+        from KHUSHI.plugins.start import _raw_edit
+        if await _raw_edit(app, cb.message.chat.id, cb.message.id, text, markup, media_url=STATS_VID_URL or None):
+            return
+    except Exception:
+        pass
+    try:
+        await cb.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
     except Exception:
         await cb.answer()
 
@@ -193,8 +215,15 @@ async def kstats_system_cb(_, cb: CallbackQuery):
 async def kstats_back_cb(_, cb: CallbackQuery):
     is_sudo = cb.from_user.id in SUDOERS
     text = await _main_text()
+    markup = _stats_keyboard(is_sudo)
     try:
-        await cb.message.edit_text(text, reply_markup=_stats_keyboard(is_sudo))
+        from KHUSHI.plugins.start import _raw_edit
+        if await _raw_edit(app, cb.message.chat.id, cb.message.id, text, markup, media_url=STATS_VID_URL or None):
+            return
+    except Exception:
+        pass
+    try:
+        await cb.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
     except Exception:
         await cb.answer()
 

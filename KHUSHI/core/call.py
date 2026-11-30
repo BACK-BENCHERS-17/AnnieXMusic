@@ -226,16 +226,17 @@ def _cancel_progress_timer(chat_id: int) -> None:
         task.cancel()
 
 
-async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: bool = False) -> None:
-    """Update an outgoing Now Playing card so its timeline never stays stuck mid-song."""
+async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: bool = False, played: int = 0) -> None:
+    """Update an outgoing Now Playing card while keeping its timeline button visible."""
     if not mystic:
         return
     try:
         lang = await get_lang(chat_id)
         _ = get_string(lang)
         ap_on = await is_autoplay(chat_id)
-        if completed and dur_str and ":" in str(dur_str):
-            btn = stream_markup_timer(_, chat_id, dur_str, dur_str, autoplay_on=ap_on)
+        if dur_str and ":" in str(dur_str):
+            pos_str = dur_str if completed else seconds_to_min(max(0, int(played or 0)))
+            btn = stream_markup_timer(_, chat_id, pos_str, dur_str, autoplay_on=ap_on)
         else:
             btn = stream_markup(_, chat_id, autoplay_on=ap_on)
         await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
@@ -565,6 +566,49 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
     return [("", s) for s in _pick_related_songs(last_title, n)]
 
 
+autoplay_title_history: dict[int, list] = {}
+
+_SONG_STOPWORDS = {
+    "the", "a", "an", "and", "of", "in", "on", "to", "for", "with", "by", "from",
+    "ft", "feat", "featuring", "official", "audio", "video", "lyrical", "lyrics",
+    "song", "full", "music", "hd", "4k", "new", "latest", "slowed", "reverb",
+    "lofi", "lo", "fi", "remix", "cover", "unplugged", "version", "status", "8d",
+}
+
+
+def _song_norm_key(title: str) -> str:
+    """Normalize a song title to a deduplication stem for Autoplay history."""
+    import re as _re
+    cleaned = _clean_song_title(title or "")
+    cleaned = _re.sub(r"\b(ft|feat|featuring)\b.*$", "", cleaned, flags=_re.IGNORECASE)
+    words = [
+        w for w in _re.findall(r"[a-z0-9]+", cleaned.lower())
+        if w not in _SONG_STOPWORDS and len(w) > 1
+    ]
+    return " ".join(words[:6])
+
+
+def _is_same_song(candidate_title: str, seen_keys: list) -> bool:
+    """Return True if candidate_title refers to a track already in seen_keys."""
+    cand_key = _song_norm_key(candidate_title)
+    if not cand_key:
+        return False
+    cand_words = set(cand_key.split())
+    for past in seen_keys:
+        if not past:
+            continue
+        if cand_key == past:
+            return True
+        if len(past) >= 5 and len(cand_key) >= 5 and (past in cand_key or cand_key in past):
+            return True
+        past_words = set(past.split())
+        if cand_words and past_words:
+            overlap = len(cand_words & past_words) / min(len(cand_words), len(past_words))
+            if overlap >= 0.65:
+                return True
+    return False
+
+
 class Call:
     def __init__(self):
         self.one = None
@@ -575,6 +619,93 @@ class Call:
         self.active_calls: set[int] = set()
         # Store references to underlying Pyrogram clients for client recreation
         self._pyrogram_clients: dict[int, object] = {}
+        self._update_handler = None
+        self._reconnect_lock = asyncio.Lock()
+
+    def _assistant_index(self, assistant) -> int | None:
+        for idx, attr in ((1, "one"), (2, "two"), (3, "three"), (4, "four"), (5, "five")):
+            if getattr(self, attr, None) is assistant:
+                return idx
+        return None
+
+    async def _ensure_connected(self, assistant, *, force_recreate: bool = False):
+        """Ensure both the underlying Pyrogram client and PyTgCalls instance are connected."""
+        if assistant is None:
+            return None
+        async with self._reconnect_lock:
+            idx = self._assistant_index(assistant)
+            pyro = (
+                self._pyrogram_clients.get(idx) if idx else None
+            ) or getattr(assistant, "_app", None) or getattr(assistant, "mtproto_client", None)
+
+            if pyro is not None and not getattr(pyro, "is_connected", False):
+                LOGGER(__name__).warning(f"[MTProto] Assistant idx={idx or '?'} disconnected — reconnecting Pyrogram client")
+                try:
+                    if not getattr(pyro, "is_initialized", True):
+                        await pyro.start()
+                    else:
+                        await pyro.connect()
+                except ConnectionError:
+                    try:
+                        await pyro.connect()
+                    except Exception as conn_err:
+                        LOGGER(__name__).warning(f"[MTProto] pyro.connect failed idx={idx}: {conn_err}")
+                except Exception as st_err:
+                    if "already" in str(st_err).lower():
+                        try:
+                            await pyro.connect()
+                        except Exception:
+                            pass
+                    else:
+                        LOGGER(__name__).warning(f"[MTProto] pyro reconnect failed idx={idx}: {st_err}")
+
+            need_start = force_recreate or not getattr(assistant, "is_connected", True) or not _check_connected(assistant)
+            if not need_start:
+                return assistant
+
+            if not force_recreate:
+                try:
+                    await assistant.start()
+                    return assistant
+                except Exception as e:
+                    if "already" in str(e).lower():
+                        return assistant
+                    LOGGER(__name__).warning(f"[MTProto] assistant.start() failed idx={idx}: {e}")
+
+            if idx is not None and self._pyrogram_clients.get(idx) is not None:
+                fresh = self._recreate_pytgcalls(idx)
+                if fresh is not None:
+                    if self._update_handler is not None:
+                        try:
+                            fresh.on_update()(self._update_handler)
+                        except Exception:
+                            pass
+                    try:
+                        await fresh.start()
+                        LOGGER(__name__).info(f"[MTProto] Recreated and started PyTgCalls idx={idx}")
+                        return fresh
+                    except Exception as e:
+                        if "already" in str(e).lower():
+                            return fresh
+                        LOGGER(__name__).warning(f"[MTProto] Recreated PyTgCalls start failed idx={idx}: {e}")
+            return assistant
+
+    async def _call_with_reconnect(self, assistant, chat_id: int, fn_name: str, *args):
+        """Invoke a PyTgCalls control method, reconnecting transparently on MTProtoClientNotConnected."""
+        assistant = await self._ensure_connected(assistant)
+        try:
+            return await getattr(assistant, fn_name)(*args)
+        except MTProtoClientNotConnected:
+            LOGGER(__name__).warning(f"[MTProto] {fn_name} hit MTProtoClientNotConnected for chat={chat_id} — reconnecting")
+            assistant = await self._ensure_connected(assistant, force_recreate=True)
+            await asyncio.sleep(0.5)
+            try:
+                return await getattr(assistant, fn_name)(*args)
+            except MTProtoClientNotConnected:
+                raise AssistantErr(
+                    "ᴀssɪsᴛᴀɴᴛ ᴄᴏɴɴᴇᴄᴛɪᴏɴ ʀᴇsᴇᴛ ꜰᴀɪʟᴇᴅ.\n\n"
+                    "ᴘʟᴇᴀsᴇ ᴛʀʏ <code>/play</code> ᴀɢᴀɪɴ ɪɴ ᴀ ꜰᴇᴡ sᴇᴄᴏɴᴅs."
+                )
 
     def setup_clients(self, userbot) -> None:
         """Initialize PyTgCalls using the shared Userbot Pyrogram clients.
@@ -618,46 +749,22 @@ class Call:
     @capture_internal_err
     async def pause_stream(self, chat_id: int) -> None:
         assistant = await group_assistant(self, chat_id)
-        try:
-            await assistant.pause(chat_id)
-        except MTProtoClientNotConnected:
-            raise AssistantErr(
-                "ᴀssɪsᴛᴀɴᴛ ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ.\n\n"
-                "ᴘʟᴇᴀsᴇ ᴜsᴇ /stop ᴀɴᴅ /play ᴛᴏ ʀᴇsᴛᴀʀᴛ."
-            )
+        await self._call_with_reconnect(assistant, chat_id, "pause", chat_id)
 
     @capture_internal_err
     async def resume_stream(self, chat_id: int) -> None:
         assistant = await group_assistant(self, chat_id)
-        try:
-            await assistant.resume(chat_id)
-        except MTProtoClientNotConnected:
-            raise AssistantErr(
-                "ᴀssɪsᴛᴀɴᴛ ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ.\n\n"
-                "ᴘʟᴇᴀsᴇ ᴜsᴇ /stop ᴀɴᴅ /play ᴛᴏ ʀᴇsᴛᴀʀᴛ."
-            )
+        await self._call_with_reconnect(assistant, chat_id, "resume", chat_id)
 
     @capture_internal_err
     async def mute_stream(self, chat_id: int) -> None:
         assistant = await group_assistant(self, chat_id)
-        try:
-            await assistant.mute(chat_id)
-        except MTProtoClientNotConnected:
-            raise AssistantErr(
-                "ᴀssɪsᴛᴀɴᴛ ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ.\n\n"
-                "ᴘʟᴇᴀsᴇ ᴜsᴇ /stop ᴀɴᴅ /play ᴛᴏ ʀᴇsᴛᴀʀᴛ."
-            )
+        await self._call_with_reconnect(assistant, chat_id, "mute", chat_id)
 
     @capture_internal_err
     async def unmute_stream(self, chat_id: int) -> None:
         assistant = await group_assistant(self, chat_id)
-        try:
-            await assistant.unmute(chat_id)
-        except MTProtoClientNotConnected:
-            raise AssistantErr(
-                "ᴀssɪsᴛᴀɴᴛ ᴅɪsᴄᴏɴɴᴇᴄᴛᴇᴅ.\n\n"
-                "ᴘʟᴇᴀsᴇ ᴜsᴇ /stop ᴀɴᴅ /play ᴛᴏ ʀᴇsᴛᴀʀᴛ."
-            )
+        await self._call_with_reconnect(assistant, chat_id, "unmute", chat_id)
 
     @capture_internal_err
     async def stop_stream(self, chat_id: int) -> None:
@@ -752,7 +859,13 @@ class Call:
             raise AssistantErr("Stream file not found. Try /play again.")
         stream = dynamic_media_stream(path=link, video=bool(video))
         _stream_ended_ts[chat_id] = _time.monotonic()
+        assistant = await self._ensure_connected(assistant)
         try:
+            await assistant.play(chat_id, stream)
+        except MTProtoClientNotConnected:
+            assistant = await self._ensure_connected(assistant, force_recreate=True)
+            await asyncio.sleep(0.5)
+            _stream_ended_ts[chat_id] = _time.monotonic()
             await assistant.play(chat_id, stream)
         except Exception:
             # If a cached/prefetched HTTP URL expired or errored, evict cache and re-resolve fresh once.
@@ -803,7 +916,7 @@ class Call:
         # Reset debounce timestamp so the StreamEnded fired by seek doesn't
         # trigger play() and incorrectly pop the current song from queue.
         _stream_ended_ts[chat_id] = _time.monotonic()
-        await assistant.play(chat_id, stream)
+        await self._call_with_reconnect(assistant, chat_id, "play", chat_id, stream)
 
     @capture_internal_err
     async def speedup_stream(self, chat_id: int, file_path: str, speed: float, playing: list) -> None:
@@ -880,7 +993,7 @@ class Call:
             db[chat_id][0].get("file") == playing[0].get("file") or db[chat_id][0].get("file") == file_path
         ):
             _stream_ended_ts[chat_id] = _time.monotonic()
-            await assistant.play(chat_id, stream)
+            await self._call_with_reconnect(assistant, chat_id, "play", chat_id, stream)
         else:
             raise AssistantErr("Stream mismatch during speedup.")
 
@@ -1050,10 +1163,26 @@ class Call:
         except Exception as _pw_err:
             LOGGER(__name__).debug(f"[PLAY] Peer pre-warm skipped: {_pw_err}")
 
+        assistant = await self._ensure_connected(assistant)
         for attempt in range(3):
             try:
                 await assistant.play(chat_id, stream)
                 break
+            except MTProtoClientNotConnected:
+                LOGGER(__name__).warning(
+                    f"[PLAY] MTProtoClientNotConnected attempt {attempt+1}/3 | chat={chat_id} — reconnecting"
+                )
+                assistant = await self._ensure_connected(assistant, force_recreate=True)
+                await asyncio.sleep(1.5)
+                if attempt < 2:
+                    continue
+                try:
+                    await assistant.play(chat_id, stream)
+                    break
+                except Exception as mt_err:
+                    raise AssistantErr(
+                        f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {mt_err}"
+                    )
             except NoActiveGroupCall:
                 # No VC open — try creating one via bot account, same as ChatAdminRequired path
                 LOGGER(__name__).warning(
@@ -1482,16 +1611,38 @@ class Call:
         try:
             if loop == 0:
                 popped = check.pop(0)
-                if popped and isinstance(popped, dict) and popped.get("mystic"):
-                    asyncio.create_task(
-                        _finalize_mystic(chat_id, popped.get("mystic"), str(popped.get("dur", "")), completed=True)
-                    )
+                if popped and isinstance(popped, dict):
+                    _p_vid = popped.get("vidid", "")
+                    _p_title = popped.get("title", "")
+                    if _p_vid and _p_vid not in ("telegram", "soundcloud"):
+                        _h = autoplay_history.setdefault(chat_id, [])
+                        if _p_vid not in _h:
+                            _h.append(_p_vid)
+                            if len(_h) > 35:
+                                _h.pop(0)
+                    _p_key = _song_norm_key(_p_title)
+                    if _p_key:
+                        _th = autoplay_title_history.setdefault(chat_id, [])
+                        if _p_key not in _th:
+                            _th.append(_p_key)
+                            if len(_th) > 35:
+                                _th.pop(0)
+                    if popped.get("mystic"):
+                        asyncio.create_task(
+                            _finalize_mystic(
+                                chat_id,
+                                popped.get("mystic"),
+                                str(popped.get("dur", "")),
+                                completed=True,
+                                played=int(popped.get("played", 0) or 0),
+                            )
+                        )
             else:
                 loop = loop - 1
                 await set_loop(chat_id, loop)
             await auto_clean(popped)
             if not check:
-                # ── Autoplay: find & play a related song ───────────────────────
+                # ── Autoplay: find & play a fresh related song (never repeat same song) ──
                 if popped and await is_autoplay(chat_id):
                     try:
                         import random as _random
@@ -1502,22 +1653,24 @@ class Call:
                         import config as _cfg
                         from KHUSHI.utils.formatters import time_to_seconds as _tts
 
-                        # Build / update per-chat history (keep last 25 songs)
+                        # Build / update per-chat ID + normalized title history (keep last 35 songs)
                         _hist = autoplay_history.setdefault(chat_id, [])
                         if last_vidid and last_vidid not in _hist:
                             _hist.append(last_vidid)
-                        if len(_hist) > 25:
+                        if len(_hist) > 35:
                             _hist.pop(0)
 
-                        # Keywords that identify compilations/jukeboxes — skip them
-                        _ap_skip_kw = {
-                            "jukebox", "playlist", "non stop", "nonstop",
-                            "mashup", "part 1", "part 2", "part-1", "part-2",
-                            "vol.", "vol ", "top 10", "top 20", "top 50",
-                            "best of", "hits of", "collection", "compilation",
-                            "audio jukebox", "video jukebox", "full album",
-                            "all songs", "back to back", "evergreen",
-                            "jhankar", "ringtone",
+                        _title_hist = autoplay_title_history.setdefault(chat_id, [])
+                        _last_key = _song_norm_key(last_title)
+                        if _last_key and _last_key not in _title_hist:
+                            _title_hist.append(_last_key)
+                        if len(_title_hist) > 35:
+                            _title_hist.pop(0)
+
+                        _ap_skip_kw = _RECO_SKIP_KW | {
+                            "part 1", "part 2", "part-1", "part-2",
+                            "vol.", "vol ", "jhankar", "female version",
+                            "male version", "reprise", "acoustic", "lyrical",
                         }
 
                         def _is_single_song(title: str, dur_secs: int) -> bool:
@@ -1525,49 +1678,79 @@ class Call:
                             for kw in _ap_skip_kw:
                                 if kw in tl:
                                     return False
-                            return 60 <= dur_secs <= 600  # 1–10 minutes
+                            return 60 <= dur_secs <= 540  # 1–9 minutes
 
-                        # Build individual-song focused queries — use more of title for better match
-                        _suffixes = [
-                            "official audio", "official video",
-                            "new song", "hit song", "latest song",
-                        ]
-                        _title_words = last_title.split()
-                        # Use first 2-3 meaningful words of the title for targeted search
-                        _meaningful = [w for w in _title_words if len(w) > 2][:3]
-                        _base = " ".join(_meaningful) if _meaningful else (
-                            last_title[:30] if last_title else "hindi hits"
-                        )
-                        # Try up to 3 different queries to maximise variety
+                        clean_seed, artist_seed = _extract_artist(last_title)
+                        tl_low = (last_title or "").lower()
+                        if any(w in tl_low for w in _PUNJABI_KEYWORDS):
+                            mood_queries = ["latest punjabi hit songs", "new punjabi songs audio", "top punjabi romantic songs"]
+                        elif any(w in tl_low for w in _HIPHOP_KEYWORDS):
+                            mood_queries = ["indian hip hop hit songs", "desi rap new songs", "hindi rap hit audio"]
+                        elif any(w in tl_low for w in _PARTY_KEYWORDS):
+                            mood_queries = ["bollywood party hit songs", "latest hindi dance songs", "new bollywood club songs"]
+                        elif any(w in tl_low for w in _SAD_KEYWORDS):
+                            mood_queries = ["arijit singh sad hit songs", "hindi soulful hit songs", "bollywood romantic sad songs"]
+                        else:
+                            mood_queries = [
+                                "latest bollywood romantic songs",
+                                "arijit singh hit songs audio",
+                                "hindi trending songs 2025 audio",
+                                "atif aslam hit songs audio",
+                            ]
+
+                        query_pool: list[str] = []
+                        if artist_seed and len(artist_seed) >= 3:
+                            query_pool.append(f"{artist_seed} hit song audio")
+                            query_pool.append(f"{artist_seed} top songs")
+                        related_seeds = _pick_related_songs(last_title, 2)
+                        for rs in related_seeds:
+                            query_pool.append(f"{rs} official audio")
+                        _random.shuffle(mood_queries)
+                        query_pool.extend(mood_queries[:2])
+
+                        try:
+                            from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient as _CFYT
+                            _cf_ap = _CFYT()
+                        except Exception:
+                            _cf_ap = None
+
                         all_candidates: list = []
-                        for _attempt in range(3):
-                            _suffix = _random.choice(_suffixes)
-                            _query = f"{_base} {_suffix}" if _attempt == 0 else f"{_base} {_random.choice(_suffixes)}"
+                        for _query in query_pool[:4]:
                             try:
-                                _res = await asyncio.wait_for(VideosSearch(_query, limit=15).next(), timeout=8)
-                                all_candidates += (_res.get("result") or [])
+                                if _cf_ap and _cf_ap.is_configured:
+                                    _cf_res = await asyncio.wait_for(_cf_ap.search(_query, limit=12), timeout=6)
+                                    if _cf_res:
+                                        all_candidates.extend(_cf_res)
+                                        continue
+                            except Exception:
+                                pass
+                            try:
+                                _res = await asyncio.wait_for(VideosSearch(_query, limit=12).next(), timeout=7)
+                                all_candidates.extend(_res.get("result") or [])
                             except Exception:
                                 pass
 
-                        # Deduplicate by video id
+                        # Deduplicate candidates by both video ID AND normalized song stem
                         seen_ids: set = set()
                         unique_candidates = []
                         for _item in all_candidates:
                             _vid = _item.get("id", "")
-                            if _vid and _vid not in seen_ids:
-                                seen_ids.add(_vid)
-                                unique_candidates.append(_item)
+                            _ititle = _item.get("title", "")
+                            if not _vid or _vid in seen_ids or _vid in _hist:
+                                continue
+                            if _is_same_song(_ititle, _title_hist):
+                                continue
+                            seen_ids.add(_vid)
+                            unique_candidates.append(_item)
 
                         _random.shuffle(unique_candidates)
 
-                        # Prefer individual songs (≤10 min, no compilation keywords)
                         chosen = None
                         fallback = None
                         for item in unique_candidates:
-                            vid = item.get("id", "")
                             dur_raw = item.get("duration") or ""
-                            ititle  = item.get("title", "")
-                            if not vid or vid in _hist or not dur_raw:
+                            ititle = item.get("title", "")
+                            if not dur_raw:
                                 continue
                             try:
                                 dur_s = _tts(dur_raw)
@@ -1578,19 +1761,17 @@ class Call:
                             if _is_single_song(ititle, dur_s):
                                 chosen = item
                                 break
-                            elif fallback is None:
+                            elif fallback is None and 60 <= dur_s <= 600:
                                 fallback = item
                         if not chosen:
                             chosen = fallback
 
                         if chosen:
-                            ap_vidid   = chosen.get("id")
-                            ap_title   = chosen.get("title", "Unknown")
-                            ap_dur     = chosen.get("duration") or "Unknown"
+                            ap_vidid = chosen.get("id")
+                            ap_title = chosen.get("title", "Unknown")
+                            ap_dur = chosen.get("duration") or "Unknown"
                             ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
 
-                            # Fast path: CDN URL extraction → instant VC stream,
-                            # background download caches for future plays
                             from KHUSHI.utils.downloader import fast_get_stream
                             ap_file = await fast_get_stream(ap_vidid)
                             if ap_file:
@@ -1598,10 +1779,20 @@ class Call:
                                     path=ap_file, video=False
                                 )
                                 ap_played = False
+                                client = await self._ensure_connected(client)
                                 try:
                                     _stream_ended_ts[chat_id] = _time.monotonic()
                                     await client.play(chat_id, ap_stream)
                                     ap_played = True
+                                except MTProtoClientNotConnected:
+                                    try:
+                                        client = await self._ensure_connected(client, force_recreate=True)
+                                        await asyncio.sleep(0.5)
+                                        _stream_ended_ts[chat_id] = _time.monotonic()
+                                        await client.play(chat_id, ap_stream)
+                                        ap_played = True
+                                    except Exception as _play_err2:
+                                        LOGGER(__name__).warning(f"Autoplay reconnect play error: {_play_err2}")
                                 except Exception as _play_err:
                                     LOGGER(__name__).warning(f"Autoplay client.play error: {_play_err}")
 
@@ -1633,30 +1824,35 @@ class Call:
                                     "played":     0,
                                 }]
                                 await add_active_chat(chat_id)
-                                # ── CRITICAL FIX: keep active_calls in sync so leave_call
-                                # fires correctly when this autoplay song finishes. ────────
                                 self.active_calls.add(chat_id)
 
-                                # Track chosen song in history to prevent repeat
+                                # Record chosen ID + normalized title to guarantee zero repeats
                                 if ap_vidid not in _hist:
                                     _hist.append(ap_vidid)
-                                if len(_hist) > 25:
+                                if len(_hist) > 35:
                                     _hist.pop(0)
+                                _chosen_key = _song_norm_key(ap_title)
+                                if _chosen_key and _chosen_key not in _title_hist:
+                                    _title_hist.append(_chosen_key)
+                                if len(_title_hist) > 35:
+                                    _title_hist.pop(0)
 
                                 language = await get_lang(chat_id)
                                 _lang = get_string(language)
                                 try:
+                                    import html as _html
                                     btn = stream_markup_timer(
                                         _lang, chat_id,
                                         "0:00", ap_dur,
                                         autoplay_on=True,
                                     )
+                                    _ap_link = f"https://t.me/{app.username}?start=info_{ap_vidid}"
                                     _ap_caption = (
                                         f"<blockquote>"
                                         f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
-                                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={ap_vidid}\'>{ap_title_short}</a></b>\n'
+                                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
                                         f'┆\n'
-                                        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{ap_dur}</code>\n'
+                                        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
                                         f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ\n'
                                         f"└───────────────●"
                                         f"</blockquote>"
@@ -1926,7 +2122,7 @@ class Call:
                 stream = dynamic_media_stream(path=file_path, video=video)
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
-                    await client.play(chat_id, stream)
+                    await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
                 except Exception:
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
@@ -2001,7 +2197,7 @@ class Call:
                 _played_ok = False
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
-                    await client.play(chat_id, stream)
+                    await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
                     _played_ok = True
                 except Exception:
                     if queued and queued.startswith("http") and videoid not in ("telegram", "soundcloud"):
@@ -2013,7 +2209,7 @@ class Call:
                                 db[chat_id][0]["file"] = _fresh_url
                                 stream = dynamic_media_stream(path=_fresh_url, video=video)
                                 _stream_ended_ts[chat_id] = _time.monotonic()
-                                await client.play(chat_id, stream)
+                                await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
                                 _played_ok = True
                         except Exception:
                             _played_ok = False
@@ -2325,6 +2521,7 @@ class Call:
                 filename = f"update_error_{getattr(update, 'chat_id', 'unknown')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
                 await send_large_error(full_trace, caption, filename)
 
+        self._update_handler = unified_update_handler
         for assistant in assistants:
             assistant.on_update()(unified_update_handler)
 

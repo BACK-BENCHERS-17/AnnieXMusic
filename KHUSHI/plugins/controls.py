@@ -188,7 +188,7 @@ async def kskip(_, message: Message, lang, chat_id):
     except Exception:
         return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ."))
 
-    title = check[0].get("title", "Unknown").title()
+    title_raw = str(check[0].get("title", "Unknown")).title()
     is_video = str(check[0].get("streamtype", "audio")).lower() == "video"
     try:
         await JARVIS.skip_stream(chat_id, check[0]["file"], video=is_video)
@@ -196,14 +196,59 @@ async def kskip(_, message: Message, lang, chat_id):
     except Exception as e:
         return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ: <code>{type(e).__name__}</code>"))
 
-    await message.reply_text(
-        _reply(
-            f"{_EM['fire']} <b>ꜱᴋɪᴘᴘᴇᴅ</b>\n"
-            f"{_EM['dot']} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ:</b> {title}\n"
-            f"{_EM['dot']} ʙʏ : {message.from_user.mention}"
-        ),
-        reply_markup=_close(),
-    )
+    try:
+        from KHUSHI.utils.inline import stream_markup, stream_markup_timer
+        from KHUSHI.utils.raw_send import send_msg_invert_preview
+        from config import next_play_video
+
+        next_item = check[0]
+        next_title = html.escape(title_raw[:35] + ("..." if len(title_raw) > 35 else ""))
+        next_dur = str(next_item.get("dur", "0:00") or "0:00")
+        next_vid = next_item.get("vidid", "")
+        next_by = _safe_requester_html(next_item.get("by", "User"))
+        next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
+        next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
+        ap_on = await is_autoplay(chat_id)
+        if ":" in next_dur:
+            btn = stream_markup_timer(lang, chat_id, "0:00", next_dur, autoplay_on=ap_on)
+        else:
+            btn = stream_markup(lang, chat_id, autoplay_on=ap_on)
+        if next_vid and next_vid not in ("telegram", "soundcloud"):
+            _title_html = f'<a href="https://t.me/{app.username}?start=info_{next_vid}">{next_title}</a>'
+        else:
+            _title_html = next_title
+        cap = (
+            f"<blockquote>"
+            f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+            f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_title_html}</b>\n'
+            f'┆\n'
+            f'┆{next_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
+            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
+            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+            f'┆<emoji id="6192553546102085729">⏩</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}\n'
+            f"└───────────────●"
+            f"</blockquote>"
+        )
+        run = await send_msg_invert_preview(
+            app,
+            message.chat.id,
+            f'<a href="{next_play_video()}">\u200c</a>{cap}',
+            InlineKeyboardMarkup(btn),
+        )
+        if not run:
+            run = await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
+        if run:
+            next_item["mystic"] = run
+            next_item["markup"] = "stream"
+    except Exception:
+        await message.reply_text(
+            _reply(
+                f"{_EM['fire']} <b><u>ꜱᴋɪᴘᴘᴇᴅ</u></b>\n"
+                f"{_EM['dot']} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ :</b> {html.escape(title_raw)}\n"
+                f"{_EM['dot']} <b>ʙʏ :</b> {message.from_user.mention}"
+            ),
+            reply_markup=_close(),
+        )
 
 
 # ── LOOP ──────────────────────────────────────────────────────────────────────
@@ -381,6 +426,8 @@ async def admin_control_cb(client, query: CallbackQuery, _):
     elif action in ("Queue", "QueueRefresh"):
         from KHUSHI.plugins.queue import build_queue_text
         from KHUSHI.utils.inline.queue import queue_panel_markup
+        from KHUSHI.utils.raw_send import send_msg_invert_preview
+        from config import next_play_video
 
         check = db.get(chat_id)
         if not check:
@@ -390,15 +437,35 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         markup = queue_panel_markup(_, chat_id, has_next=has_next)
         if action == "QueueRefresh":
             await query.answer("ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
+            edited = False
             try:
-                await query.message.edit_text(text, reply_markup=markup)
-            except MessageNotModified:
-                pass
+                from KHUSHI.plugins.start import _raw_edit
+                edited = await _raw_edit(
+                    app,
+                    query.message.chat.id,
+                    query.message.id,
+                    text,
+                    markup,
+                    media_url=next_play_video(),
+                )
             except Exception:
-                await query.message.reply_text(text, reply_markup=markup)
+                edited = False
+            if not edited:
+                try:
+                    await query.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+                except MessageNotModified:
+                    pass
+                except Exception:
+                    await send_msg_invert_preview(
+                        app, query.message.chat.id, f'<a href="{next_play_video()}">\u200c</a>{text}', markup
+                    )
         else:
             await query.answer()
-            await query.message.reply_text(text, reply_markup=markup)
+            res = await send_msg_invert_preview(
+                app, query.message.chat.id, f'<a href="{next_play_video()}">\u200c</a>{text}', markup
+            )
+            if not res:
+                await query.message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)
 
     elif action == "Shuffle":
         check = db.get(chat_id)
@@ -410,14 +477,25 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         await query.answer(f"ꜱʜᴜꜰꜰʟᴇᴅ {len(check) - 1} ᴛʀᴀᴄᴋꜱ", show_alert=False)
         from KHUSHI.plugins.queue import build_queue_text
         from KHUSHI.utils.inline.queue import queue_panel_markup
+        from config import next_play_video
 
         text, has_next = build_queue_text(chat_id)
+        markup = queue_panel_markup(_, chat_id, has_next=has_next)
+        edited = False
         try:
-            await query.message.edit_text(text, reply_markup=queue_panel_markup(_, chat_id, has_next=has_next))
-        except MessageNotModified:
-            pass
+            from KHUSHI.plugins.start import _raw_edit
+            edited = await _raw_edit(
+                app, query.message.chat.id, query.message.id, text, markup, media_url=next_play_video()
+            )
         except Exception:
-            pass
+            edited = False
+        if not edited:
+            try:
+                await query.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+            except MessageNotModified:
+                pass
+            except Exception:
+                pass
 
     elif action == "Skip":
         check = db.get(chat_id)
@@ -430,7 +508,15 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 _old_m = popped.get("mystic")
                 if _old_m and getattr(_old_m, "id", None) != getattr(query.message, "id", None):
                     from KHUSHI.core.call import _finalize_mystic
-                    asyncio.create_task(_finalize_mystic(chat_id, _old_m, completed=False))
+                    asyncio.create_task(
+                        _finalize_mystic(
+                            chat_id,
+                            _old_m,
+                            str(popped.get("dur", "")),
+                            completed=False,
+                            played=int(popped.get("played", 0) or 0),
+                        )
+                    )
                 await auto_clean(popped)
         except Exception:
             return await query.answer("ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ", show_alert=True)
@@ -448,37 +534,77 @@ async def admin_control_cb(client, query: CallbackQuery, _):
 
         await query.answer("ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
         try:
-            from KHUSHI.utils.inline import stream_markup_timer
-            next_title = html.escape(str(next_item.get("title", "Unknown")).title()[:35])
-            next_dur = html.escape(str(next_item.get("dur", "0:00")))
+            from KHUSHI.utils.inline import stream_markup, stream_markup_timer
+            from KHUSHI.utils.raw_send import send_msg_invert_preview
+            from config import next_play_video
+
+            raw_title = str(next_item.get("title", "Unknown")).title()
+            next_title = html.escape(raw_title[:35] + ("..." if len(raw_title) > 35 else ""))
+            next_dur = str(next_item.get("dur", "0:00") or "0:00")
             next_vid = next_item.get("vidid", "")
             next_by = _safe_requester_html(next_item.get("by", "User"))
+            skip_by = query.from_user.mention if query.from_user else "Admin"
             next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
             next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
             ap_on = await is_autoplay(chat_id)
-            btn = stream_markup_timer(_, chat_id, "0:00", next_item.get("dur", "0:00"), autoplay_on=ap_on)
+            if ":" in next_dur:
+                btn = stream_markup_timer(_, chat_id, "0:00", next_dur, autoplay_on=ap_on)
+            else:
+                btn = stream_markup(_, chat_id, autoplay_on=ap_on)
+
+            if next_vid and next_vid not in ("telegram", "soundcloud"):
+                _title_html = f'<a href="https://t.me/{app.username}?start=info_{next_vid}">{next_title}</a>'
+            else:
+                _title_html = next_title
+
             new_cap = (
                 f"<blockquote>"
-                f'┌── ˹ {next_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-                f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={next_vid}\'>{next_title}</a></b>\n'
+                f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+                f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_title_html}</b>\n'
                 f'┆\n'
                 f'┆{next_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{next_dur}</code>\n'
+                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
                 f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+                f'┆<emoji id="6192553546102085729">⏩</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}\n'
                 f"└───────────────●"
                 f"</blockquote>"
             )
-            mystic = next_item.get("mystic") or query.message
-            if mystic:
+            vid_url = next_play_video()
+            markup_obj = InlineKeyboardMarkup(btn)
+            edited_ok = False
+            try:
+                from KHUSHI.plugins.start import _raw_edit
+                edited_ok = await _raw_edit(
+                    app, query.message.chat.id, query.message.id, new_cap, markup_obj, media_url=vid_url
+                )
+            except Exception:
+                edited_ok = False
+
+            if edited_ok:
+                next_item["mystic"] = query.message
+                next_item["markup"] = "stream"
+            else:
                 try:
-                    await mystic.edit_caption(new_cap, reply_markup=InlineKeyboardMarkup(btn))
+                    await query.message.delete()
                 except Exception:
-                    from config import next_play_video
-                    _preview_cap = f'<a href="{next_play_video()}">\u200c</a>{new_cap}'
-                    try:
-                        await mystic.edit_text(_preview_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=False)
-                    except Exception:
-                        await mystic.edit_text(new_cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
+                    pass
+                fresh_msg = await send_msg_invert_preview(
+                    app,
+                    query.message.chat.id,
+                    f'<a href="{vid_url}">\u200c</a>{new_cap}',
+                    markup_obj,
+                )
+                if not fresh_msg:
+                    fresh_msg = await app.send_message(
+                        query.message.chat.id,
+                        new_cap,
+                        reply_markup=markup_obj,
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
+                if fresh_msg:
+                    next_item["mystic"] = fresh_msg
+                    next_item["markup"] = "stream"
         except Exception:
             pass
 
@@ -525,9 +651,9 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                     from KHUSHI.utils.formatters import seconds_to_min as _s2m
                     lang = await get_lang(chat_id)
                     _lng = get_string(lang)
-                    played = int(check[0].get("played", 0))
-                    dur_str = check[0].get("dur", "0:00")
-                    if played > 0:
+                    played = int(check[0].get("played", 0) or 0)
+                    dur_str = str(check[0].get("dur", "0:00") or "0:00")
+                    if ":" in dur_str:
                         played_min = _s2m(played)
                         btn = stream_markup_timer(_lng, chat_id, played_min, dur_str, autoplay_on=new_state)
                     else:
@@ -576,13 +702,16 @@ async def kplayer(_, message: Message, lang, chat_id):
     ap_on = await is_autoplay(chat_id)
 
     from KHUSHI.utils.inline import stream_markup, stream_markup_timer
-    if int(now.get("seconds", 0) or 0) > 0:
+    from KHUSHI.utils.raw_send import send_msg_invert_preview
+    from config import next_play_video
+
+    if ":" in dur_str or int(now.get("seconds", 0) or 0) > 0:
         btn = stream_markup_timer(lang, chat_id, seconds_to_min(played), dur_str, autoplay_on=ap_on)
     else:
         btn = stream_markup(lang, chat_id, autoplay_on=ap_on)
 
     title_html = (
-        f"<a href='https://www.youtube.com/watch?v={vid}'>{title}</a>"
+        f"<a href='https://t.me/{app.username}?start=info_{vid}'>{title}</a>"
         if vid and vid not in ("telegram", "soundcloud")
         else title
     )
@@ -597,7 +726,14 @@ async def kplayer(_, message: Message, lang, chat_id):
         f"└───────────────●"
         f"</blockquote>"
     )
-    await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
+    res = await send_msg_invert_preview(
+        app,
+        message.chat.id,
+        f'<a href="{next_play_video()}">\u200c</a>{cap}',
+        InlineKeyboardMarkup(btn),
+    )
+    if not res:
+        await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
 
 
 @app.on_callback_query(filters.regex("^AnonymousAdmin$") & ~BANNED_USERS)

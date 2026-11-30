@@ -76,18 +76,8 @@ START_TEXT = (
 
 
 async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
-    """Send help card using Bot API sendRichMessage / preview above caption."""
+    """Send help card with HELP_VID_URL preview displayed ABOVE caption."""
     if HELP_VID_URL:
-        rich_sent = await send_bot_api_rich_message(
-            chat_id, caption, markup=markup, video_url=HELP_VID_URL
-        )
-        if rich_sent:
-            return True
-        sent = await send_bot_api_message(
-            chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
-        )
-        if sent:
-            return True
         try:
             invert_text = f'<a href="{HELP_VID_URL}">\u200c</a>{caption}'
             res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
@@ -95,6 +85,11 @@ async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
                 return True
         except Exception as e:
             _LOGGER.warning("[HELP_MEDIA] preview failed for chat=%s: %s", chat_id, e)
+        sent = await send_bot_api_message(
+            chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
+        )
+        if sent:
+            return True
         try:
             await client.send_video(
                 chat_id=chat_id,
@@ -327,14 +322,8 @@ async def khushi_start_private(client, message: Message):
     )
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
-    sent = await send_bot_api_rich_message(
-        message.chat.id,
-        caption,
-        markup=markup,
-        video_url=vid_url or None,
-        effect_id=EFFECT_HEART,
-    )
-    if not sent:
+    ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
+    if not ok:
         sent = await send_bot_api_message(
             message.chat.id,
             caption,
@@ -343,9 +332,7 @@ async def khushi_start_private(client, message: Message):
             show_above_text=True,
             effect_id=EFFECT_HEART,
         )
-    if not sent:
-        ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
-        if not ok:
+        if not sent:
             await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:
         await send_bot_api_message(

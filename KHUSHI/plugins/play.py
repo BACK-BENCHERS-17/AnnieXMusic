@@ -383,10 +383,10 @@ async def _handle_play(message: Message, video: bool = False):
                     )
                     position = len(db.get(vc_chat_id)) - 1
                     btn = aq_markup(_, vc_chat_id)
-                    await app.send_message(
-                        chat_id=msg_chat_id,
-                        text=_["queue_4"].format(position, title[:27], "Live", user_name),
-                        reply_markup=InlineKeyboardMarkup(btn),
+                    await _send_stream_msg(
+                        msg_chat_id,
+                        _["queue_4"].format(position, title[:27], "Live", user_name),
+                        InlineKeyboardMarkup(btn),
                     )
                 else:
                     db[vc_chat_id] = []
@@ -415,7 +415,7 @@ async def _handle_play(message: Message, video: bool = False):
                     caption = (
                         f"<blockquote>"
                         f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> <b><u>ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ</u></b> ˼ ──●\n'
-                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_live_title_short}</a></b>\n'
+                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_live_title_short}</a></b>\n'
                         f'┆\n'
                         f'┆<emoji id="5994566609002303309">📻</emoji> <b>ᴛʏᴘᴇ :</b>  <code>ʟɪᴠᴇ</code>\n'
                         f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_live_user}\n'
@@ -500,10 +500,10 @@ async def _handle_play(message: Message, video: bool = False):
         )
         position = len(db.get(vc_chat_id)) - 1
         btn = aq_markup(_, vc_chat_id)
-        await app.send_message(
-            chat_id=msg_chat_id,
-            text=_["queue_4"].format(position, title_t[:27], duration_min, user_name),
-            reply_markup=InlineKeyboardMarkup(btn),
+        await _send_stream_msg(
+            msg_chat_id,
+            _["queue_4"].format(position, title_t[:27], duration_min, user_name),
+            InlineKeyboardMarkup(btn),
         )
     else:
         db[vc_chat_id] = []
@@ -532,7 +532,7 @@ async def _handle_play(message: Message, video: bool = False):
         caption = (
             f"<blockquote>"
             f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_title_short}</a></b>\n'
+            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
             f'┆\n'
             f'┆{_yt_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
             f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'

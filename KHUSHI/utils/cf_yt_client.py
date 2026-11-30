@@ -130,6 +130,8 @@ class CloudflareYouTubeClient:
             params["format_id"] = format_id
 
         data = await self._get_json("/api/stream", params)
+        if not data.get("stream_url") and not data.get("hls_manifest_url") and not data.get("format_id"):
+            return None
         if data.get("is_live") and data.get("hls_manifest_url"):
             return data["hls_manifest_url"]
         if prefer_proxy and data.get("proxy_stream_url"):
