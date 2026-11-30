@@ -163,6 +163,8 @@ class CloudflareYouTubeClient:
             raise RuntimeError("Worker API did not return a download_url")
 
         ext = stream_meta.get("ext") or ("mp4" if media_type == "video" else "m4a")
+        if stream_meta.get("is_live") or ext == "m3u8":
+            raise RuntimeError("Stream is HLS/live; use yt-dlp or stream_url")
         vid = stream_meta.get("id") or "track"
         resolved_title = title or stream_meta.get("title") or vid
         out_dir = Path(download_dir)

@@ -41,7 +41,12 @@ from KHUSHI.utils.database import (
     remove_served_chat,
 )
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
-from KHUSHI.utils.draft_stream import EFFECT_HEART, send_bot_api_message, stream_draft_words
+from KHUSHI.utils.draft_stream import (
+    EFFECT_HEART,
+    send_bot_api_message,
+    send_bot_api_rich_message,
+    stream_draft_words,
+)
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
@@ -71,8 +76,13 @@ START_TEXT = (
 
 
 async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
-    """Send help card with the configured help video preview above caption."""
+    """Send help card using Bot API sendRichMessage / preview above caption."""
     if HELP_VID_URL:
+        rich_sent = await send_bot_api_rich_message(
+            chat_id, caption, markup=markup, video_url=HELP_VID_URL
+        )
+        if rich_sent:
+            return True
         sent = await send_bot_api_message(
             chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
         )
@@ -317,14 +327,22 @@ async def khushi_start_private(client, message: Message):
     )
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
-    sent = await send_bot_api_message(
+    sent = await send_bot_api_rich_message(
         message.chat.id,
         caption,
         markup=markup,
-        preview_url=vid_url or None,
-        show_above_text=True,
+        video_url=vid_url or None,
         effect_id=EFFECT_HEART,
     )
+    if not sent:
+        sent = await send_bot_api_message(
+            message.chat.id,
+            caption,
+            markup=markup,
+            preview_url=vid_url or None,
+            show_above_text=True,
+            effect_id=EFFECT_HEART,
+        )
     if not sent:
         ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
         if not ok:

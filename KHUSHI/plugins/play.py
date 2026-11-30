@@ -233,7 +233,14 @@ async def _handle_play(message: Message, video: bool = False):
 
     # ── Loading indicator ──────────────────────────────────────────────────────
     try:
-        mystic = await app.send_message(msg_chat_id, random.choice(AYU))
+        await app.send_chat_action(msg_chat_id, enums.ChatAction.RECORD_AUDIO)
+    except Exception:
+        pass
+    try:
+        mystic = await app.send_message(
+            msg_chat_id,
+            f"{random.choice(AYU)} <b><u>ʟᴏᴀᴅɪɴɢ...</u></b>",
+        )
     except Exception:
         return
 

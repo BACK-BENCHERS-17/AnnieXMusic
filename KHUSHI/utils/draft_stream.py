@@ -121,6 +121,67 @@ async def send_message_draft(
     return False
 
 
+async def send_rich_message_draft(
+    chat_id: int,
+    draft_id: int,
+    html_text: str,
+    *,
+    message_thread_id: Optional[int] = None,
+) -> bool:
+    """Bot API 10.3+: stream an ephemeral `sendRichMessageDraft` in private chat."""
+    if not chat_id or not draft_id or not html_text:
+        return False
+    payload: dict = {
+        "chat_id": int(chat_id),
+        "draft_id": int(draft_id),
+        "rich_message": {"html": _to_bot_api_html(html_text)},
+    }
+    if message_thread_id:
+        payload["message_thread_id"] = int(message_thread_id)
+    data = await _bot_api_post("sendRichMessageDraft", payload)
+    return bool(data and data.get("result"))
+
+
+async def send_bot_api_rich_message(
+    chat_id: int,
+    html_text: str,
+    *,
+    markup=None,
+    video_url: Optional[str] = None,
+    photo_url: Optional[str] = None,
+    effect_id: Optional[str] = None,
+    message_thread_id: Optional[int] = None,
+) -> Optional[dict]:
+    """Bot API 10.2–10.5: send a rich formatted message via `sendRichMessage`."""
+    media_block = ""
+    if video_url:
+        media_block = f'<video src="{video_url}"></video>\n'
+    elif photo_url:
+        media_block = f'<img src="{photo_url}"/>\n'
+
+    payload: dict = {
+        "chat_id": int(chat_id),
+        "rich_message": {"html": f"{media_block}{_to_bot_api_html(html_text)}"},
+    }
+    if message_thread_id:
+        payload["message_thread_id"] = int(message_thread_id)
+    kb = inline_kb_to_bot_api(markup)
+    if kb:
+        payload["reply_markup"] = kb
+    if effect_id:
+        payload["message_effect_id"] = str(effect_id)
+
+    res = await _bot_api_post("sendRichMessage", payload)
+    if res:
+        return res.get("result")
+    if effect_id:
+        payload.pop("message_effect_id", None)
+        res = await _bot_api_post("sendRichMessage", payload)
+        if res:
+            return res.get("result")
+    return None
+
+
 async def stream_draft_words(
     chat_id: int,
     lines: Iterable[str],
@@ -132,11 +193,10 @@ async def stream_draft_words(
     fallback_client=None,
     message_thread_id: Optional[int] = None,
 ) -> tuple[int, bool]:
-    """Stream text progressively word-by-word via Bot API `sendMessageDraft`.
+    """Stream text progressively word-by-word via Bot API `sendRichMessageDraft` / `sendMessageDraft`.
 
-    Returns `(draft_id, used_draft_api)`. If `sendMessageDraft` is rejected by
-    the API/chat, falls back once to an animated editMessageText bubble via
-    `fallback_client` so the user always sees smooth live typing.
+    Returns `(draft_id, used_draft_api)`. If both draft endpoints are rejected,
+    falls back once to an animated edit_text bubble via `fallback_client`.
     """
     did = draft_id or new_draft_id()
     items = [s for s in lines if s]
@@ -150,7 +210,6 @@ async def stream_draft_words(
             frames.append((line, line_pause))
         else:
             acc = ""
-            # Group 2 words at a time for long phrases to avoid excess API hits
             step = 1 if len(words) <= 6 else 2
             for wi in range(0, len(words), step):
                 chunk = " ".join(words[wi : wi + step])
@@ -161,15 +220,21 @@ async def stream_draft_words(
         last_txt, _ = frames[-1]
         frames[-1] = (last_txt, hold_end)
 
-    used_draft = True
+    draft_mode = "rich"
     fallback_msg = None
     for idx, (frame_text, wait_s) in enumerate(frames):
-        if used_draft:
+        if draft_mode == "rich":
+            ok = await send_rich_message_draft(
+                chat_id, did, frame_text, message_thread_id=message_thread_id
+            )
+            if not ok:
+                draft_mode = "plain"
+        if draft_mode == "plain":
             ok = await send_message_draft(
                 chat_id, did, frame_text, parse_mode="HTML", message_thread_id=message_thread_id
             )
             if not ok:
-                used_draft = False
+                draft_mode = "edit"
                 if fallback_client is not None:
                     try:
                         fallback_msg = await fallback_client.send_message(
@@ -179,7 +244,7 @@ async def stream_draft_words(
                         fallback_msg = None
                 else:
                     break
-        elif fallback_msg is not None and idx % 2 == 0:
+        elif draft_mode == "edit" and fallback_msg is not None and idx % 2 == 0:
             try:
                 await fallback_msg.edit_text(frame_text, disable_web_page_preview=True)
             except Exception:
@@ -192,7 +257,7 @@ async def stream_draft_words(
             await fallback_msg.delete()
         except Exception:
             pass
-    return did, used_draft
+    return did, draft_mode in ("rich", "plain")
 
 
 async def send_bot_api_message(

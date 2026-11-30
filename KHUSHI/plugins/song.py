@@ -351,7 +351,7 @@ def _cleanup_dm_file(path: Optional[str]) -> None:
 
 
 async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = "") -> Optional[str]:
-    """Download audio/video reliably using Cloudflare Worker, concurrent CDN, then yt-dlp."""
+    """Download audio/video reliably using Cloudflare Worker, HLS conversion, CDN race, then yt-dlp."""
     media_type = "video" if quality in _IS_VIDEO else "audio"
     if _cf_client.is_configured:
         try:
@@ -362,12 +362,33 @@ async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = 
                 title=title or vid_id,
                 filename_stem=f"{vid_id}_{quality}",
             )
-            if cf_path and os.path.exists(cf_path) and os.path.getsize(cf_path) > 0:
+            if cf_path and os.path.exists(cf_path) and os.path.getsize(cf_path) > 4096:
                 return cf_path
         except asyncio.CancelledError:
             raise
         except Exception:
             pass
+
+        # If Worker returned an HLS (.m3u8) fallback (e.g. SoundCloud), convert cleanly via ffmpeg/yt-dlp
+        if quality in _IS_AUDIO:
+            try:
+                hls_url = await _cf_client.get_stream_url(vid_id, media_type="audio", prefer_proxy=False)
+                if hls_url and ("m3u8" in hls_url or hls_url.startswith("http")):
+                    out_m4a = os.path.join(_SONG_DL_DIR, f"{vid_id}_{quality}.m4a")
+                    proc = await asyncio.create_subprocess_exec(
+                        "ffmpeg", "-y", "-i", hls_url,
+                        "-vn", "-c:a", "aac", "-b:a", "160k",
+                        "-movflags", "+faststart", out_m4a,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(proc.wait(), timeout=60)
+                    if proc.returncode == 0 and os.path.exists(out_m4a) and os.path.getsize(out_m4a) > 4096:
+                        return out_m4a
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
 
     if quality in _IS_AUDIO:
         try:
