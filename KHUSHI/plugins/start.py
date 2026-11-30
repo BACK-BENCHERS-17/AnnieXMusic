@@ -70,19 +70,18 @@ _BRAND = (
 )
 
 START_TEXT = (
-    "<blockquote>🎵 <b>ʜᴇʟʟᴏ, {mention}!</b> 🎵</blockquote>\n\n"
-    f"<blockquote>┌── ˹ {_BRAND} ˼ ──●\n"
-    "┆⚡️ ɪ'ᴍ <b>{bot}</b>\n"
-    "┆ʏᴏᴜʀ ᴜʟᴛɪᴍᴀᴛᴇ ᴍᴜsɪᴄ sᴛʀᴇᴀᴍɪɴɢ ʙᴏᴛ ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs\n"
-    "└───────────────●</blockquote>\n\n"
-    "<blockquote><b>🎵 ᴘʟᴀʏ</b> — ʏᴏᴜᴛᴜʙᴇ, sᴘᴏᴛɪꜰʏ, sᴏᴜɴᴅᴄʟᴏᴜᴅ, ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ\n"
-    "<b>📻 ʟɪᴠᴇ</b> — sᴛʀᴇᴀᴍ ʟɪᴠᴇ ʀᴀᴅɪᴏ &amp; ʏᴏᴜᴛᴜʙᴇ ʟɪᴠᴇ\n"
-    "<b>🎬 ᴠɪᴅᴇᴏ</b> — ꜰᴜʟʟ ᴠɪᴅᴇᴏ ᴘʟᴀʏʙᴀᴄᴋ ɪɴ ᴠᴄ\n"
-    "<b>🔀 ǫᴜᴇᴜᴇ</b> — ᴜɴʟɪᴍɪᴛᴇᴅ ᴛʀᴀᴄᴋ ǫᴜᴇᴜᴇ\n"
-    "<b>🔁 ʟᴏᴏᴘ</b> — ʟᴏᴏᴘ &amp; ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇs\n"
-    "<b>⚡️ ꜰᴀsᴛ</b> — ʜᴅ ᴀᴜᴅɪᴏ, ᴠᴏʟᴜᴍᴇ &amp; sᴘᴇᴇᴅ ᴄᴏɴᴛʀᴏʟ, 24/7 ᴘʟᴀʏʙᴀᴄᴋ</blockquote>\n\n"
-    "<blockquote>❄️ ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ᴜsᴇ <code>/play</code> ᴛᴏ ʙᴇɢɪɴ!\n"
-    "🎧 ᴜsᴇ <code>/play [song]</code> ғᴏʀ ᴀᴜᴅɪᴏ ᴏʀ <code>/vplay [video]</code> ғᴏʀ ᴠɪᴅᴇᴏ.</blockquote>"
+    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
+    f"┆◍ ʜᴇʏ :- {_BRAND}\n"
+    "┆◍ ɪ ᴀᴍ :- <b>{bot}</b>\n"
+    "└──────────────────────•</blockquote>\n\n"
+    "✦ ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    "✦ ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
+    "✦ 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
+    "✦ ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
+    "✦ ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
+    "<blockquote>┌────────────────────────•\n"
+    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"https://t.me/SpicyxNetwork\">sᴘɪᴄʏ x ɴᴇᴛᴡᴏʀᴋ</a> ˼\n"
+    "└────────────────────────•</blockquote>"
 )
 
 
@@ -320,7 +319,7 @@ async def khushi_start_private(client, message: Message):
         message.chat.id,
         [
             "Started...",
-            "Hey, Welcome to Billi Music!",
+            "Hey, Welcome!",
             "Listen to free music in Telegram VCs & download songs right here!",
         ],
         word_delay=0.14,
