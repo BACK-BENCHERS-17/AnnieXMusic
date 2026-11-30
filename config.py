@@ -101,7 +101,7 @@ STICKERS = [
 ]
 HELP_IMG_URL = "https://files.catbox.moe/0ou7ub.jpg"
 HELP_VID_URL = getenv("HELP_VID_URL", "https://files.catbox.moe/4vr2jc.mp4")
-PING_IMG_URL = "https://files.catbox.moe/040arl.png"
+PING_IMG_URL = ""
 PING_VID_URL = "https://files.catbox.moe/o1hb2y.mp4"
 PLAY_VID_URLS = [
     "https://files.catbox.moe/4vr2jc.mp4",

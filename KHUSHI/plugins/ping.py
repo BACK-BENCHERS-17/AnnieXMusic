@@ -14,7 +14,7 @@ from KHUSHI import app
 from KHUSHI.core.call import JARVIS
 from KHUSHI.utils import bot_sys_stats
 from KHUSHI.utils.raw_send import send_msg_invert_preview
-from config import BANNED_USERS, PING_IMG_URL, PING_VID_URL, START_IMGS, SUPPORT_CHAT
+from config import BANNED_USERS, PING_VID_URL, SUPPORT_CHAT
 
 _BRAND = ""
 _E = {
@@ -26,41 +26,6 @@ _E = {
     "disk":   '<emoji id="5040036030414062506">💬</emoji>',
     "zap":    '<emoji id="5042334757040423886">⚡️</emoji>',
 }
-
-
-async def _send_ping_photo(client, message: Message, caption: str, markup: InlineKeyboardMarkup):
-    img = PING_IMG_URL or random.choice(START_IMGS)
-    try:
-        peer = await client.resolve_peer(message.chat.id)
-        parser = Parser(client)
-        parsed = await parser.parse(caption, mode=enums.ParseMode.HTML)
-        text = parsed.get("message", "")
-        entities = parsed.get("entities") or []
-        raw_markup = await markup.write(client) if markup else None
-        media = raw_types.InputMediaPhotoExternal(url=img)
-        await client.invoke(
-            raw_func.messages.SendMedia(
-                peer=peer,
-                media=media,
-                message=text,
-                random_id=random.randint(-(2**63), 2**63 - 1),
-                reply_markup=raw_markup,
-                entities=entities,
-            )
-        )
-        return
-    except Exception:
-        pass
-    try:
-        await message.reply_photo(
-            photo=img,
-            caption=caption,
-            reply_markup=markup,
-        )
-        return
-    except Exception:
-        pass
-    await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
 
 
 @app.on_message(filters.command(["ping"], prefixes=["/", "."]) & ~BANNED_USERS)
@@ -105,7 +70,22 @@ async def khushi_ping(client, message: Message):
                 return
         except Exception:
             pass
-    await _send_ping_photo(client, message, caption, markup)
+        try:
+            await client.send_video(
+                chat_id=message.chat.id,
+                video=PING_VID_URL,
+                caption=caption,
+                supports_streaming=True,
+                reply_markup=markup,
+            )
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            return
+        except Exception:
+            pass
+    await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:
         await message.delete()
     except Exception:
