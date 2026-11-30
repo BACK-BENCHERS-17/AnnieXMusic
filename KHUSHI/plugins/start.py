@@ -71,16 +71,17 @@ _BRAND = (
 
 START_TEXT = (
     "<blockquote>🎵 <b>ʜᴇʟʟᴏ, {mention}!</b> 🎵</blockquote>\n\n"
-    "<blockquote><b><u>ᴀɴɴɪᴇ x ᴍᴜsɪᴄ</u></b>\n"
-    "⚡️ ɪ'ᴍ <b>{bot}</b>\n"
-    "ʏᴏᴜʀ ᴜʟᴛɪᴍᴀᴛᴇ ᴍᴜsɪᴄ sᴛʀᴇᴀᴍɪɴɢ ʙᴏᴛ ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs</blockquote>\n\n"
+    f"<blockquote>┌── ˹ {_BRAND} ˼ ──●\n"
+    "┆⚡️ ɪ'ᴍ <b>{bot}</b>\n"
+    "┆ʏᴏᴜʀ ᴜʟᴛɪᴍᴀᴛᴇ ᴍᴜsɪᴄ sᴛʀᴇᴀᴍɪɴɢ ʙᴏᴛ ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs\n"
+    "└───────────────●</blockquote>\n\n"
     "<blockquote><b>🎵 ᴘʟᴀʏ</b> — ʏᴏᴜᴛᴜʙᴇ, sᴘᴏᴛɪꜰʏ, sᴏᴜɴᴅᴄʟᴏᴜᴅ, ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ\n"
     "<b>📻 ʟɪᴠᴇ</b> — sᴛʀᴇᴀᴍ ʟɪᴠᴇ ʀᴀᴅɪᴏ &amp; ʏᴏᴜᴛᴜʙᴇ ʟɪᴠᴇ\n"
     "<b>🎬 ᴠɪᴅᴇᴏ</b> — ꜰᴜʟʟ ᴠɪᴅᴇᴏ ᴘʟᴀʏʙᴀᴄᴋ ɪɴ ᴠᴄ\n"
     "<b>🔀 ǫᴜᴇᴜᴇ</b> — ᴜɴʟɪᴍɪᴛᴇᴅ ᴛʀᴀᴄᴋ ǫᴜᴇᴜᴇ\n"
     "<b>🔁 ʟᴏᴏᴘ</b> — ʟᴏᴏᴘ &amp; ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇs\n"
     "<b>⚡️ ꜰᴀsᴛ</b> — ʜᴅ ᴀᴜᴅɪᴏ, ᴠᴏʟᴜᴍᴇ &amp; sᴘᴇᴇᴅ ᴄᴏɴᴛʀᴏʟ, 24/7 ᴘʟᴀʏʙᴀᴄᴋ</blockquote>\n\n"
-    "<blockquote>❄️ ᴀᴅᴅ ᴀɴɴɪᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ᴜsᴇ <code>/play</code> ᴛᴏ ʙᴇɢɪɴ!\n"
+    "<blockquote>❄️ ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ᴜsᴇ <code>/play</code> ᴛᴏ ʙᴇɢɪɴ!\n"
     "🎧 ᴜsᴇ <code>/play [song]</code> ғᴏʀ ᴀᴜᴅɪᴏ ᴏʀ <code>/vplay [video]</code> ғᴏʀ ᴠɪᴅᴇᴏ.</blockquote>"
 )
 
@@ -319,7 +320,7 @@ async def khushi_start_private(client, message: Message):
         message.chat.id,
         [
             "Started...",
-            "Hey, Welcome to Annie X Music!",
+            "Hey, Welcome to Billi Music!",
             "Listen to free music in Telegram VCs & download songs right here!",
         ],
         word_delay=0.14,
@@ -362,7 +363,7 @@ async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = (
         "<blockquote>"
-        f"┌── ˹ {_BRAND} · <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> ˼ ──●\n"
+        f"┌── ˹ {_BRAND} ˼ ──●\n"
         f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
         f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
         "┆\n"
