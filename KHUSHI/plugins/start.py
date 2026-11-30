@@ -63,9 +63,32 @@ _MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 _BRAND = helpers.BILLI_BRAND
+_BILLI_LOGO = (
+    '<emoji id="5042192219960771668">🧸</emoji>'
+    '<emoji id="5213400521301313365">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+)
 _HEART = '<emoji id="5902433418699870159">❤️</emoji>'
 
 START_TEXT = (
+    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
+    "┆◍ ʜᴇʏ :- <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a>\n"
+    f"┆{_MUSIC} ɪ ᴀᴍ :- {_BILLI_LOGO}\n"
+    "└──────────────────────•</blockquote>\n\n"
+    f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"{_SPARKLE} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
+    f"{_STAR} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
+    f"{_SPARKLE} ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
+    f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
+    "<blockquote>┌────────────────────────•\n"
+    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
+    "└────────────────────────•</blockquote>"
+)
+
+GROUP_START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼─── ⏤‌‌●\n"
     f"┆{_GIFT}<b> ʜᴇʏ, {{mention}}!</b> 🏵\n"
     f"┆{_SPARKLE} ɪ ᴀᴍ ˹ {_BRAND} ˼♪ {_MUSIC}\n"
@@ -155,9 +178,12 @@ def _start_kb():
     ])
 
 
-async def _start_caption(mention: str) -> str:
+async def _start_caption(mention: str, *, group: bool = False) -> str:
+    if not group:
+        return START_TEXT
+
     uptime, cpu, ram, disk = await bot_sys_stats()
-    return START_TEXT.format(
+    return GROUP_START_TEXT.format(
         mention=mention,
         uptime=uptime,
         disk=disk,
@@ -365,33 +391,9 @@ async def khushi_start_private(client, message: Message):
 
 @app.on_message(filters.command(["start"]) & filters.group & ~BANNED_USERS)
 async def khushi_start_group(client, message: Message):
-    grp = html.escape(message.chat.title or "ᴛʜɪꜱ ɢʀᴏᴜᴩ")
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
-    caption = (
-        "<blockquote>"
-        f"┌── ˹ {_BRAND} ˼ ──●\n"
-        f"┆ɴᴀᴍᴀsᴛᴇ {mention}!\n"
-        f"┆{_DOT} <b>{grp}</b> ᴍᴇɪɴ ᴡᴇʟᴄᴏᴍᴇ ʜᴀɪ!\n"
-        "┆\n"
-        f"┆{_ZAP} <code>/play [ɢᴀᴀɴᴀ]</code> — ᴠᴄ ᴀᴜᴅɪᴏ\n"
-        f"┆{_DOT} <code>/vplay [ᴠɪᴅᴇᴏ]</code> — ᴠᴄ ᴠɪᴅᴇᴏ\n"
-        f"┆{_DOT} <code>/reco</code> · <code>/help</code>\n"
-        "└───────────────●"
-        "</blockquote>"
-    )
-    markup = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
-        ],
-        [
-            InlineKeyboardButton("ʜᴇʟᴘ", url=f"https://t.me/{app.username}?start=start", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
-            InlineKeyboardButton("sᴜᴩᴘᴏʀᴛ", url=SUPPORT_CHAT, style="default", icon_custom_emoji_id=ICONS["user"]),
-        ],
-        [
-            InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
-            InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
-        ],
-    ])
+    caption = await _start_caption(mention, group=True)
+    markup = _start_kb()
     sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
@@ -827,7 +829,8 @@ async def help_back_cb(client, query):
 @app.on_callback_query(filters.regex("^back_to_main$") & ~BANNED_USERS)
 async def back_to_main_cb(client, query):
     await query.answer()
-    caption = await _start_caption(query.from_user.mention)
+    is_group = query.message.chat.type in ("group", "supergroup")
+    caption = await _start_caption(query.from_user.mention, group=is_group)
     markup = _start_kb()
     msg = query.message
     edited = False
@@ -859,7 +862,8 @@ async def back_to_main_cb(client, query):
 @app.on_callback_query(filters.regex("^(khushi_back|annie_back)$") & ~BANNED_USERS)
 async def khushi_back_cb(client, query):
     await query.answer()
-    caption = await _start_caption(query.from_user.mention)
+    is_group = query.message.chat.type in ("group", "supergroup")
+    caption = await _start_caption(query.from_user.mention, group=is_group)
     markup = _start_kb()
     msg = query.message
     edited = False
