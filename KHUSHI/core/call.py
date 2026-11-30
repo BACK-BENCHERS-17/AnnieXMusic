@@ -61,7 +61,7 @@ from KHUSHI.utils.formatters import check_duration, seconds_to_min, speed_conver
 
 
 _BRAND = helpers.BILLI_BRAND
-_now_playing_messages: dict[int, tuple[object, str | None]] = {}
+_now_playing_messages: dict[int, object] = {}
 _now_playing_locks: dict[int, asyncio.Lock] = {}
 
 
@@ -78,7 +78,7 @@ from KHUSHI.utils.inline import ICONS, stream_markup, stream_markup_timer, add_t
 from KHUSHI.utils.stream.autoclear import auto_clean
 from KHUSHI.utils.thumbnails import get_thumb
 from KHUSHI.utils.errors import capture_internal_err, send_large_error
-from KHUSHI.utils.raw_send import edit_msg_invert_preview, send_msg_invert_preview
+from KHUSHI.utils.raw_send import send_msg_invert_preview
 
 # Default static video (first entry of PLAY_VID_URLS) + round-robin rotation.
 THUMB_OFF_VIDEO_URL = config.PLAY_VID_URLS[0]
@@ -93,23 +93,31 @@ async def _notify_now_playing(
     caption: str,
     markup,
     photo=None,
+    previous_message=None,
 ) -> object:
-    """Keep one rich Now Playing post per group and edit it as tracks change."""
+    """Delete the previous track card and send a fresh rich Now Playing post."""
     branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{caption}" if _BRAND else caption
     lock = _now_playing_locks.setdefault(chat_id, asyncio.Lock())
     async with lock:
         cached = _now_playing_messages.get(chat_id)
-        if cached:
-            message, preview_url = cached
-            if await edit_msg_invert_preview(
-                app, message, branded_caption, markup, preview_url=preview_url
-            ):
-                return message
+        old_messages = [cached, previous_message]
+        deleted_ids = set()
+        for previous in old_messages:
+            if not previous:
+                continue
+            previous_id = getattr(previous, "id", None) or id(previous)
+            if previous_id in deleted_ids:
+                continue
+            deleted_ids.add(previous_id)
             try:
-                await message.delete()
-            except Exception:
-                pass
-            _now_playing_messages.pop(chat_id, None)
+                await previous.delete()
+            except Exception as e:
+                LOGGER(__name__).warning(
+                    "[notify] previous Now Playing card could not be deleted for chat=%s: %s",
+                    chat_id,
+                    e,
+                )
+        _now_playing_messages.pop(chat_id, None)
 
         vid_url = config.next_play_video()
         payload = (
@@ -128,7 +136,7 @@ async def _notify_now_playing(
                     disable_web_page_preview=True,
                 )
             if result:
-                _now_playing_messages[chat_id] = (result, vid_url)
+                _now_playing_messages[chat_id] = result
             return result
         except Exception as e:
             LOGGER(__name__).warning(
@@ -1787,106 +1795,51 @@ class Call:
 
                             from KHUSHI.utils.downloader import (
                                 download_audio_concurrent,
-                                fast_get_stream,
-                                invalidate_cached_stream,
+                                file_exists,
                             )
                             try:
-                                ap_file = await asyncio.wait_for(
-                                    fast_get_stream(ap_vidid), timeout=30
-                                )
-                            except Exception as _stream_err:
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Stream URL lookup failed for %s: %s",
-                                    ap_vidid,
-                                    _stream_err,
-                                )
-                                ap_file = None
-                            if (
-                                ap_file
-                                and not ap_file.startswith(("http://", "https://"))
-                                and not os.path.isfile(ap_file)
-                            ):
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Cached audio file is missing for vid=%s",
-                                    ap_vidid,
-                                )
-                                ap_file = None
-                            if not ap_file:
-                                try:
+                                ap_file = file_exists(ap_vidid)
+                                if not ap_file:
                                     ap_file = await asyncio.wait_for(
                                         download_audio_concurrent(ap_vidid),
                                         timeout=90,
                                     )
-                                except Exception as _download_err:
-                                    LOGGER(__name__).warning(
-                                        "[AUTOPLAY] Audio download failed for %s: %s",
-                                        ap_vidid,
-                                        _download_err,
-                                    )
+                            except Exception as _download_err:
+                                LOGGER(__name__).warning(
+                                    "[AUTOPLAY] Local audio preparation failed for %s: %s",
+                                    ap_vidid,
+                                    _download_err,
+                                )
+                                ap_file = None
+                            if (
+                                ap_file
+                                and (
+                                    not os.path.isfile(ap_file)
+                                    or os.path.getsize(ap_file) == 0
+                                )
+                            ):
+                                LOGGER(__name__).warning(
+                                    "[AUTOPLAY] Prepared audio file is missing or empty for vid=%s",
+                                    ap_vidid,
+                                )
+                                ap_file = None
                             if ap_file:
                                 ap_stream = dynamic_media_stream(
                                     path=ap_file, video=False
                                 )
                                 ap_played = False
-                                for _play_attempt in range(2):
-                                    try:
-                                        _stream_ended_ts[chat_id] = _time.monotonic()
-                                        await self._call_with_reconnect(
-                                            client, chat_id, "play", chat_id, ap_stream
-                                        )
-                                        ap_played = True
-                                        break
-                                    except Exception as _play_err:
-                                        LOGGER(__name__).warning(
-                                            "[AUTOPLAY] Stream start attempt %s failed for %s: %s",
-                                            _play_attempt + 1,
-                                            ap_vidid,
-                                            _play_err,
-                                        )
-                                        if _play_attempt == 0 and ap_file.startswith("http"):
-                                            try:
-                                                await invalidate_cached_stream(ap_vidid)
-                                                _fresh_file = await fast_get_stream(ap_vidid)
-                                                if (
-                                                    not _fresh_file
-                                                    or (
-                                                        not _fresh_file.startswith(("http://", "https://"))
-                                                        and not os.path.isfile(_fresh_file)
-                                                    )
-                                                ):
-                                                    break
-                                                ap_file = _fresh_file
-                                                ap_stream = dynamic_media_stream(
-                                                    path=ap_file, video=False
-                                                )
-                                            except Exception as _refresh_err:
-                                                LOGGER(__name__).warning(
-                                                    "[AUTOPLAY] URL refresh failed for %s: %s",
-                                                    ap_vidid,
-                                                    _refresh_err,
-                                                )
-
-                                if not ap_played and ap_file.startswith("http"):
-                                    try:
-                                        ap_file = await asyncio.wait_for(
-                                            download_audio_concurrent(ap_vidid),
-                                            timeout=90,
-                                        )
-                                        if ap_file and os.path.isfile(ap_file):
-                                            ap_stream = dynamic_media_stream(
-                                                path=ap_file, video=False
-                                            )
-                                            _stream_ended_ts[chat_id] = _time.monotonic()
-                                            await self._call_with_reconnect(
-                                                client, chat_id, "play", chat_id, ap_stream
-                                            )
-                                            ap_played = True
-                                    except Exception as _download_err:
-                                        LOGGER(__name__).warning(
-                                            "[AUTOPLAY] Local audio fallback failed for %s: %s",
-                                            ap_vidid,
-                                            _download_err,
-                                        )
+                                try:
+                                    _stream_ended_ts[chat_id] = _time.monotonic()
+                                    await self._call_with_reconnect(
+                                        client, chat_id, "play", chat_id, ap_stream
+                                    )
+                                    ap_played = True
+                                except Exception as _play_err:
+                                    LOGGER(__name__).warning(
+                                        "[AUTOPLAY] Local audio stream start failed for %s: %s",
+                                        ap_vidid,
+                                        _play_err,
+                                    )
 
                                 if not ap_played:
                                     await _clear_(chat_id)

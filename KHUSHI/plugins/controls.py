@@ -231,6 +231,7 @@ async def kskip(_, message: Message, lang, chat_id):
             message.chat.id,
             cap,
             InlineKeyboardMarkup(btn),
+            previous_message=popped.get("mystic") if popped else None,
         )
         if run:
             next_item["mystic"] = run
@@ -422,8 +423,6 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         from KHUSHI.plugins.queue import build_queue_text
         from KHUSHI.utils.inline.queue import queue_panel_markup
         from KHUSHI.utils.stream.message_replacer import replace_message
-        from KHUSHI.utils.raw_send import send_msg_invert_preview
-        from config import next_play_video
 
         check = db.get(chat_id)
         if not check:
@@ -523,18 +522,6 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         try:
             popped = check.pop(0)
             if popped:
-                _old_m = popped.get("mystic")
-                if _old_m and getattr(_old_m, "id", None) != getattr(query.message, "id", None):
-                    from KHUSHI.core.call import _finalize_mystic
-                    asyncio.create_task(
-                        _finalize_mystic(
-                            chat_id,
-                            _old_m,
-                            str(popped.get("dur", "")),
-                            completed=False,
-                            played=int(popped.get("played", 0) or 0),
-                        )
-                    )
                 await auto_clean(popped)
         except Exception:
             return await query.answer("ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ", show_alert=True)
@@ -553,8 +540,6 @@ async def admin_control_cb(client, query: CallbackQuery, _):
         await query.answer("ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
         try:
             from KHUSHI.utils.inline import stream_markup, stream_markup_timer
-            from KHUSHI.utils.raw_send import send_msg_invert_preview
-            from config import next_play_video
 
             raw_title = str(next_item.get("title", "Unknown")).title()
             next_title = html.escape(raw_title[:35] + ("..." if len(raw_title) > 35 else ""))
@@ -587,42 +572,30 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 f"└───────────────●"
                 f"</blockquote>"
             )
-            vid_url = next_play_video()
             markup_obj = InlineKeyboardMarkup(btn)
-            edited_ok = False
-            try:
-                from KHUSHI.plugins.start import _raw_edit
-                edited_ok = await _raw_edit(
-                    app, query.message.chat.id, query.message.id, new_cap, markup_obj, media_url=vid_url
-                )
-            except Exception:
-                edited_ok = False
-
-            if edited_ok:
-                next_item["mystic"] = query.message
+            old_mystic = popped.get("mystic") if popped else None
+            fresh_msg = await _notify_now_playing(
+                query.message.chat.id,
+                new_cap,
+                markup_obj,
+                previous_message=old_mystic,
+            )
+            if fresh_msg:
+                next_item["mystic"] = fresh_msg
                 next_item["markup"] = "stream"
-            else:
+
+            if (
+                query.message
+                and (
+                    not old_mystic
+                    or getattr(query.message, "id", None)
+                    != getattr(old_mystic, "id", None)
+                )
+            ):
                 try:
                     await query.message.delete()
                 except Exception:
                     pass
-                fresh_msg = await send_msg_invert_preview(
-                    app,
-                    query.message.chat.id,
-                    f'<a href="{vid_url}">\u200c</a>{new_cap}',
-                    markup_obj,
-                )
-                if not fresh_msg:
-                    fresh_msg = await app.send_message(
-                        query.message.chat.id,
-                        new_cap,
-                        reply_markup=markup_obj,
-                        parse_mode=ParseMode.HTML,
-                        disable_web_page_preview=True,
-                    )
-                if fresh_msg:
-                    next_item["mystic"] = fresh_msg
-                    next_item["markup"] = "stream"
         except Exception:
             pass
 

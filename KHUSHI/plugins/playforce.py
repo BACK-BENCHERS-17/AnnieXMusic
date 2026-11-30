@@ -9,7 +9,7 @@ from pyrogram.types import InlineKeyboardMarkup, Message
 
 from strings import get_string
 from KHUSHI import YouTube, app
-from KHUSHI.core.call import JARVIS, _start_progress_timer
+from KHUSHI.core.call import JARVIS, _notify_now_playing, _start_progress_timer
 from KHUSHI.misc import SUDOERS, db
 from KHUSHI.utils.database import (
     get_lang,
@@ -158,6 +158,7 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
 
     if is_active:
         old_queue = db.get(chat_id, [])
+        old_mystic = old_queue[0].get("mystic") if old_queue and isinstance(old_queue[0], dict) else None
         for item in old_queue:
             try:
                 await auto_clean(item)
@@ -185,21 +186,12 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
             f"└──────────────────●"
             f"</blockquote>"
         )
-        try:
-            from KHUSHI.utils.raw_send import send_msg_invert_preview
-            from config import next_play_video
-            invert_text = f'<a href="{next_play_video()}">\u200c</a>{caption}'
-            run = await send_msg_invert_preview(app, chat_id, invert_text, InlineKeyboardMarkup(button))
-            if not run:
-                raise Exception("invert failed")
-        except Exception:
-            run = await app.send_message(
-                chat_id,
-                text=caption,
-                reply_markup=InlineKeyboardMarkup(button),
-                parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
-            )
+        run = await _notify_now_playing(
+            chat_id,
+            caption,
+            InlineKeyboardMarkup(button),
+            previous_message=old_mystic,
+        )
 
         if db.get(chat_id):
             db[chat_id][0]["mystic"] = run
@@ -247,21 +239,9 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
             f"└──────────────────●"
             f"</blockquote>"
         )
-        try:
-            from KHUSHI.utils.raw_send import send_msg_invert_preview
-            from config import next_play_video
-            invert_text = f'<a href="{next_play_video()}">\u200c</a>{caption}'
-            run = await send_msg_invert_preview(app, chat_id, invert_text, InlineKeyboardMarkup(button))
-            if not run:
-                raise Exception("invert failed")
-        except Exception:
-            run = await app.send_message(
-                chat_id,
-                text=caption,
-                reply_markup=InlineKeyboardMarkup(button),
-                parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
-            )
+        run = await _notify_now_playing(
+            chat_id, caption, InlineKeyboardMarkup(button)
+        )
 
         if db.get(chat_id):
             db[chat_id][0]["mystic"] = run

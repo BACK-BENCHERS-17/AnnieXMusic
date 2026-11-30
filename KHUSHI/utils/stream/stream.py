@@ -10,7 +10,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 import config
 from KHUSHI import Carbon, YouTube, app
-from KHUSHI.core.call import JARVIS
+from KHUSHI.core.call import JARVIS, _notify_now_playing
 from KHUSHI.misc import db
 from KHUSHI.utils.content_filter import is_bad_text
 from KHUSHI.utils.database import add_active_video_chat, is_active_chat, is_autoplay, is_content_guard_on, is_global_nsfw_off, is_thumb_enabled
@@ -35,6 +35,7 @@ async def _send_stream_msg(
     caption: str,
     reply_markup,
     has_spoiler: bool = False,
+    now_playing: bool = False,
 ) -> object:
     """
     Send a 'Now Playing' notification with a video preview ABOVE the text.
@@ -42,9 +43,15 @@ async def _send_stream_msg(
     The still-image thumbnail route is intentionally disabled. Telegram receives
     an mp4 anchor link instead, so the preview plays as video and not as a photo.
     """
+    if now_playing:
+        return await _notify_now_playing(
+            original_chat_id,
+            caption,
+            reply_markup,
+        )
+
     from KHUSHI.utils.raw_send import send_msg_invert_preview
     from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
-
     invert_text = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{caption}'
     try:
         result = await send_msg_invert_preview(app, original_chat_id, invert_text, reply_markup)
@@ -266,6 +273,7 @@ async def stream(
                     ),
                     reply_markup=InlineKeyboardMarkup(button),
                     has_spoiler=True,
+                    now_playing=True,
                 )
                 if db.get(chat_id):
                     db[chat_id][0]["mystic"] = run
@@ -376,6 +384,7 @@ async def stream(
                 ),
                 reply_markup=InlineKeyboardMarkup(button),
                 has_spoiler=True,
+                now_playing=True,
             )
             if db.get(chat_id):
                 db[chat_id][0]["mystic"] = run
@@ -433,6 +442,7 @@ async def stream(
                 ),
                 reply_markup=InlineKeyboardMarkup(button),
                 has_spoiler=True,
+                now_playing=True,
             )
             if db.get(chat_id):
                 db[chat_id][0]["mystic"] = run
@@ -491,6 +501,7 @@ async def stream(
                 caption=_["stream_1"].format(link, title[:23], duration_min, user_name),
                 reply_markup=InlineKeyboardMarkup(button),
                 has_spoiler=True,
+                now_playing=True,
             )
             if db.get(chat_id):
                 db[chat_id][0]["mystic"] = run
@@ -578,6 +589,7 @@ async def stream(
                 ),
                 reply_markup=InlineKeyboardMarkup(button),
                 has_spoiler=True,
+                now_playing=True,
             )
             if db.get(chat_id):
                 db[chat_id][0]["mystic"] = run
@@ -633,6 +645,7 @@ async def stream(
                 caption=_["stream_2"].format(user_name),
                 reply_markup=InlineKeyboardMarkup(button),
                 has_spoiler=True,
+                now_playing=True,
             )
             if db.get(chat_id):
                 db[chat_id][0]["mystic"] = run
