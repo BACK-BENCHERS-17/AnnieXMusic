@@ -19,7 +19,7 @@ BILLI_LOGO = (
     '<emoji id="5211009208064953810">🔤</emoji>'
     '<emoji id="5211032856154885824">🔤</emoji>'
 )
-BILLI_BRAND = f"{BILLI_LOGO} {_STAR} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> {_STAR}"
+BILLI_BRAND = BILLI_LOGO
 _HELP_HEADER = f"<blockquote>{BILLI_LOGO}</blockquote>\n"
 _HELP_FOOTER = (
     '\n<blockquote>ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
