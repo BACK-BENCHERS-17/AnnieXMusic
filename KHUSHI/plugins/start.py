@@ -84,7 +84,7 @@ START_TEXT = (
 GROUP_START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼─── ⏤‌‌●\n"
     "┆◍ ʜᴇʏ :- {mention}\n"
-    f"┆{_SPARKLE} ɪ ᴀᴍ ˹ {_BRAND} ˼♪ {_MUSIC}\n"
+    f"┆˹ {_BRAND} ˼\n"
     "└──────────────────────●</blockquote>\n"
     f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
     f"{_HEART} ᴜᴘᴛɪᴍᴇ: <code>{{uptime}}</code>\n"

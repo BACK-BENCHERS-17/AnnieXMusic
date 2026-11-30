@@ -421,6 +421,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
     elif action in ("Queue", "QueueRefresh"):
         from KHUSHI.plugins.queue import build_queue_text
         from KHUSHI.utils.inline.queue import queue_panel_markup
+        from KHUSHI.utils.stream.message_replacer import replace_message
         from KHUSHI.utils.raw_send import send_msg_invert_preview
         from config import next_play_video
 
@@ -430,6 +431,20 @@ async def admin_control_cb(client, query: CallbackQuery, _):
 
         text, has_next = build_queue_text(chat_id)
         markup = queue_panel_markup(_, chat_id, has_next=has_next)
+
+        async def send_queue_panel():
+            res = await send_msg_invert_preview(
+                app,
+                query.message.chat.id,
+                f'<a href="{next_play_video()}">\u200c</a>{text}',
+                markup,
+            )
+            if res:
+                return res
+            return await query.message.reply_text(
+                text, reply_markup=markup, disable_web_page_preview=True
+            )
+
         if action == "QueueRefresh":
             await query.answer("ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
             edited = False
@@ -451,16 +466,24 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 except MessageNotModified:
                     pass
                 except Exception:
-                    await send_msg_invert_preview(
-                        app, query.message.chat.id, f'<a href="{next_play_video()}">\u200c</a>{text}', markup
+                    await replace_message(
+                        query.message.chat.id,
+                        "queue",
+                        send_queue_panel,
+                        text,
+                        reply_markup=markup,
+                        disable_web_page_preview=True,
                     )
         else:
             await query.answer()
-            res = await send_msg_invert_preview(
-                app, query.message.chat.id, f'<a href="{next_play_video()}">\u200c</a>{text}', markup
+            await replace_message(
+                query.message.chat.id,
+                "queue",
+                send_queue_panel,
+                text,
+                reply_markup=markup,
+                disable_web_page_preview=True,
             )
-            if not res:
-                await query.message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)
 
     elif action == "Shuffle":
         check = db.get(chat_id)

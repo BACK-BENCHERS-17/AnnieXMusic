@@ -28,6 +28,7 @@ from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.downloader import _trigger_bg_cache, extract_video_id
 from KHUSHI.utils.inline import aq_markup, speed_markup, stream_markup, stream_markup_timer
 from KHUSHI.utils.stream.queue import put_queue
+from KHUSHI.utils.stream.message_replacer import replace_message
 from KHUSHI.utils.thumbnails import get_thumb
 from config import AYU, BANNED_USERS, BOT_USERNAME, DURATION_LIMIT, OWNER_ID, START_IMGS, SUPPORT_CHAT, adminlist
 from KHUSHI.utils.security import check_and_alert
@@ -114,9 +115,17 @@ async def _send_stream_msg(
     )
     branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{queue_caption}"
     try:
-        return await app.send_message(
+        return await replace_message(
             chat_id,
-            text=branded_caption,
+            "queue",
+            lambda: app.send_message(
+                chat_id,
+                text=branded_caption,
+                reply_markup=reply_markup,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            ),
+            branded_caption,
             reply_markup=reply_markup,
             parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,

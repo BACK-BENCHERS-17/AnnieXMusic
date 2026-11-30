@@ -244,12 +244,12 @@ def _bump_stream_gen(chat_id: int) -> int:
     _chat_stream_gen[chat_id] = gen
     return gen
 
-# ── StreamEnded debounce — prevent double-fire for video streams ──────────────
-# Video streams fire StreamEnded for BOTH audio AND video; the second fire
-# would call play() again and incorrectly pop the newly-started song.
+# ── StreamEnded debounce — prevent duplicate and stale stream events ──────────
 import time as _time
-_stream_ended_ts: dict[int, float] = {}  # chat_id → last-handled monotonic time
-_STREAM_END_DEBOUNCE = 4.0               # seconds to ignore duplicate events
+_stream_ended_ts: dict[int, float] = {}  # chat_id → last stream start/reset time
+_last_stream_end_event_ts: dict[int, float] = {}
+_STREAM_START_GUARD = 1.0
+_STREAM_END_DEBOUNCE = 2.0
 
 
 def _cancel_progress_timer(chat_id: int) -> None:
@@ -514,7 +514,7 @@ def _clean_song_title(title: str) -> str:
 def _extract_artist(title: str) -> tuple:
     """Extract (clean_title, artist) from common song title patterns."""
     import re as _re
-    raw = str(title or "").strip()
+    raw = _clean_song_title(title)
     for sep in [" - ", " – ", " — ", " | ", " I "]:
         if sep in raw:
             parts = raw.split(sep, 1)
@@ -1678,12 +1678,13 @@ class Call:
             else:
                 loop = loop - 1
                 await set_loop(chat_id, loop)
+                if check and isinstance(check[0], dict):
+                    check[0].pop("_resume_attempts", None)
             await auto_clean(popped)
             if not check:
                 # ── Autoplay: find & play a fresh related song (never repeat same song) ──
                 if popped and await is_autoplay(chat_id):
                     try:
-                        import random as _random
                         last_title = popped.get("title", "")
                         last_vidid = popped.get("vidid", "")
                         original_chat_id = popped.get("chat_id", chat_id)
@@ -1708,43 +1709,26 @@ class Call:
                         _ap_skip_kw = _RECO_SKIP_KW | {
                             "part 1", "part 2", "part-1", "part-2",
                             "vol.", "vol ", "jhankar", "female version",
-                            "male version", "reprise", "acoustic", "lyrical",
+                            "male version", "reprise", "acoustic",
                         }
 
                         def _is_single_song(title: str, dur_secs: int) -> bool:
                             tl = title.lower()
-                            for kw in _ap_skip_kw:
-                                if kw in tl:
-                                    return False
-                            return 60 <= dur_secs <= 540  # 1–9 minutes
+                            return (
+                                60 <= dur_secs <= min(600, _cfg.DURATION_LIMIT)
+                                and not any(kw in tl for kw in _ap_skip_kw)
+                            )
 
                         clean_seed, artist_seed = _extract_artist(last_title)
-                        tl_low = (last_title or "").lower()
-                        if any(w in tl_low for w in _PUNJABI_KEYWORDS):
-                            mood_queries = ["latest punjabi hit songs", "new punjabi songs audio", "top punjabi romantic songs"]
-                        elif any(w in tl_low for w in _HIPHOP_KEYWORDS):
-                            mood_queries = ["indian hip hop hit songs", "desi rap new songs", "hindi rap hit audio"]
-                        elif any(w in tl_low for w in _PARTY_KEYWORDS):
-                            mood_queries = ["bollywood party hit songs", "latest hindi dance songs", "new bollywood club songs"]
-                        elif any(w in tl_low for w in _SAD_KEYWORDS):
-                            mood_queries = ["arijit singh sad hit songs", "hindi soulful hit songs", "bollywood romantic sad songs"]
-                        else:
-                            mood_queries = [
-                                "latest bollywood romantic songs",
-                                "arijit singh hit songs audio",
-                                "hindi trending songs 2025 audio",
-                                "atif aslam hit songs audio",
-                            ]
-
                         query_pool: list[str] = []
-                        if artist_seed and len(artist_seed) >= 3:
-                            query_pool.append(f"{artist_seed} hit song audio")
-                            query_pool.append(f"{artist_seed} top songs")
-                        related_seeds = _pick_related_songs(last_title, 2)
-                        for rs in related_seeds:
-                            query_pool.append(f"{rs} official audio")
-                        _random.shuffle(mood_queries)
-                        query_pool.extend(mood_queries[:2])
+                        if clean_seed and artist_seed:
+                            query_pool.append(f"songs like {clean_seed} by {artist_seed}")
+                        if clean_seed:
+                            query_pool.append(f"songs similar to {clean_seed}")
+                        if artist_seed:
+                            query_pool.append(f"{artist_seed} popular songs audio")
+                        if not query_pool and last_title:
+                            query_pool.append(f"{last_title} songs")
 
                         try:
                             from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient as _CFYT
@@ -1753,7 +1737,7 @@ class Call:
                             _cf_ap = None
 
                         all_candidates: list = []
-                        for _query in query_pool[:4]:
+                        for _query in query_pool[:3]:
                             try:
                                 if _cf_ap and _cf_ap.is_configured:
                                     _cf_res = await asyncio.wait_for(_cf_ap.search(_query, limit=12), timeout=6)
@@ -1781,10 +1765,7 @@ class Call:
                             seen_ids.add(_vid)
                             unique_candidates.append(_item)
 
-                        _random.shuffle(unique_candidates)
-
                         chosen = None
-                        fallback = None
                         for item in unique_candidates:
                             dur_raw = item.get("duration") or ""
                             ititle = item.get("title", "")
@@ -1794,15 +1775,9 @@ class Call:
                                 dur_s = _tts(dur_raw)
                             except Exception:
                                 dur_s = 0
-                            if dur_s > _cfg.DURATION_LIMIT:
-                                continue
                             if _is_single_song(ititle, dur_s):
                                 chosen = item
                                 break
-                            elif fallback is None and 60 <= dur_s <= 600:
-                                fallback = item
-                        if not chosen:
-                            chosen = fallback
 
                         if chosen:
                             ap_vidid = chosen.get("id")
@@ -1810,29 +1785,108 @@ class Call:
                             ap_dur = chosen.get("duration") or "Unknown"
                             ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
 
-                            from KHUSHI.utils.downloader import fast_get_stream
-                            ap_file = await fast_get_stream(ap_vidid)
+                            from KHUSHI.utils.downloader import (
+                                download_audio_concurrent,
+                                fast_get_stream,
+                                invalidate_cached_stream,
+                            )
+                            try:
+                                ap_file = await asyncio.wait_for(
+                                    fast_get_stream(ap_vidid), timeout=30
+                                )
+                            except Exception as _stream_err:
+                                LOGGER(__name__).warning(
+                                    "[AUTOPLAY] Stream URL lookup failed for %s: %s",
+                                    ap_vidid,
+                                    _stream_err,
+                                )
+                                ap_file = None
+                            if (
+                                ap_file
+                                and not ap_file.startswith(("http://", "https://"))
+                                and not os.path.isfile(ap_file)
+                            ):
+                                LOGGER(__name__).warning(
+                                    "[AUTOPLAY] Cached audio file is missing for vid=%s",
+                                    ap_vidid,
+                                )
+                                ap_file = None
+                            if not ap_file:
+                                try:
+                                    ap_file = await asyncio.wait_for(
+                                        download_audio_concurrent(ap_vidid),
+                                        timeout=90,
+                                    )
+                                except Exception as _download_err:
+                                    LOGGER(__name__).warning(
+                                        "[AUTOPLAY] Audio download failed for %s: %s",
+                                        ap_vidid,
+                                        _download_err,
+                                    )
                             if ap_file:
                                 ap_stream = dynamic_media_stream(
                                     path=ap_file, video=False
                                 )
                                 ap_played = False
-                                client = await self._ensure_connected(client)
-                                try:
-                                    _stream_ended_ts[chat_id] = _time.monotonic()
-                                    await client.play(chat_id, ap_stream)
-                                    ap_played = True
-                                except MTProtoClientNotConnected:
+                                for _play_attempt in range(2):
                                     try:
-                                        client = await self._ensure_connected(client, force_recreate=True)
-                                        await asyncio.sleep(0.5)
                                         _stream_ended_ts[chat_id] = _time.monotonic()
-                                        await client.play(chat_id, ap_stream)
+                                        await self._call_with_reconnect(
+                                            client, chat_id, "play", chat_id, ap_stream
+                                        )
                                         ap_played = True
-                                    except Exception as _play_err2:
-                                        LOGGER(__name__).warning(f"Autoplay reconnect play error: {_play_err2}")
-                                except Exception as _play_err:
-                                    LOGGER(__name__).warning(f"Autoplay client.play error: {_play_err}")
+                                        break
+                                    except Exception as _play_err:
+                                        LOGGER(__name__).warning(
+                                            "[AUTOPLAY] Stream start attempt %s failed for %s: %s",
+                                            _play_attempt + 1,
+                                            ap_vidid,
+                                            _play_err,
+                                        )
+                                        if _play_attempt == 0 and ap_file.startswith("http"):
+                                            try:
+                                                await invalidate_cached_stream(ap_vidid)
+                                                _fresh_file = await fast_get_stream(ap_vidid)
+                                                if (
+                                                    not _fresh_file
+                                                    or (
+                                                        not _fresh_file.startswith(("http://", "https://"))
+                                                        and not os.path.isfile(_fresh_file)
+                                                    )
+                                                ):
+                                                    break
+                                                ap_file = _fresh_file
+                                                ap_stream = dynamic_media_stream(
+                                                    path=ap_file, video=False
+                                                )
+                                            except Exception as _refresh_err:
+                                                LOGGER(__name__).warning(
+                                                    "[AUTOPLAY] URL refresh failed for %s: %s",
+                                                    ap_vidid,
+                                                    _refresh_err,
+                                                )
+
+                                if not ap_played and ap_file.startswith("http"):
+                                    try:
+                                        ap_file = await asyncio.wait_for(
+                                            download_audio_concurrent(ap_vidid),
+                                            timeout=90,
+                                        )
+                                        if ap_file and os.path.isfile(ap_file):
+                                            ap_stream = dynamic_media_stream(
+                                                path=ap_file, video=False
+                                            )
+                                            _stream_ended_ts[chat_id] = _time.monotonic()
+                                            await self._call_with_reconnect(
+                                                client, chat_id, "play", chat_id, ap_stream
+                                            )
+                                            ap_played = True
+                                    except Exception as _download_err:
+                                        LOGGER(__name__).warning(
+                                            "[AUTOPLAY] Local audio fallback failed for %s: %s",
+                                            ap_vidid,
+                                            _download_err,
+                                        )
 
                                 if not ap_played:
                                     await _clear_(chat_id)
@@ -2496,17 +2550,21 @@ class Call:
                     chat_id = update.chat_id
                     # Handle both AUDIO and VIDEO stream endings
                     if update.stream_type in (StreamEnded.Type.AUDIO, StreamEnded.Type.VIDEO):
-                        # ── Debounce: video streams fire StreamEnded for BOTH
-                        # audio AND video. Ignore duplicate events within the
-                        # debounce window so play() is only called once. ──────
+                        # Video streams can fire StreamEnded for audio and video.
                         _now = _time.monotonic()
-                        _last = _stream_ended_ts.get(chat_id, 0.0)
+                        _started = _stream_ended_ts.get(chat_id, 0.0)
+                        if _now - _started < _STREAM_START_GUARD:
+                            LOGGER(__name__).debug(
+                                f"[StreamEnded] ignored stale event after stream reset for chat={chat_id}"
+                            )
+                            return
+                        _last = _last_stream_end_event_ts.get(chat_id, 0.0)
                         if _now - _last < _STREAM_END_DEBOUNCE:
                             LOGGER(__name__).debug(
                                 f"[StreamEnded] debounce skipped duplicate for chat={chat_id}"
                             )
                             return
-                        _stream_ended_ts[chat_id] = _now
+                        _last_stream_end_event_ts[chat_id] = _now
 
                         try:
                             assistant = await group_assistant(self, chat_id)
@@ -2529,13 +2587,12 @@ class Call:
                             return
 
                         try:
-                            # Mid-song HTTP drop self-healing: if a track ended early well before duration,
-                            # refresh the stream URL and resume from the dropped timestamp once.
+                            # Refresh and resume an HTTP stream after an unexpected mid-track drop.
                             cur_q = db.get(chat_id)
                             if (
                                 cur_q
                                 and isinstance(cur_q[0], dict)
-                                and not cur_q[0].get("_resumed_drop")
+                                and int(cur_q[0].get("_resume_attempts", 0) or 0) < 2
                                 and str(cur_q[0].get("file", "")).startswith("http")
                                 and cur_q[0].get("vidid") not in ("telegram", "soundcloud", None, "")
                                 and int(cur_q[0].get("seconds", 0) or 0) >= 40
@@ -2543,7 +2600,6 @@ class Call:
                                 and await is_music_playing(chat_id)
                             ):
                                 _cur = cur_q[0]
-                                _cur["_resumed_drop"] = True
                                 _drop_pos = int(_cur.get("played", 0) or 0)
                                 _drop_vid = _cur.get("vidid")
                                 _drop_is_vid = str(_cur.get("streamtype", "audio")) == "video"
@@ -2551,13 +2607,29 @@ class Call:
                                     f"[StreamEnded] Premature drop at {_drop_pos}s/{_cur.get('seconds')}s "
                                     f"for chat={chat_id} vid={_drop_vid} — attempting auto-resume"
                                 )
-                                try:
-                                    from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
-                                    await invalidate_cached_stream(_drop_vid)
-                                    _fresh = await fast_get_stream(_drop_vid, video=_drop_is_vid)
-                                    if _fresh:
+                                from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
+                                for _attempt in range(
+                                    int(_cur.get("_resume_attempts", 0) or 0), 2
+                                ):
+                                    _cur["_resume_attempts"] = _attempt + 1
+                                    try:
+                                        if _attempt:
+                                            await asyncio.sleep(0.5)
+                                        await invalidate_cached_stream(_drop_vid)
+                                        _fresh = await fast_get_stream(
+                                            _drop_vid, video=_drop_is_vid
+                                        )
+                                        if not _fresh:
+                                            LOGGER(__name__).warning(
+                                                "[StreamEnded] No fresh stream URL for vid=%s",
+                                                _drop_vid,
+                                            )
+                                            continue
                                         _cur["file"] = _fresh
-                                        _dur_s = str(_cur.get("dur") or seconds_to_min(int(_cur.get("seconds", 0))))
+                                        _dur_s = str(
+                                            _cur.get("dur")
+                                            or seconds_to_min(int(_cur.get("seconds", 0)))
+                                        )
                                         await self.seek_stream(
                                             chat_id,
                                             _fresh,
@@ -2567,8 +2639,12 @@ class Call:
                                         )
                                         _start_progress_timer(chat_id)
                                         return
-                                except Exception as _rec_err:
-                                    LOGGER(__name__).warning(f"[StreamEnded] Auto-resume failed: {_rec_err}")
+                                    except Exception as _rec_err:
+                                        LOGGER(__name__).warning(
+                                            "[StreamEnded] Auto-resume attempt %s failed: %s",
+                                            _attempt + 1,
+                                            _rec_err,
+                                        )
 
                             await self.play(assistant, chat_id)
                         except Exception as _play_err:
