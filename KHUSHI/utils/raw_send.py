@@ -138,3 +138,70 @@ async def send_msg_invert_preview(
     except Exception as e:
         _log.error("[raw_send] Layer 4 (plain send_message) also failed for chat=%s: %s", chat_id, e)
         return None
+
+
+async def edit_msg_invert_preview(
+    client,
+    message,
+    text: str,
+    reply_markup=None,
+    preview_url: str = None,
+) -> bool:
+    """Edit a rich text/preview message in place without creating another chat post."""
+    has_media = bool(getattr(message, "photo", None) or getattr(message, "video", None))
+    payload = (
+        f'<a href="{preview_url}">\u200c</a>{text}'
+        if preview_url and not has_media
+        else text
+    )
+    try:
+        parser = html_mod.HTML(client)
+        parsed = await parser.parse(payload)
+        raw_markup = await reply_markup.write(client) if reply_markup else None
+        await client.invoke(
+            raw.functions.messages.EditMessage(
+                peer=await client.resolve_peer(message.chat.id),
+                id=message.id,
+                message=parsed["message"],
+                entities=parsed.get("entities") or [],
+                reply_markup=raw_markup,
+                no_webpage=not bool(preview_url and not has_media),
+                invert_media=bool(preview_url and not has_media),
+            )
+        )
+        return True
+    except Exception as e:
+        if "MESSAGE_NOT_MODIFIED" in str(e):
+            return True
+        _log.warning(
+            "[raw_send] In-place edit failed for chat=%s message=%s: %s",
+            message.chat.id,
+            message.id,
+            e,
+        )
+
+    try:
+        if has_media:
+            await message.edit_caption(
+                text,
+                reply_markup=reply_markup,
+                parse_mode=ParseMode.HTML,
+            )
+        else:
+            await message.edit_text(
+                payload,
+                reply_markup=reply_markup,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=not bool(preview_url),
+            )
+        return True
+    except Exception as e:
+        if "MESSAGE_NOT_MODIFIED" in str(e):
+            return True
+        _log.warning(
+            "[raw_send] Fallback edit failed for chat=%s message=%s: %s",
+            message.chat.id,
+            message.id,
+            e,
+        )
+        return False

@@ -1,5 +1,6 @@
 import asyncio
 import gc
+import html
 import os
 from datetime import datetime, timedelta
 from typing import Union
@@ -36,7 +37,7 @@ from pytgcalls.exceptions import NoActiveGroupCall, MTProtoClientNotConnected
 from pytgcalls.types import AudioQuality, ChatUpdate, MediaStream, StreamEnded, Update, VideoQuality
 
 import config
-from strings import get_string
+from strings import get_string, helpers
 from KHUSHI import LOGGER, YouTube, app
 from KHUSHI.misc import db
 from KHUSHI.utils.cookie_handler import COOKIE_PATH
@@ -59,7 +60,9 @@ from KHUSHI.utils.exceptions import AssistantErr
 from KHUSHI.utils.formatters import check_duration, seconds_to_min, speed_converter
 
 
-_BRAND = ""
+_BRAND = helpers.BILLI_BRAND
+_now_playing_messages: dict[int, tuple[object, str | None]] = {}
+_now_playing_locks: dict[int, asyncio.Lock] = {}
 
 
 def _ui_panel(title: str, rows: list, *, expandable: bool = False) -> str:
@@ -68,15 +71,21 @@ def _ui_panel(title: str, rows: list, *, expandable: bool = False) -> str:
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     tag = "blockquote expandable" if expandable else "blockquote"
     return f"<{tag}>{body}</{tag}>"
+
+
 from KHUSHI.utils.prefetch import trigger_prefetch, cancel_prefetch
 from KHUSHI.utils.inline import ICONS, stream_markup, stream_markup_timer, add_to_channel_markup, InlineKeyboardButton as StyledBtn
 from KHUSHI.utils.stream.autoclear import auto_clean
 from KHUSHI.utils.thumbnails import get_thumb
 from KHUSHI.utils.errors import capture_internal_err, send_large_error
-from KHUSHI.utils.raw_send import send_msg_invert_preview
+from KHUSHI.utils.raw_send import edit_msg_invert_preview, send_msg_invert_preview
 
 # Default static video (first entry of PLAY_VID_URLS) + round-robin rotation.
 THUMB_OFF_VIDEO_URL = config.PLAY_VID_URLS[0]
+
+
+def _branded_status(text: str) -> str:
+    return f"<blockquote>{_BRAND}</blockquote>\n<blockquote>{html.escape(str(text))}</blockquote>"
 
 
 async def _notify_now_playing(
@@ -85,24 +94,47 @@ async def _notify_now_playing(
     markup,
     photo=None,
 ) -> object:
-    """Send a 'Now Playing' notification rotating across PLAY_VID_URLS."""
-    vid_url = config.next_play_video()
-    invert_text = f'<a href="{vid_url}">\u200c</a>{caption}'
-    result = await send_msg_invert_preview(app, chat_id, invert_text, markup)
-    if result:
-        return result
+    """Keep one rich Now Playing post per group and edit it as tracks change."""
+    branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{caption}" if _BRAND else caption
+    lock = _now_playing_locks.setdefault(chat_id, asyncio.Lock())
+    async with lock:
+        cached = _now_playing_messages.get(chat_id)
+        if cached:
+            message, preview_url = cached
+            if await edit_msg_invert_preview(
+                app, message, branded_caption, markup, preview_url=preview_url
+            ):
+                return message
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            _now_playing_messages.pop(chat_id, None)
 
-    # Final fallback: plain message
-    try:
-        return await app.send_message(
-            chat_id,
-            text=caption,
-            reply_markup=markup,
-            parse_mode=ParseMode.HTML,
-            disable_web_page_preview=True,
+        vid_url = config.next_play_video()
+        payload = (
+            f'<a href="{vid_url}">\u200c</a>{branded_caption}'
+            if vid_url
+            else branded_caption
         )
-    except Exception:
-        return None
+        try:
+            result = await send_msg_invert_preview(app, chat_id, payload, markup)
+            if not result:
+                result = await app.send_message(
+                    chat_id,
+                    text=branded_caption,
+                    reply_markup=markup,
+                    parse_mode=ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
+            if result:
+                _now_playing_messages[chat_id] = (result, vid_url)
+            return result
+        except Exception as e:
+            LOGGER(__name__).warning(
+                f"[notify] now-playing message failed for chat={chat_id}: {e}"
+            )
+            return None
 
 autoend = {}
 counter = {}
@@ -248,8 +280,10 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
     TICK = 5
+    UI_UPDATE_INTERVAL = 30
     await asyncio.sleep(3)
     last_tick = _time.monotonic()
+    last_ui_update = last_tick
     while True:
         await asyncio.sleep(TICK)
         try:
@@ -324,6 +358,8 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
 
             if not mystic:
                 continue
+            if now - last_ui_update < UI_UPDATE_INTERVAL:
+                continue
 
             lang = await get_lang(chat_id)
             _ = get_string(lang)
@@ -332,6 +368,7 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
             btn = stream_markup_timer(_, chat_id, played_min, dur_str, autoplay_on=ap_on)
             try:
                 await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+                last_ui_update = now
             except Exception:
                 pass
         except asyncio.CancelledError:
@@ -774,7 +811,7 @@ class Call:
         old_dur = cur[0].get("dur", "") if cur else ""
         await _clear_(chat_id)
         _bump_stream_gen(chat_id)
-        asyncio.create_task(_finalize_mystic(chat_id, old_mystic, old_dur, completed=False))
+        await _finalize_mystic(chat_id, old_mystic, old_dur, completed=False)
         try:
             await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
         except Exception:
@@ -816,11 +853,11 @@ class Call:
 
         _cancel_progress_timer(chat_id)
         _bump_stream_gen(chat_id)
+        old_mystic = None
         try:
             check = db.get(chat_id)
             if check:
                 old_mystic = check[0].get("mystic")
-                asyncio.create_task(_finalize_mystic(chat_id, old_mystic, completed=False))
                 check.pop(0)
         except (IndexError, KeyError):
             pass
@@ -833,6 +870,7 @@ class Call:
                 await assistant.pause(chat_id)
             except Exception:
                 pass
+        await _finalize_mystic(chat_id, old_mystic, completed=False)
         cancel_prefetch(chat_id)
         db[chat_id] = []
 
@@ -1627,7 +1665,7 @@ class Call:
                             _th.append(_p_key)
                             if len(_th) > 35:
                                 _th.pop(0)
-                    if popped.get("mystic"):
+                    if popped.get("mystic") and not check and not await is_autoplay(chat_id):
                         asyncio.create_task(
                             _finalize_mystic(
                                 chat_id,
@@ -2043,7 +2081,12 @@ class Call:
                     except Exception:
                         pass
                     self.active_calls.discard(chat_id)
-                    return await app.send_message(original_chat_id, text=_["call_6"])
+                    return await app.send_message(
+                        original_chat_id,
+                        text=_branded_status(_["call_6"]),
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
 
                 stream = dynamic_media_stream(path=link, video=video)
                 try:
@@ -2056,7 +2099,12 @@ class Call:
                     except Exception:
                         pass
                     self.active_calls.discard(chat_id)
-                    return await app.send_message(original_chat_id, text=_["call_6"])
+                    return await app.send_message(
+                        original_chat_id,
+                        text=_branded_status(_["call_6"]),
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
 
                 button = stream_markup(_, chat_id, autoplay_on=await is_autoplay(chat_id))
                 _cap = _["stream_1"].format(
@@ -2080,7 +2128,12 @@ class Call:
                 _start_progress_timer(chat_id)
 
             elif "vid_" in queued:
-                mystic = await app.send_message(original_chat_id, _["call_7"])
+                mystic = await app.send_message(
+                    original_chat_id,
+                    _branded_status(_["call_7"]),
+                    parse_mode=ParseMode.HTML,
+                    disable_web_page_preview=True,
+                )
                 file_path = None
                 try:
                     from KHUSHI.utils.downloader import fast_get_stream
@@ -2114,10 +2167,17 @@ class Call:
                     self.active_calls.discard(chat_id)
                     try:
                         return await mystic.edit_text(
-                            _["call_6"], disable_web_page_preview=True
+                            _branded_status(_["call_6"]),
+                            parse_mode=ParseMode.HTML,
+                            disable_web_page_preview=True,
                         )
                     except Exception:
-                        return await app.send_message(original_chat_id, text=_["call_6"])
+                        return await app.send_message(
+                            original_chat_id,
+                            text=_branded_status(_["call_6"]),
+                            parse_mode=ParseMode.HTML,
+                            disable_web_page_preview=True,
+                        )
 
                 stream = dynamic_media_stream(path=file_path, video=video)
                 try:
@@ -2135,7 +2195,12 @@ class Call:
                         await mystic.delete()
                     except Exception:
                         pass
-                    return await app.send_message(original_chat_id, text=_["call_6"])
+                    return await app.send_message(
+                        original_chat_id,
+                        text=_branded_status(_["call_6"]),
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
                 self.active_calls.add(chat_id)
                 trigger_prefetch(chat_id)
 
@@ -2177,7 +2242,12 @@ class Call:
                     except Exception:
                         pass
                     self.active_calls.discard(chat_id)
-                    return await app.send_message(original_chat_id, text=_["call_6"])
+                    return await app.send_message(
+                        original_chat_id,
+                        text=_branded_status(_["call_6"]),
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
                 self.active_calls.add(chat_id)
 
                 button = stream_markup(_, chat_id, autoplay_on=await is_autoplay(chat_id))
@@ -2221,7 +2291,12 @@ class Call:
                     except Exception:
                         pass
                     self.active_calls.discard(chat_id)
-                    return await app.send_message(original_chat_id, text=_["call_6"])
+                    return await app.send_message(
+                        original_chat_id,
+                        text=_branded_status(_["call_6"]),
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
                 self.active_calls.add(chat_id)
 
                 # Pre-warm the next song in queue while this one plays

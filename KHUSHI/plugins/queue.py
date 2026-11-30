@@ -4,16 +4,16 @@ import html
 from typing import Tuple
 
 from pyrogram import filters
+from pyrogram.enums import ParseMode
 from pyrogram.types import Message
 
-from KHUSHI import app
 from KHUSHI.misc import db
 from KHUSHI.utils import seconds_to_min
 from KHUSHI.utils.database import get_cmode, get_lang, is_active_chat
 from KHUSHI.utils.inline.play import _progress_bar
 from KHUSHI.utils.inline.queue import queue_panel_markup
 from config import BANNED_USERS
-from strings import get_string
+from strings import get_string, helpers
 
 _E = {
     "fire": '<emoji id="5042225965518816316">❤️\u200d🔥</emoji>',
@@ -34,7 +34,11 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
     """Build formatted HTML text for the active queue and whether queued tracks follow."""
     q = db.get(chat_id)
     if not q:
-        return f"<blockquote>{_E['zap']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ.</blockquote>", False
+        return (
+            f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+            f"<blockquote>{_E['zap']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ.</blockquote>",
+            False,
+        )
 
     now = q[0]
     raw_title = str(now.get("title", "Unknown")).title()
@@ -82,7 +86,7 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
             text += f"┆{_E['star']} <i>+ {len(q) - 8} ᴍᴏʀᴇ ɪɴ ǫᴜᴇᴜᴇ</i>\n"
         text += "└───────────────●</blockquote>"
 
-    return text, has_next
+    return f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n{text}", has_next
 
 
 @app.on_message(
@@ -99,33 +103,35 @@ async def kqueue(_, message: Message):
         chat_id = await get_cmode(message.chat.id)
         if not chat_id:
             return await message.reply_text(
-                f"<blockquote>{_E['warn']} ᴄʜᴀɴɴᴇʟ ᴘʟᴀʏ ɴᴏᴛ ꜱᴇᴛ.</blockquote>"
+                f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+                f"<blockquote>{_E['warn']} ᴄʜᴀɴɴᴇʟ ᴘʟᴀʏ ɴᴏᴛ ꜱᴇᴛ.</blockquote>",
+                parse_mode=ParseMode.HTML,
             )
     else:
         chat_id = message.chat.id
 
     if not await is_active_chat(chat_id):
         return await message.reply_text(
-            f"<blockquote>{_E['warn']} ʙᴏᴛ ɪꜱ ɴᴏᴛ ᴀᴄᴛɪᴠᴇ ɪɴ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ.</blockquote>"
+            f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+            f"<blockquote>{_E['warn']} ʙᴏᴛ ɪꜱ ɴᴏᴛ ᴀᴄᴛɪᴠᴇ ɪɴ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ.</blockquote>",
+            parse_mode=ParseMode.HTML,
         )
 
     q = db.get(chat_id)
     if not q:
         return await message.reply_text(
-            f"<blockquote>{_E['zap']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ.</blockquote>"
+            f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+            f"<blockquote>{_E['zap']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ.</blockquote>",
+            parse_mode=ParseMode.HTML,
         )
 
     text, has_next = build_queue_text(chat_id)
     lang = await get_lang(message.chat.id)
     _ = get_string(lang)
     markup = queue_panel_markup(_, chat_id, has_next=has_next)
-    from KHUSHI.utils.raw_send import send_msg_invert_preview
-    from config import next_play_video
-    res = await send_msg_invert_preview(
-        app,
-        message.chat.id,
-        f'<a href="{next_play_video()}">\u200c</a>{text}',
-        markup,
+    await message.reply_text(
+        text,
+        reply_markup=markup,
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
     )
-    if not res:
-        await message.reply_text(text, reply_markup=markup, disable_web_page_preview=True)

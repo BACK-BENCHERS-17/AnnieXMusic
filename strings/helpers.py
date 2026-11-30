@@ -11,7 +11,15 @@ _CROWN   = '<emoji id="5039727497143387500">👑</emoji>'
 _SEARCH  = '<emoji id="5972072533833289156">🔍</emoji>'
 _GIFT    = '<emoji id="5409029744693897259">🎁</emoji>'
 
-BILLI_BRAND = f"{_STAR} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> {_STAR}"
+BILLI_LOGO = (
+    '<emoji id="5042192219960771668">🧸</emoji>'
+    '<emoji id="5213400521301313365">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+)
+BILLI_BRAND = f"{BILLI_LOGO} {_STAR} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> {_STAR}"
 _BRAND_HEADER = f"<blockquote>{BILLI_BRAND}</blockquote>\n"
 
 HELP_1 = _BRAND_HEADER + f"""

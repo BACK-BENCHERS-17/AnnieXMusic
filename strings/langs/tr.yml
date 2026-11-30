@@ -98,7 +98,7 @@ start_4 : "🎄 <b>Süper grup gerekiyor</b> 🎄\n\nLütfen <b>grubunuzu</b> <b
 start_5 : "<b>↝ Kara Listeye Alınmış Sohbet ↜</b>\n\nBu sohbet, {0} veritabanında kara listeye alınmış.\n<a href=\"{1}\">Sudo kullanıcısına</a> kara listeden çıkarılması için başvurun veya <a href=\"{2}\">destek sohbetine</a> gidin."
 start_6 : "😲 <b>Parça Bilgisi</b> 😲\n\n📌 <b>Başlık :</b> {0}\n\n⏳ <b>Süre :</b> {1} dakika\n👀 <b>Görüntülenme :</b> <code>{2}</code>\n⏰ <b>Yayınlanma Tarihi :</b> {3}\n📎 <b>Kanal :</b> <a href=\"{4}\">{5}</a>\n\n<u><b>🥀 Arama motoru: {6}</b></u>"
 
-help_1 : "<blockquote>┌── ˹ <emoji id=\"5039827436737397847\">✨</emoji> <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> <emoji id=\"5039827436737397847\">✨</emoji> ˼ ──●\n┆Yardım almak istediğiniz kategoriyi seçin.</blockquote>\n<blockquote>Sorularınızı <a href=\"{0}\">destek sohbetinde</a> sorabilirsiniz.\n\nTüm komutlar şu şekilde kullanılabilir: <code>/</code></blockquote>"
+help_1 : "<blockquote>┌── ˹ <emoji id=\"5042192219960771668\">🧸</emoji><emoji id=\"5213400521301313365\">🔤</emoji><emoji id=\"5211032856154885824\">🔤</emoji><emoji id=\"5211009208064953810\">🔤</emoji><emoji id=\"5211009208064953810\">🔤</emoji><emoji id=\"5211032856154885824\">🔤</emoji> <emoji id=\"5039827436737397847\">✨</emoji> <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> <emoji id=\"5039827436737397847\">✨</emoji> ˼ ──●\n┆Yardım almak istediğiniz kategoriyi seçin.</blockquote>\n<blockquote>Sorularınızı <a href=\"{0}\">destek sohbetinde</a> sorabilirsiniz.\n\nTüm komutlar şu şekilde kullanılabilir: <code>/</code></blockquote>"
 help_2 : "Yardım menümü özel mesajda almak için aşağıdaki düğmeye tıklayın."
 
 lang_1 : "» Bu grubun varsayılan dili olarak ayarlamak istediğiniz dili seçin :"

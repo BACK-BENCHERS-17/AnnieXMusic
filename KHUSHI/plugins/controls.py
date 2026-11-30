@@ -12,7 +12,7 @@ from pyrogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
-from KHUSHI.core.call import JARVIS
+from KHUSHI.core.call import JARVIS, _notify_now_playing
 from KHUSHI.misc import db
 from KHUSHI.utils import seconds_to_min
 from KHUSHI.utils.database import (
@@ -35,7 +35,7 @@ from KHUSHI.utils.database import (
 from KHUSHI.utils.decorators import KhushiAdminCheck as AdminRightsCheck
 from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.stream.autoclear import auto_clean
-from strings import get_string
+from strings import get_string, helpers
 from config import BANNED_USERS
 
 
@@ -67,7 +67,7 @@ def _close():
     ]])
 
 def _reply(text):
-    return f"<blockquote>{text}</blockquote>"
+    return f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n<blockquote>{text}</blockquote>"
 
 
 # ── PAUSE ─────────────────────────────────────────────────────────────────────
@@ -175,9 +175,9 @@ async def kskip(_, message: Message, lang, chat_id):
     try:
         popped = check.pop(0)
         if popped:
-            if popped.get("mystic"):
+            if popped.get("mystic") and not check and not await is_autoplay(chat_id):
                 from KHUSHI.core.call import _finalize_mystic
-                asyncio.create_task(_finalize_mystic(chat_id, popped.get("mystic"), completed=False))
+                await _finalize_mystic(chat_id, popped.get("mystic"), completed=False)
             await auto_clean(popped)
         if not check:
             await message.reply_text(
@@ -198,8 +198,6 @@ async def kskip(_, message: Message, lang, chat_id):
 
     try:
         from KHUSHI.utils.inline import stream_markup, stream_markup_timer
-        from KHUSHI.utils.raw_send import send_msg_invert_preview
-        from config import next_play_video
 
         next_item = check[0]
         next_title = html.escape(title_raw[:35] + ("..." if len(title_raw) > 35 else ""))
@@ -229,14 +227,11 @@ async def kskip(_, message: Message, lang, chat_id):
             f"└───────────────●"
             f"</blockquote>"
         )
-        run = await send_msg_invert_preview(
-            app,
+        run = await _notify_now_playing(
             message.chat.id,
-            f'<a href="{next_play_video()}">\u200c</a>{cap}',
+            cap,
             InlineKeyboardMarkup(btn),
         )
-        if not run:
-            run = await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
         if run:
             next_item["mystic"] = run
             next_item["markup"] = "stream"

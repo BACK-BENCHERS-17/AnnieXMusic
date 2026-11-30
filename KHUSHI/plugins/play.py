@@ -12,9 +12,9 @@ from pyrogram.types import InlineKeyboardMarkup, Message
 
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
-from strings import get_string
+from strings import get_string, helpers
 from KHUSHI import YouTube, app
-from KHUSHI.core.call import JARVIS, _start_progress_timer
+from KHUSHI.core.call import JARVIS, _notify_now_playing, _start_progress_timer
 from KHUSHI.misc import SUDOERS, db
 from KHUSHI.utils.database import (
     get_lang,
@@ -53,7 +53,7 @@ def _safe_requester_html(raw_val) -> str:
     return html.escape(s)
 
 
-_BRAND = ""
+_BRAND = helpers.BILLI_BRAND
 
 _E_HTML = {
     "check":  '<emoji id="6041597085009056322">✅</emoji>',
@@ -74,11 +74,16 @@ def _msg(header: str, body: str, *, emoji_key: str = "dot", expandable: bool = F
     if body:
         inner += f"\n{body}"
     tag = "blockquote expandable" if expandable else "blockquote"
-    return f"<{tag}>{inner}</{tag}>"
+    return _brand_text(f"<{tag}>{inner}</{tag}>")
 
 
 def _err(text: str) -> str:
-    return f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>\n{text}" if text else f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>"
+    body = f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>\n{text}" if text else f"{_E_HTML['cross']} <b>ᴇʀʀᴏʀ</b>"
+    return _brand_text(f"<blockquote>{body}</blockquote>")
+
+
+def _brand_text(text: str) -> str:
+    return f"<blockquote>{_BRAND}</blockquote>\n{text}"
 
 
 def _panel(title: str, rows: list[str], *, expandable: bool = False) -> str:
@@ -86,7 +91,7 @@ def _panel(title: str, rows: list[str], *, expandable: bool = False) -> str:
     bar_close = "└──────────────────●"
     body = bar_open + "\n" + "\n".join(f"┆{r}" for r in rows) + "\n" + bar_close
     tag = "blockquote expandable" if expandable else "blockquote"
-    return f"<{tag}>{body}</{tag}>"
+    return _brand_text(f"<{tag}>{body}</{tag}>")
 
 
 async def _send_stream_msg(
@@ -94,26 +99,20 @@ async def _send_stream_msg(
     caption: str,
     reply_markup,
     thumbnail: str = None,
+    queue_notice: bool = False,
 ) -> object:
-    """
-    Send a 'Now Playing' notification with a video preview shown ABOVE the text.
+    """Send a rich queue notice or update the chat's single Now Playing card."""
+    if not queue_notice:
+        return await _notify_now_playing(
+            chat_id, caption, reply_markup, photo=thumbnail
+        )
 
-    The thumbnail/photo path is intentionally disabled. Telegram is told to render
-    a static mp4 anchor as the preview so the user gets an animated video preview
-    instead of a still image thumbnail.
-    """
-    branded_caption = f"{_BRAND}{caption}" if _BRAND else caption
-    from KHUSHI.utils.raw_send import send_msg_invert_preview
-    from config import next_play_video
-
-    invert_text = f'<a href="{next_play_video()}">\u200c</a>{branded_caption}'
-    try:
-        result = await send_msg_invert_preview(app, chat_id, invert_text, reply_markup)
-        if result:
-            return result
-    except Exception as e:
-        _log.warning(f"[notify] invert preview failed for chat={chat_id}: {e}")
-
+    queue_caption = (
+        caption
+        if "<blockquote" in caption
+        else f"<blockquote>{caption}</blockquote>"
+    )
+    branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{queue_caption}"
     try:
         return await app.send_message(
             chat_id,
@@ -123,7 +122,7 @@ async def _send_stream_msg(
             disable_web_page_preview=True,
         )
     except Exception as e:
-        _log.error(f"[notify] send_message also failed for chat={chat_id}: {e}")
+        _log.error(f"[notify] queue notice failed for chat={chat_id}: {e}")
         return None
 
 
@@ -133,9 +132,9 @@ async def _check_maintenance(message: Message) -> bool:
             if message.from_user.id not in SUDOERS:
                 _sc = SUPPORT_CHAT if SUPPORT_CHAT.startswith("http") else f"https://t.me/{SUPPORT_CHAT.lstrip('@')}"
                 await message.reply_text(
-                    f"<blockquote>" '<emoji id="5042334757040423886">⚡️</emoji>' f" <b>ᴍᴀɪɴᴛᴇɴᴀɴᴄᴇ ᴍᴏᴅᴇ</b>\n"
+                    _brand_text(f"<blockquote>" '<emoji id="5042334757040423886">⚡️</emoji>' f" <b>ᴍᴀɪɴᴛᴇɴᴀɴᴄᴇ ᴍᴏᴅᴇ</b>\n"
                     f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴠɪꜱɪᴛ "
-                    f"<a href='{_sc}'>ꜱᴜᴘᴘᴏʀᴛ</a>.</blockquote>",
+                    f"<a href='{_sc}'>ꜱᴜᴘᴘᴏʀᴛ</a>.</blockquote>"),
                     disable_web_page_preview=True,
                 )
                 return True
@@ -152,7 +151,7 @@ async def _check_playtype(message: Message, chat_id: int) -> bool:
                 admins = adminlist.get(chat_id)
                 if not admins or message.from_user.id not in admins:
                     await message.reply_text(
-                        f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ꜱᴇᴛ ᴛᴏ <b>Aᴅᴍɪɴꜱ Oɴʟʏ</b> — ᴏɴʟʏ ᴀᴅᴍɪɴꜱ ᴄᴀɴ ᴜꜱᴇ /ᴘʟᴀʏ.</blockquote>"
+                        _brand_text(f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ꜱᴇᴛ ᴛᴏ <b>Aᴅᴍɪɴꜱ Oɴʟʏ</b> — ᴏɴʟʏ ᴀᴅᴍɪɴꜱ ᴄᴀɴ ᴜꜱᴇ /ᴘʟᴀʏ.</blockquote>")
                     )
                     return True
     except Exception:
@@ -280,10 +279,11 @@ async def _handle_play(message: Message, video: bool = False):
             )
             position = len(db.get(vc_chat_id)) - 1
             btn = aq_markup(_, vc_chat_id)
-            await app.send_message(
-                chat_id=msg_chat_id,
-                text=_["queue_4"].format(position, title[:27], duration, user_name),
-                reply_markup=InlineKeyboardMarkup(btn),
+            await _send_stream_msg(
+                msg_chat_id,
+                _["queue_4"].format(position, title[:27], duration, user_name),
+                InlineKeyboardMarkup(btn),
+                queue_notice=True,
             )
         else:
             db[vc_chat_id] = []
@@ -387,6 +387,7 @@ async def _handle_play(message: Message, video: bool = False):
                         msg_chat_id,
                         _["queue_4"].format(position, title[:27], "Live", user_name),
                         InlineKeyboardMarkup(btn),
+                        queue_notice=True,
                     )
                 else:
                     db[vc_chat_id] = []
@@ -504,6 +505,7 @@ async def _handle_play(message: Message, video: bool = False):
             msg_chat_id,
             _["queue_4"].format(position, title_t[:27], duration_min, user_name),
             InlineKeyboardMarkup(btn),
+            queue_notice=True,
         )
     else:
         db[vc_chat_id] = []

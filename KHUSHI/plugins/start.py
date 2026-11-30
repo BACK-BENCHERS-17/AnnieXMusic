@@ -63,14 +63,7 @@ _MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 _BRAND = helpers.BILLI_BRAND
-_BILLI_LOGO = (
-    '<emoji id="5042192219960771668">🧸</emoji>'
-    '<emoji id="5213400521301313365">🔤</emoji>'
-    '<emoji id="5211032856154885824">🔤</emoji>'
-    '<emoji id="5211009208064953810">🔤</emoji>'
-    '<emoji id="5211009208064953810">🔤</emoji>'
-    '<emoji id="5211032856154885824">🔤</emoji>'
-)
+_BILLI_LOGO = helpers.BILLI_LOGO
 _HEART = '<emoji id="5902433418699870159">❤️</emoji>'
 
 START_TEXT = (
