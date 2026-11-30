@@ -11,9 +11,17 @@ _CROWN   = '<emoji id="5039727497143387500">👑</emoji>'
 _SEARCH  = '<emoji id="5972072533833289156">🔍</emoji>'
 _GIFT    = '<emoji id="5409029744693897259">🎁</emoji>'
 
-_ANNIE = f"<blockquote><b><u>{_ZAP} ʙɪʟʟɪ ᴍᴜꜱɪᴄ — ʜᴇʟᴘ</u></b></blockquote>\n"
+BILLI_BRAND = (
+    '<emoji id="5042192219960771668">🧸</emoji>'
+    '<emoji id="5213400521301313365">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211009208064953810">🔤</emoji>'
+    '<emoji id="5211032856154885824">🔤</emoji>'
+)
+_BRAND_HEADER = f"<blockquote><b><u>{BILLI_BRAND} — ʜᴇʟᴘ</u></b></blockquote>\n"
 
-HELP_1 = _ANNIE + f"""
+HELP_1 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</u></b></blockquote>
 
 <blockquote>
@@ -36,7 +44,7 @@ HELP_1 = _ANNIE + f"""
 <blockquote>{_DOT} sᴜᴘᴘᴏʀᴛs: ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ · ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ · ᴅɪʀᴇᴄᴛ ʟɪɴᴋs · ᴛᴇʟᴇɢʀᴀᴍ ꜰɪʟᴇs · ʟɪᴠᴇ sᴛʀᴇᴀᴍs</blockquote>
 """
 
-HELP_2 = _ANNIE + f"""
+HELP_2 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏʙᴀᴄᴋ ᴄᴏɴᴛʀᴏʟs</u></b></blockquote>
 
 <blockquote>
@@ -56,7 +64,7 @@ HELP_2 = _ANNIE + f"""
 <blockquote>{_SPARKLE} ᴀᴅᴅ <b>c</b> ᴘʀᴇꜰɪx ꜰᴏʀ ᴄʜᴀɴɴᴇʟ ᴘʟᴀʏʙᴀᴄᴋ <code>(e.g. /cpause)</code></blockquote>
 """
 
-HELP_3 = _ANNIE + f"""
+HELP_3 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_SHUFFLE} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</u></b></blockquote>
 
 <blockquote>
@@ -68,7 +76,7 @@ HELP_3 = _ANNIE + f"""
 <blockquote>{_DOT} ǫᴜᴇᴜᴇ ᴄᴀᴘᴀᴄɪᴛʏ ɪs ᴜɴʟɪᴍɪᴛᴇᴅ — sᴛᴀᴄᴋ ᴀs ᴍᴀɴʏ ᴛʀᴀᴄᴋs ᴀs ʏᴏᴜ ᴡᴀɴᴛ!</blockquote>
 """
 
-HELP_4 = _ANNIE + f"""
+HELP_4 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_SHIELD} ᴀᴜᴛʜᴏʀɪᴢᴇᴅ ᴜsᴇʀs</u></b></blockquote>
 
 <blockquote>
@@ -80,7 +88,7 @@ HELP_4 = _ANNIE + f"""
 <blockquote>{_DOT} ᴀᴜᴛʜ ᴜsᴇʀs ᴄᴀɴ ᴄᴏɴᴛʀᴏʟ ᴍᴜsɪᴄ ᴡɪᴛʜᴏᴜᴛ ʙᴇɪɴɢ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ</blockquote>
 """
 
-HELP_5 = _ANNIE + f"""
+HELP_5 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_ZAP} ᴅᴏᴡɴʟᴏᴀᴅ</u></b></blockquote>
 
 <blockquote>
@@ -98,7 +106,7 @@ HELP_5 = _ANNIE + f"""
 <blockquote>{_ZAP} ᴡᴏʀᴋs ɪɴ ᴘʀɪᴠᴀᴛᴇ ᴄʜᴀᴛ ᴏɴʟʏ · 48 ᴍʙ ʟɪᴍɪᴛ · ʏᴏᴜᴛᴜʙᴇ sᴜᴘᴘᴏʀᴛ</blockquote>
 """
 
-HELP_6 = _ANNIE + f"""
+HELP_6 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_SPARKLE} sᴇᴛᴛɪɴɢs &amp; ᴍᴏᴅᴇs</u></b></blockquote>
 
 <blockquote>
@@ -115,7 +123,7 @@ HELP_6 = _ANNIE + f"""
 <blockquote>{_SPARKLE} ᴀʟʟ sᴇᴛᴛɪɴɢs ᴀʀᴇ ᴘᴇʀ-ɢʀᴏᴜᴘ ᴀɴᴅ sᴀᴠᴇᴅ ɪɴ ᴅᴀᴛᴀʙᴀsᴇ</blockquote>
 """
 
-HELP_7 = _ANNIE + f"""
+HELP_7 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ˹ sᴏɴɢ ʀᴇᴄᴏ ˼</u></b></blockquote>
 
 <blockquote>
@@ -138,7 +146,7 @@ HELP_7 = _ANNIE + f"""
 <blockquote>{_DOT} ɢᴇɴʀᴇs: pop · hiphop · lofi · rock · indie · rnb · edm · classic · bollywood</blockquote>
 """
 
-HELP_8 = _ANNIE + f"""
+HELP_8 = _BRAND_HEADER + f"""
 <blockquote><b><u>{_DOT} ʙᴏᴛ sᴛᴀᴛs &amp; ɪɴꜰᴏ</u></b></blockquote>
 
 <blockquote>

@@ -36,20 +36,22 @@ def first_page(_):
                 style="default",
                 icon_custom_emoji_id=ICONS["shield"],
             ),
+        ],
+        [
             InlineKeyboardButton(
                 text=_["H_B_5"],
                 callback_data="help_callback hb5_p1",
                 style="default",
                 icon_custom_emoji_id=ICONS["video"],
             ),
-        ],
-        [
             InlineKeyboardButton(
                 text=_["H_B_6"],
                 callback_data="help_callback hb6_p1",
                 style="default",
                 icon_custom_emoji_id=ICONS["settings"],
             ),
+        ],
+        [
             InlineKeyboardButton(
                 text=_["H_B_7"],
                 callback_data="help_callback hb7_p1",

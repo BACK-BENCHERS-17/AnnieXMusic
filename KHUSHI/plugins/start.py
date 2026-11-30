@@ -57,30 +57,24 @@ _DOT = '<emoji id="5972072533833289156">🔹</emoji>'
 _ZAP = '<emoji id="5042334757040423886">⚡️</emoji>'
 _FIRE = '<emoji id="5039644681583985437">🔥</emoji>'
 _SPARKLE = '<emoji id="5039827436737397847">✨</emoji>'
+_STAR = '<emoji id="5039827436737397847">🌟</emoji>'
 _MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
-_BRAND = (
-    '<emoji id="5042192219960771668">🧸</emoji>'
-    '<emoji id="5213400521301313365">🔤</emoji>'
-    '<emoji id="5211032856154885824">🔤</emoji>'
-    '<emoji id="5211009208064953810">🔤</emoji>'
-    '<emoji id="5211009208064953810">🔤</emoji>'
-    '<emoji id="5211032856154885824">🔤</emoji>'
-)
+_BRAND = helpers.BILLI_BRAND
 
 START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
-    f"┆◍ ʜᴇʏ :- {_BRAND}\n"
-    "┆◍ ɪ ᴀᴍ :- <b>{bot}</b>\n"
+    "┆◍ ʜᴇʏ :- {mention}\n"
+    f"┆{_MUSIC} ɪ ᴀᴍ :- {_BRAND}\n"
     "└──────────────────────•</blockquote>\n\n"
-    "✦ ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    "✦ ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
-    "✦ 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
-    "✦ ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
-    "✦ ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
+    f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"{_SPARKLE} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
+    f"{_STAR} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
+    f"{_SPARKLE} ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
+    f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
     "<blockquote>┌────────────────────────•\n"
-    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"https://t.me/SpicyxNetwork\">sᴘɪᴄʏ x ɴᴇᴛᴡᴏʀᴋ</a> ˼\n"
+    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
     "└────────────────────────•</blockquote>"
 )
 
@@ -148,7 +142,7 @@ def _start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default"),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
@@ -328,7 +322,7 @@ async def khushi_start_private(client, message: Message):
         fallback_client=client,
     )
     caption = (
-        START_TEXT.format(mention=message.from_user.mention, bot=app.mention)
+        START_TEXT.format(mention=message.from_user.mention)
     )
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
@@ -821,7 +815,7 @@ async def help_back_cb(client, query):
 async def back_to_main_cb(client, query):
     await query.answer()
     caption = (
-        START_TEXT.format(mention=query.from_user.mention, bot=app.mention)
+        START_TEXT.format(mention=query.from_user.mention)
     )
     markup = _start_kb()
     msg = query.message
@@ -855,7 +849,7 @@ async def back_to_main_cb(client, query):
 async def khushi_back_cb(client, query):
     await query.answer()
     caption = (
-        START_TEXT.format(mention=query.from_user.mention, bot=app.mention)
+        START_TEXT.format(mention=query.from_user.mention)
     )
     markup = _start_kb()
     msg = query.message
