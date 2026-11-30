@@ -20,8 +20,13 @@ BILLI_LOGO = (
     '<emoji id="5211032856154885824">🔤</emoji>'
 )
 BILLI_BRAND = f"{BILLI_LOGO} {_STAR} <b><u>ʙɪʟʟɪ ᴍᴜꜱɪᴄ</u></b> {_STAR}"
+_HELP_HEADER = f"<blockquote>{BILLI_LOGO}</blockquote>\n"
+_HELP_FOOTER = (
+    '\n<blockquote>ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
+    '<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></blockquote>'
+)
 
-HELP_1 = f"""
+HELP_1 = _HELP_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</u></b></blockquote>
 
 <blockquote>
@@ -42,9 +47,9 @@ HELP_1 = f"""
 </blockquote>
 
 <blockquote>{_DOT} sᴜᴘᴘᴏʀᴛs: ʏᴏᴜᴛᴜʙᴇ · sᴘᴏᴛɪꜰʏ · sᴏᴜɴᴅᴄʟᴏᴜᴅ · ᴀᴘᴘʟᴇ ᴍᴜsɪᴄ · ᴅɪʀᴇᴄᴛ ʟɪɴᴋs · ᴛᴇʟᴇɢʀᴀᴍ ꜰɪʟᴇs · ʟɪᴠᴇ sᴛʀᴇᴀᴍs</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_2 = f"""
+HELP_2 = _HELP_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏʙᴀᴄᴋ ᴄᴏɴᴛʀᴏʟs</u></b></blockquote>
 
 <blockquote>
@@ -62,9 +67,9 @@ HELP_2 = f"""
 </blockquote>
 
 <blockquote>{_SPARKLE} ᴀᴅᴅ <b>c</b> ᴘʀᴇꜰɪx ꜰᴏʀ ᴄʜᴀɴɴᴇʟ ᴘʟᴀʏʙᴀᴄᴋ <code>(e.g. /cpause)</code></blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_3 = f"""
+HELP_3 = _HELP_HEADER + f"""
 <blockquote><b><u>{_SHUFFLE} ǫᴜᴇᴜᴇ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</u></b></blockquote>
 
 <blockquote>
@@ -74,9 +79,9 @@ HELP_3 = f"""
 </blockquote>
 
 <blockquote>{_DOT} ǫᴜᴇᴜᴇ ᴄᴀᴘᴀᴄɪᴛʏ ɪs ᴜɴʟɪᴍɪᴛᴇᴅ — sᴛᴀᴄᴋ ᴀs ᴍᴀɴʏ ᴛʀᴀᴄᴋs ᴀs ʏᴏᴜ ᴡᴀɴᴛ!</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_4 = f"""
+HELP_4 = _HELP_HEADER + f"""
 <blockquote><b><u>{_SHIELD} ᴀᴜᴛʜᴏʀɪᴢᴇᴅ ᴜsᴇʀs</u></b></blockquote>
 
 <blockquote>
@@ -86,9 +91,9 @@ HELP_4 = f"""
 </blockquote>
 
 <blockquote>{_DOT} ᴀᴜᴛʜ ᴜsᴇʀs ᴄᴀɴ ᴄᴏɴᴛʀᴏʟ ᴍᴜsɪᴄ ᴡɪᴛʜᴏᴜᴛ ʙᴇɪɴɢ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_5 = f"""
+HELP_5 = _HELP_HEADER + f"""
 <blockquote><b><u>{_ZAP} ᴅᴏᴡɴʟᴏᴀᴅ</u></b></blockquote>
 
 <blockquote>
@@ -104,9 +109,9 @@ HELP_5 = f"""
 • {_VIDEO} ᴠɪᴅᴇᴏ 360ᴘ / 720ᴘ</blockquote>
 
 <blockquote>{_ZAP} ᴡᴏʀᴋs ɪɴ ᴘʀɪᴠᴀᴛᴇ ᴄʜᴀᴛ ᴏɴʟʏ · 48 ᴍʙ ʟɪᴍɪᴛ · ʏᴏᴜᴛᴜʙᴇ sᴜᴘᴘᴏʀᴛ</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_6 = f"""
+HELP_6 = _HELP_HEADER + f"""
 <blockquote><b><u>{_SPARKLE} sᴇᴛᴛɪɴɢs &amp; ᴍᴏᴅᴇs</u></b></blockquote>
 
 <blockquote>
@@ -121,9 +126,9 @@ HELP_6 = f"""
 </blockquote>
 
 <blockquote>{_SPARKLE} ᴀʟʟ sᴇᴛᴛɪɴɢs ᴀʀᴇ ᴘᴇʀ-ɢʀᴏᴜᴘ ᴀɴᴅ sᴀᴠᴇᴅ ɪɴ ᴅᴀᴛᴀʙᴀsᴇ</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_7 = f"""
+HELP_7 = _HELP_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ˹ sᴏɴɢ ʀᴇᴄᴏ ˼</u></b></blockquote>
 
 <blockquote>
@@ -144,9 +149,9 @@ HELP_7 = f"""
 </blockquote>
 
 <blockquote>{_DOT} ɢᴇɴʀᴇs: pop · hiphop · lofi · rock · indie · rnb · edm · classic · bollywood</blockquote>
-"""
+""" + _HELP_FOOTER
 
-HELP_8 = f"""
+HELP_8 = _HELP_HEADER + f"""
 <blockquote><b><u>{_DOT} ʙᴏᴛ sᴛᴀᴛs &amp; ɪɴꜰᴏ</u></b></blockquote>
 
 <blockquote>
@@ -157,4 +162,4 @@ HELP_8 = f"""
 </blockquote>
 
 <blockquote>{_STAR} ᴀʟʟ sᴛᴀᴛs ᴀʀᴇ ʀᴇᴀʟ-ᴛɪᴍᴇ ᴀɴᴅ ᴜᴘᴅᴀᴛᴇᴅ ʟɪᴠᴇ</blockquote>
-"""
+""" + _HELP_FOOTER
