@@ -108,7 +108,6 @@ def help_nav_markup(_, section: int):
                 text=f"ᴍᴇɴᴜ ({section}/{TOTAL_SECTIONS})",
                 callback_data="help_back_1",
                 style="primary",
-                icon_custom_emoji_id=ICONS["queue"],
             ),
             InlineKeyboardButton(
                 text="ɴᴇxᴛ",

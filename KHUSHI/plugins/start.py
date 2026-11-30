@@ -34,6 +34,7 @@ from pyrogram.raw import functions as raw_func, types as raw_types
 from pyrogram.types import ChatMemberUpdated, InlineKeyboardMarkup, InputMediaPhoto, Message
 
 from KHUSHI import app
+from KHUSHI.utils import bot_sys_stats
 from KHUSHI.utils.database import (
     add_served_chat,
     get_lang,
@@ -62,20 +63,23 @@ _MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 _BRAND = helpers.BILLI_BRAND
+_HEART = '<emoji id="5902433418699870159">❤️</emoji>'
 
 START_TEXT = (
-    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
-    "┆◍ ʜᴇʏ :- {mention}\n"
-    f"┆{_MUSIC} ɪ ᴀᴍ :- {_BRAND}\n"
-    "└──────────────────────•</blockquote>\n\n"
+    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼─── ⏤‌‌●\n"
+    f"┆{_GIFT}<b> ʜᴇʏ, {{mention}}!</b> 🏵\n"
+    f"┆{_SPARKLE} ɪ ᴀᴍ ˹ {_BRAND} ˼♪ {_MUSIC}\n"
+    "└──────────────────────●</blockquote>\n"
     f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    f"{_SPARKLE} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
-    f"{_STAR} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
-    f"{_SPARKLE} ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
+    f"{_HEART} ᴜᴘᴛɪᴍᴇ: <code>{{uptime}}</code>\n"
+    f"{_HEART} sᴇʀᴠᴇʀ sᴛᴏʀᴀɢᴇ: <code>{{disk}}</code>\n"
+    f"{_HEART} ᴄᴘᴜ ʟᴏᴀᴅ: <code>{{cpu}}</code>\n"
+    f"{_HEART} ʀᴀᴍ ᴄᴏɴsᴜᴍᴘᴛɪᴏɴ: <code>{{ram}}</code>\n"
+    f"{_GIFT} ᴇɴᴊᴏʏ ᴘʀᴇᴍɪᴜᴍ ʟɪsᴛᴇɴɪɴɢ ᴇxᴘᴇʀɪᴇɴᴄᴇ 😎\n"
+    "🔺───────────────────•\n"
     f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
-    "<blockquote>┌────────────────────────•\n"
-    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
-    "└────────────────────────•</blockquote>"
+    f"{_ZAP} ᴘᴏᴡєʀєᴅ » <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a>\n"
+    "🔺───────────────────•"
 )
 
 
@@ -149,6 +153,17 @@ def _start_kb():
             InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
         ],
     ])
+
+
+async def _start_caption(mention: str) -> str:
+    uptime, cpu, ram, disk = await bot_sys_stats()
+    return START_TEXT.format(
+        mention=mention,
+        uptime=uptime,
+        disk=disk,
+        cpu=cpu,
+        ram=ram,
+    )
 
 
 async def _get_lang(user_id):
@@ -321,9 +336,7 @@ async def khushi_start_private(client, message: Message):
         hold_end=0.7,
         fallback_client=client,
     )
-    caption = (
-        START_TEXT.format(mention=message.from_user.mention)
-    )
+    caption = await _start_caption(message.from_user.mention)
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
     sent = await send_bot_api_message(
@@ -814,9 +827,7 @@ async def help_back_cb(client, query):
 @app.on_callback_query(filters.regex("^back_to_main$") & ~BANNED_USERS)
 async def back_to_main_cb(client, query):
     await query.answer()
-    caption = (
-        START_TEXT.format(mention=query.from_user.mention)
-    )
+    caption = await _start_caption(query.from_user.mention)
     markup = _start_kb()
     msg = query.message
     edited = False
@@ -848,9 +859,7 @@ async def back_to_main_cb(client, query):
 @app.on_callback_query(filters.regex("^(khushi_back|annie_back)$") & ~BANNED_USERS)
 async def khushi_back_cb(client, query):
     await query.answer()
-    caption = (
-        START_TEXT.format(mention=query.from_user.mention)
-    )
+    caption = await _start_caption(query.from_user.mention)
     markup = _start_kb()
     msg = query.message
     edited = False
