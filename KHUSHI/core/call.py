@@ -52,6 +52,7 @@ from KHUSHI.utils.database import (
     is_music_playing,
     is_thumb_enabled,
     music_on,
+    music_off,
     remove_active_chat,
     remove_active_video_chat,
     set_loop,
@@ -237,6 +238,8 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
 _timer_tasks: dict[int, "asyncio.Task"] = {}
 _play_locks: dict[int, "asyncio.Lock"] = {}
 _chat_stream_gen: dict[int, int] = {}
+_joining_calls: set[int] = set()
+_stopping_calls: set[int] = set()
 
 
 def _get_play_lock(chat_id: int) -> "asyncio.Lock":
@@ -264,6 +267,62 @@ def _cancel_progress_timer(chat_id: int) -> None:
     task = _timer_tasks.pop(chat_id, None)
     if task and not task.done():
         task.cancel()
+
+
+async def _has_decodable_audio(path: str) -> bool:
+    if not path:
+        return False
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+    except OSError:
+        return False
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-map",
+            "0:a:0",
+            "-t",
+            "0.25",
+            "-f",
+            "null",
+            "-",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        return os.path.splitext(path)[1].lower() in {
+            ".m4a",
+            ".mp3",
+            ".opus",
+            ".ogg",
+            ".flac",
+            ".webm",
+        }
+
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=10)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.communicate()
+        return False
+    except asyncio.CancelledError:
+        proc.kill()
+        await proc.communicate()
+        raise
+    if proc.returncode != 0:
+        LOGGER(__name__).warning(
+            "[AUTOPLAY] Audio probe rejected %s: %s",
+            path,
+            stderr.decode(errors="replace")[:200],
+        )
+        return False
+    return True
 
 
 async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: bool = False, played: int = 0) -> None:
@@ -342,7 +401,12 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                 if _chat_stream_gen.get(chat_id, 0) != expected_gen:
                     break
                 cur_check = db.get(chat_id)
-                if cur_check and int(cur_check[0].get("played", 0)) >= dur_sec and await is_music_playing(chat_id):
+                if (
+                    cur_check
+                    and int(cur_check[0].get("played", 0)) >= dur_sec
+                    and chat_id in JARVIS.active_calls
+                    and await is_music_playing(chat_id)
+                ):
                     LOGGER(__name__).warning(
                         f"[Timer] Safety fallback: StreamEnded missed for chat={chat_id}. "
                         f"Forcing play() transition."
@@ -352,6 +416,8 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                         await JARVIS.play(_asst, chat_id)
                     except Exception as _sf_err:
                         LOGGER(__name__).error(f"[Timer] Safety fallback failed: {_sf_err}")
+                        _bump_stream_gen(chat_id)
+                        JARVIS.active_calls.discard(chat_id)
                         try:
                             _asst2 = await group_assistant(JARVIS, chat_id)
                             await _asst2.leave_call(chat_id)
@@ -361,7 +427,6 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                             await _clear_(chat_id)
                         except Exception:
                             pass
-                        JARVIS.active_calls.discard(chat_id)
                 break
 
             if not mystic:
@@ -394,10 +459,12 @@ def _start_progress_timer(chat_id: int) -> None:
 
 async def _clear_(chat_id: int) -> None:
     _cancel_progress_timer(chat_id)
+    cancel_prefetch(chat_id)
     popped = db.pop(chat_id, None)
+    db[chat_id] = []
+    await music_off(chat_id)
     if popped:
         await auto_clean(popped)
-    db[chat_id] = []
     await remove_active_video_chat(chat_id)
     await remove_active_chat(chat_id)
     await set_loop(chat_id, 0)
@@ -813,19 +880,31 @@ class Call:
 
     @capture_internal_err
     async def stop_stream(self, chat_id: int) -> None:
-        assistant = await group_assistant(self, chat_id)
-        cur = db.get(chat_id)
-        old_mystic = cur[0].get("mystic") if cur else None
-        old_dur = cur[0].get("dur", "") if cur else ""
-        await _clear_(chat_id)
-        _bump_stream_gen(chat_id)
-        await _finalize_mystic(chat_id, old_mystic, old_dur, completed=False)
+        if chat_id in _stopping_calls:
+            return
+        _stopping_calls.add(chat_id)
         try:
-            await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
-        except Exception:
-            pass
-        finally:
+            cur = db.get(chat_id)
+            old_mystic = cur[0].get("mystic") if cur else None
+            old_dur = cur[0].get("dur", "") if cur else ""
+            _bump_stream_gen(chat_id)
             self.active_calls.discard(chat_id)
+            await _clear_(chat_id)
+            async with _get_play_lock(chat_id):
+                try:
+                    assistant = await group_assistant(self, chat_id)
+                    await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
+                except AssistantErr:
+                    LOGGER(__name__).debug(
+                        "[STOP] No assistant available to leave chat=%s", chat_id
+                    )
+                except Exception as e:
+                    LOGGER(__name__).warning(
+                        "[STOP] Assistant leave failed for chat=%s: %s", chat_id, e
+                    )
+            await _finalize_mystic(chat_id, old_mystic, old_dur, completed=False)
+        finally:
+            _stopping_calls.discard(chat_id)
 
     @capture_internal_err
     async def stop_or_autoplay(self, chat_id: int, last_song: dict) -> None:
@@ -854,37 +933,37 @@ class Call:
 
     @capture_internal_err
     async def force_stop_stream(self, chat_id: int) -> None:
-        try:
-            assistant = await group_assistant(self, chat_id)
-        except AssistantErr:
-            assistant = None
-
         _cancel_progress_timer(chat_id)
         _bump_stream_gen(chat_id)
-        old_mystic = None
-        try:
+        _stream_ended_ts[chat_id] = _time.monotonic()
+        async with _get_play_lock(chat_id):
+            try:
+                assistant = await group_assistant(self, chat_id)
+            except AssistantErr:
+                assistant = None
+
+            old_mystic = None
             check = db.get(chat_id)
             if check:
                 old_mystic = check[0].get("mystic")
-                check.pop(0)
-        except (IndexError, KeyError):
-            pass
-        await remove_active_video_chat(chat_id)
-        await remove_active_chat(chat_id)
-        # Don't fully leave the call - just pause and clear queue for forceplay to work
-        # This allows seamless track switching without admin requirement issues
-        if assistant and chat_id in self.active_calls:
-            try:
-                await assistant.pause(chat_id)
-            except Exception:
-                pass
-        await _finalize_mystic(chat_id, old_mystic, completed=False)
-        cancel_prefetch(chat_id)
-        db[chat_id] = []
+            cancel_prefetch(chat_id)
+            db[chat_id] = []
+            await remove_active_video_chat(chat_id)
+            await remove_active_chat(chat_id)
+            # Keep the assistant in the call so force-play can replace the stream.
+            if assistant and chat_id in self.active_calls:
+                try:
+                    await assistant.pause(chat_id)
+                except Exception:
+                    pass
+            await _finalize_mystic(chat_id, old_mystic, completed=False)
 
 
     @capture_internal_err
     async def skip_stream(self, chat_id: int, link: str, video: Union[bool, str] = None, image: Union[bool, str] = None) -> None:
+        if chat_id not in self.active_calls:
+            raise AssistantErr("There is no active voice-chat stream to skip.")
+        skip_gen = _chat_stream_gen.get(chat_id, 0)
         assistant = await group_assistant(self, chat_id)
         if link and link.startswith("live_"):
             vidid = link[5:]
@@ -904,37 +983,70 @@ class Call:
         elif link and not link.startswith(("http://", "https://")) and not os.path.exists(link):
             raise AssistantErr("Stream file not found. Try /play again.")
         stream = dynamic_media_stream(path=link, video=bool(video))
-        _stream_ended_ts[chat_id] = _time.monotonic()
         assistant = await self._ensure_connected(assistant)
-        try:
-            await assistant.play(chat_id, stream)
-        except MTProtoClientNotConnected:
-            assistant = await self._ensure_connected(assistant, force_recreate=True)
-            await asyncio.sleep(0.5)
+        if (
+            chat_id not in self.active_calls
+            or _chat_stream_gen.get(chat_id, 0) != skip_gen
+        ):
+            return
+        async with _get_play_lock(chat_id):
+            if (
+                chat_id not in self.active_calls
+                or _chat_stream_gen.get(chat_id, 0) != skip_gen
+            ):
+                return
+            skip_gen = _bump_stream_gen(chat_id)
+            _cancel_progress_timer(chat_id)
             _stream_ended_ts[chat_id] = _time.monotonic()
-            await assistant.play(chat_id, stream)
-        except Exception:
-            # If a cached/prefetched HTTP URL expired or errored, evict cache and re-resolve fresh once.
-            if link and link.startswith("http") and db.get(chat_id):
-                _cur_vid = db[chat_id][0].get("vidid")
-                if _cur_vid and _cur_vid not in ("telegram", "soundcloud"):
-                    from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
-                    await invalidate_cached_stream(_cur_vid)
-                    fresh = await fast_get_stream(_cur_vid, video=bool(video))
-                    if fresh:
-                        stream = dynamic_media_stream(path=fresh, video=bool(video))
+            try:
+                await assistant.play(chat_id, stream)
+            except MTProtoClientNotConnected:
+                assistant = await self._ensure_connected(assistant, force_recreate=True)
+                await asyncio.sleep(0.5)
+                if (
+                    chat_id not in self.active_calls
+                    or _chat_stream_gen.get(chat_id, 0) != skip_gen
+                ):
+                    return
+                _stream_ended_ts[chat_id] = _time.monotonic()
+                await assistant.play(chat_id, stream)
+            except Exception:
+                if (
+                    chat_id not in self.active_calls
+                    or _chat_stream_gen.get(chat_id, 0) != skip_gen
+                ):
+                    return
+                # If a cached/prefetched HTTP URL expired, resolve a fresh URL once.
+                if link and link.startswith("http") and db.get(chat_id):
+                    _cur_vid = db[chat_id][0].get("vidid")
+                    if _cur_vid and _cur_vid not in ("telegram", "soundcloud"):
+                        from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
+                        await invalidate_cached_stream(_cur_vid)
+                        if (
+                            chat_id not in self.active_calls
+                            or _chat_stream_gen.get(chat_id, 0) != skip_gen
+                        ):
+                            return
+                        fresh = await fast_get_stream(_cur_vid, video=bool(video))
+                        if not fresh:
+                            raise
+                        link = fresh
+                        stream = dynamic_media_stream(path=link, video=bool(video))
+                        db[chat_id][0]["file"] = link
                         _stream_ended_ts[chat_id] = _time.monotonic()
                         await assistant.play(chat_id, stream)
                     else:
                         raise
                 else:
                     raise
-            else:
-                raise
-        self.active_calls.add(chat_id)
-        if db.get(chat_id):
-            db[chat_id][0]["played"] = 0
-        _start_progress_timer(chat_id)
+            if (
+                chat_id not in self.active_calls
+                or _chat_stream_gen.get(chat_id, 0) != skip_gen
+            ):
+                return
+            if db.get(chat_id):
+                db[chat_id][0]["played"] = 0
+            _start_progress_timer(chat_id)
 
     @capture_internal_err
     async def vc_users(self, chat_id: int) -> list:
@@ -943,8 +1055,26 @@ class Call:
         return [p.user_id for p in participants if not p.is_muted]
 
     @capture_internal_err
-    async def seek_stream(self, chat_id: int, file_path: str, to_seek: str, duration: str, mode: str) -> None:
+    async def seek_stream(
+        self,
+        chat_id: int,
+        file_path: str,
+        to_seek: str,
+        duration: str,
+        mode: str,
+        expected_generation: int | None = None,
+    ) -> None:
+        seek_gen = (
+            _chat_stream_gen.get(chat_id, 0)
+            if expected_generation is None
+            else expected_generation
+        )
         assistant = await group_assistant(self, chat_id)
+        if (
+            chat_id not in self.active_calls
+            or _chat_stream_gen.get(chat_id, 0) != seek_gen
+        ):
+            return
         # Resolve "vid_VIDEOID" placeholder to a real path/URL before seeking
         if file_path and file_path.startswith("vid_"):
             vidid = file_path[4:]
@@ -956,18 +1086,30 @@ class Call:
                 raise AssistantErr(f"Could not resolve stream for seek vid={vidid}.")
         elif file_path and not file_path.startswith(("http://", "https://")) and not os.path.exists(file_path):
             raise AssistantErr("Stream file no longer exists. Cannot seek.")
+        if (
+            chat_id not in self.active_calls
+            or _chat_stream_gen.get(chat_id, 0) != seek_gen
+        ):
+            return
         ffmpeg_params = f"-ss {to_seek} -to {duration}"
         is_video = mode == "video"
         stream = dynamic_media_stream(path=file_path, video=is_video, ffmpeg_params=ffmpeg_params)
         # Reset debounce timestamp so the StreamEnded fired by seek doesn't
         # trigger play() and incorrectly pop the current song from queue.
-        _stream_ended_ts[chat_id] = _time.monotonic()
-        await self._call_with_reconnect(assistant, chat_id, "play", chat_id, stream)
+        async with _get_play_lock(chat_id):
+            if (
+                chat_id not in self.active_calls
+                or _chat_stream_gen.get(chat_id, 0) != seek_gen
+            ):
+                return
+            _stream_ended_ts[chat_id] = _time.monotonic()
+            await self._call_with_reconnect(assistant, chat_id, "play", chat_id, stream)
 
     @capture_internal_err
     async def speedup_stream(self, chat_id: int, file_path: str, speed: float, playing: list) -> None:
         if not isinstance(playing, list) or not playing or not isinstance(playing[0], dict):
             raise AssistantErr("Invalid stream info for speedup.")
+        speed_gen = _chat_stream_gen.get(chat_id, 0)
 
         assistant = await group_assistant(self, chat_id)
         is_video = playing[0].get("streamtype") == "video"
@@ -1030,28 +1172,44 @@ class Call:
 
             dur = int(await asyncio.get_running_loop().run_in_executor(None, check_duration, out) or 0)
 
+        if (
+            chat_id not in self.active_calls
+            or _chat_stream_gen.get(chat_id, 0) != speed_gen
+        ):
+            return
         played, con_seconds = speed_converter(playing[0].get("played", 0), spd)
         duration_min = seconds_to_min(dur) if dur else str(playing[0].get("dur", "0:00"))
         ffmpeg_params = f"-ss {played} -to {duration_min}" if dur else f"-ss {played}"
         stream = dynamic_media_stream(path=out, video=is_video, ffmpeg_params=ffmpeg_params)
 
-        if chat_id in db and db[chat_id] and (
-            db[chat_id][0].get("file") == playing[0].get("file") or db[chat_id][0].get("file") == file_path
-        ):
+        async with _get_play_lock(chat_id):
+            if (
+                chat_id not in self.active_calls
+                or _chat_stream_gen.get(chat_id, 0) != speed_gen
+            ):
+                return
+            if chat_id not in db or not db[chat_id] or (
+                db[chat_id][0].get("file") != playing[0].get("file")
+                and db[chat_id][0].get("file") != file_path
+            ):
+                raise AssistantErr("Stream mismatch during speedup.")
+
             _stream_ended_ts[chat_id] = _time.monotonic()
             await self._call_with_reconnect(assistant, chat_id, "play", chat_id, stream)
-        else:
-            raise AssistantErr("Stream mismatch during speedup.")
-
-        db[chat_id][0].update({
-            "played": con_seconds,
-            "dur": duration_min,
-            "seconds": dur,
-            "speed_path": out,
-            "speed": spd,
-            "old_dur": db[chat_id][0].get("old_dur") or db[chat_id][0].get("dur"),
-            "old_second": db[chat_id][0].get("old_second") or db[chat_id][0].get("seconds"),
-        })
+            if (
+                chat_id not in self.active_calls
+                or _chat_stream_gen.get(chat_id, 0) != speed_gen
+            ):
+                return
+            db[chat_id][0].update({
+                "played": con_seconds,
+                "dur": duration_min,
+                "seconds": dur,
+                "speed_path": out,
+                "speed": spd,
+                "old_dur": db[chat_id][0].get("old_dur") or db[chat_id][0].get("dur"),
+                "old_second": db[chat_id][0].get("old_second") or db[chat_id][0].get("seconds"),
+            })
 
 
     @capture_internal_err
@@ -1079,6 +1237,25 @@ class Call:
         video: Union[bool, str] = None,
         image: Union[bool, str] = None,
     ) -> None:
+        if chat_id in _joining_calls:
+            raise AssistantErr("The assistant is already joining this voice chat.")
+        _joining_calls.add(chat_id)
+        try:
+            await self._join_call(
+                chat_id, original_chat_id, link, video=video, image=image
+            )
+        finally:
+            _joining_calls.discard(chat_id)
+
+    async def _join_call(
+        self,
+        chat_id: int,
+        original_chat_id: int,
+        link: str,
+        video: Union[bool, str] = None,
+        image: Union[bool, str] = None,
+    ) -> None:
+        join_gen = _chat_stream_gen.get(chat_id, 0)
         assistant = await group_assistant(self, chat_id)
         lang = await get_lang(chat_id)
         _ = get_string(lang)
@@ -1210,7 +1387,11 @@ class Call:
             LOGGER(__name__).debug(f"[PLAY] Peer pre-warm skipped: {_pw_err}")
 
         assistant = await self._ensure_connected(assistant)
+        if _chat_stream_gen.get(chat_id, 0) != join_gen:
+            return
         for attempt in range(3):
+            if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                return
             try:
                 await assistant.play(chat_id, stream)
                 break
@@ -1222,6 +1403,8 @@ class Call:
                 await asyncio.sleep(1.5)
                 if attempt < 2:
                     continue
+                if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                    return
                 try:
                     await assistant.play(chat_id, stream)
                     break
@@ -1230,6 +1413,8 @@ class Call:
                         f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {mt_err}"
                     )
             except NoActiveGroupCall:
+                if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                    return
                 # No VC open — try creating one via bot account, same as ChatAdminRequired path
                 LOGGER(__name__).warning(
                     f"[PLAY] NoActiveGroupCall — trying to create VC via bot for chat={chat_id}"
@@ -1247,6 +1432,8 @@ class Call:
                         )
                     )
                     await asyncio.sleep(2)
+                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                        return
                     LOGGER(__name__).info(f"[PLAY] VC created. Retrying play for chat={chat_id}")
                     await assistant.play(chat_id, stream)
                     break
@@ -1254,6 +1441,8 @@ class Call:
                     LOGGER(__name__).error(f"[PLAY] VC create after NoActiveGroupCall failed: {nag_err}")
                     raise AssistantErr(_["call_8"])
             except ChatAdminRequired:
+                if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                    return
                 if chat_id in self.active_calls:
                     break
                 # Assistant lacks "Manage Voice Chats" admin — try creating VC via bot account first
@@ -1271,6 +1460,8 @@ class Call:
                         )
                     )
                     await asyncio.sleep(2)
+                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                        return
                     LOGGER(__name__).info(f"[PLAY] VC created via bot. Retrying assistant.play for chat={chat_id}")
                     await assistant.play(chat_id, stream)
                     break
@@ -1325,7 +1516,11 @@ class Call:
                     )
                     await asyncio.sleep(1)
                     LOGGER(__name__).info(f"[PLAY] VC reset done. Final play attempt for chat={chat_id}")
+                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                        return
                     await assistant.play(chat_id, stream)
+                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                        return
                     self.active_calls.add(chat_id)
                     await add_active_chat(chat_id)
                     await music_on(chat_id)
@@ -1336,12 +1531,16 @@ class Call:
                     LOGGER(__name__).error(f"[PLAY] VC reset failed for chat={chat_id}: {reset_err}")
                 raise AssistantErr(_["call_10"])
             except NTgConnectionError:
+                if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                    return
                 LOGGER(__name__).warning(
                     f"[PLAY] NTgConnectionError | chat={chat_id} — leaving and retrying"
                 )
                 try:
                     await assistant.leave_call(chat_id)
                     await asyncio.sleep(2)
+                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                        return
                     await assistant.play(chat_id, stream)
                     break
                 except Exception as e:
@@ -1621,6 +1820,8 @@ class Call:
                 raise AssistantErr(
                     f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {e}"
                 )
+        if _chat_stream_gen.get(chat_id, 0) != join_gen:
+            return
         self.active_calls.add(chat_id)
         await add_active_chat(chat_id)
         await music_on(chat_id)
@@ -1641,19 +1842,30 @@ class Call:
             await self._play_locked(client, chat_id)
 
     async def _play_locked(self, client, chat_id: int) -> None:
+        play_gen = _chat_stream_gen.get(chat_id, 0)
+        if chat_id not in self.active_calls:
+            return
+
+        def transition_is_current() -> bool:
+            return (
+                chat_id in self.active_calls
+                and _chat_stream_gen.get(chat_id, 0) == play_gen
+            )
+
         check = db.get(chat_id)
         if not check:
-            await _clear_(chat_id)
             _bump_stream_gen(chat_id)
+            self.active_calls.discard(chat_id)
+            await _clear_(chat_id)
             try:
                 await client.leave_call(chat_id)
             except Exception:
                 pass
-            finally:
-                self.active_calls.discard(chat_id)
             return
         popped = None
         loop = await get_loop(chat_id)
+        if not transition_is_current():
+            return
         try:
             if loop == 0:
                 popped = check.pop(0)
@@ -1787,6 +1999,9 @@ class Call:
                                 chosen = item
                                 break
 
+                        if not transition_is_current():
+                            return
+
                         if chosen:
                             ap_vidid = chosen.get("id")
                             ap_title = chosen.get("title", "Unknown")
@@ -1794,63 +2009,53 @@ class Call:
                             ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
 
                             from KHUSHI.utils.downloader import (
+                                _convert_webm_to_m4a,
                                 download_audio_concurrent,
                                 file_exists,
                             )
-                            try:
-                                ap_file = file_exists(ap_vidid)
-                                if not ap_file:
-                                    ap_file = await asyncio.wait_for(
-                                        download_audio_concurrent(ap_vidid),
-                                        timeout=90,
-                                    )
-                            except Exception as _download_err:
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Local audio preparation failed for %s: %s",
-                                    ap_vidid,
-                                    _download_err,
-                                )
-                                ap_file = None
-                            if (
-                                ap_file
-                                and (
-                                    not os.path.isfile(ap_file)
-                                    or os.path.getsize(ap_file) == 0
-                                )
-                            ):
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Prepared audio file is missing or empty for vid=%s",
-                                    ap_vidid,
-                                )
-                                ap_file = None
-                            if ap_file:
-                                ap_stream = dynamic_media_stream(
-                                    path=ap_file, video=False
-                                )
-                                ap_played = False
+                            ap_file = None
+                            for _prepare_attempt in range(2):
                                 try:
-                                    _stream_ended_ts[chat_id] = _time.monotonic()
-                                    await self._call_with_reconnect(
-                                        client, chat_id, "play", chat_id, ap_stream
-                                    )
-                                    ap_played = True
-                                except Exception as _play_err:
+                                    ap_file = file_exists(ap_vidid)
+                                    if not ap_file:
+                                        ap_file = await asyncio.wait_for(
+                                            download_audio_concurrent(ap_vidid),
+                                            timeout=90,
+                                        )
+                                except Exception as _download_err:
                                     LOGGER(__name__).warning(
-                                        "[AUTOPLAY] Local audio stream start failed for %s: %s",
+                                        "[AUTOPLAY] Local audio preparation failed for %s: %s",
                                         ap_vidid,
-                                        _play_err,
+                                        _download_err,
                                     )
+                                    ap_file = None
 
-                                if not ap_played:
-                                    await _clear_(chat_id)
-                                    if chat_id in self.active_calls:
-                                        try:
-                                            await client.leave_call(chat_id)
-                                        except Exception:
-                                            pass
-                                        self.active_calls.discard(chat_id)
-                                    raise Exception("autoplay_play_failed")
+                                if ap_file and await _has_decodable_audio(ap_file):
+                                    if ap_file.lower().endswith(".webm"):
+                                        converted = await _convert_webm_to_m4a(
+                                            ap_file, ap_vidid
+                                        )
+                                        if converted:
+                                            ap_file = converted
+                                    if await _has_decodable_audio(ap_file):
+                                        break
 
+                                if ap_file:
+                                    LOGGER(__name__).warning(
+                                        "[AUTOPLAY] Rejecting unusable audio file for vid=%s: %s",
+                                        ap_vidid,
+                                        ap_file,
+                                    )
+                                    try:
+                                        os.remove(ap_file)
+                                    except OSError:
+                                        pass
+                                ap_file = None
+
+                            if not transition_is_current():
+                                return
+
+                            if ap_file:
                                 try:
                                     ap_sec = _tts(ap_dur) - 3
                                 except Exception:
@@ -1868,8 +2073,33 @@ class Call:
                                     "seconds":    ap_sec,
                                     "played":     0,
                                 }]
-                                await add_active_chat(chat_id)
-                                self.active_calls.add(chat_id)
+                                ap_stream = dynamic_media_stream(
+                                    path=ap_file, video=False
+                                )
+                                ap_played = False
+                                try:
+                                    _stream_ended_ts[chat_id] = _time.monotonic()
+                                    await self._call_with_reconnect(
+                                        client, chat_id, "play", chat_id, ap_stream
+                                    )
+                                    ap_played = transition_is_current()
+                                except Exception as _play_err:
+                                    LOGGER(__name__).warning(
+                                        "[AUTOPLAY] Local audio stream start failed for %s: %s",
+                                        ap_vidid,
+                                        _play_err,
+                                    )
+
+                                if not ap_played:
+                                    if transition_is_current():
+                                        _bump_stream_gen(chat_id)
+                                        self.active_calls.discard(chat_id)
+                                        await _clear_(chat_id)
+                                        try:
+                                            await client.leave_call(chat_id)
+                                        except Exception:
+                                            pass
+                                    return
 
                                 # Record chosen ID + normalized title to guarantee zero repeats
                                 if ap_vidid not in _hist:
@@ -1914,6 +2144,13 @@ class Call:
                                         _ap_markup,
                                         photo=_ap_photo,
                                     )
+                                    if not transition_is_current():
+                                        if ap_msg:
+                                            try:
+                                                await ap_msg.delete()
+                                            except Exception:
+                                                pass
+                                        return
                                     db[chat_id][0]["mystic"] = ap_msg
                                     LOGGER(__name__).info(f"[AUTOPLAY] Notification sent OK for chat={original_chat_id}")
                                 except Exception as _ap_notif_err:
@@ -1922,27 +2159,26 @@ class Call:
                                 return
                             else:
                                 LOGGER(__name__).warning(f"Autoplay: download failed for {ap_vidid}")
+                                _bump_stream_gen(chat_id)
+                                self.active_calls.discard(chat_id)
                                 await _clear_(chat_id)
-                                if chat_id in self.active_calls:
-                                    try:
-                                        await client.leave_call(chat_id)
-                                    except Exception:
-                                        pass
-                                    self.active_calls.discard(chat_id)
+                                try:
+                                    await client.leave_call(chat_id)
+                                except Exception:
+                                    pass
                                 # Fall through to show song suggestion message
                     except Exception as ap_err:
                         LOGGER(__name__).warning(f"Autoplay error: {ap_err}")
                 # ── Normal end: clear and leave ────────────────────────────────
-                await _clear_(chat_id)
                 _bump_stream_gen(chat_id)
+                self.active_calls.discard(chat_id)
+                await _clear_(chat_id)
                 try:
                     await asyncio.wait_for(client.leave_call(chat_id), timeout=8)
                 except NoActiveGroupCall:
                     pass
                 except Exception:
                     pass
-                finally:
-                    self.active_calls.discard(chat_id)
 
                 try:
                     language = await get_lang(chat_id)
@@ -2047,6 +2283,7 @@ class Call:
             # Without this, a failed leave_call leaves the chat stuck in active_calls,
             # causing every subsequent /play to queue instead of joining fresh.
             _bump_stream_gen(chat_id)
+            self.active_calls.discard(chat_id)
             try:
                 await _clear_(chat_id)
             except Exception:
@@ -2055,7 +2292,6 @@ class Call:
                 await client.leave_call(chat_id)
             except Exception:
                 pass
-            self.active_calls.discard(chat_id)
             return
         else:
             queued = check[0]["file"]
@@ -2078,16 +2314,20 @@ class Call:
             video = True if str(streamtype) == "video" else False
 
             _thumb_on = await is_thumb_enabled()
+            if not transition_is_current():
+                return
 
             if "live_" in queued:
                 n, link = await YouTube.video(videoid, True)
+                if not transition_is_current():
+                    return
                 if n == 0:
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     return await app.send_message(
                         original_chat_id,
                         text=_branded_status(_["call_6"]),
@@ -2099,13 +2339,17 @@ class Call:
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
                     await client.play(chat_id, stream)
+                    if not transition_is_current():
+                        return
                 except Exception:
+                    if not transition_is_current():
+                        return
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     return await app.send_message(
                         original_chat_id,
                         text=_branded_status(_["call_6"]),
@@ -2124,12 +2368,21 @@ class Call:
                     _live_photo = await get_thumb(videoid)
                 except Exception:
                     _live_photo = None
+                if not transition_is_current():
+                    return
                 run = await _notify_now_playing(
                     original_chat_id,
                     _cap,
                     InlineKeyboardMarkup(button),
                     photo=_live_photo,
                 )
+                if not transition_is_current():
+                    if run:
+                        try:
+                            await run.delete()
+                        except Exception:
+                            pass
+                    return
                 db[chat_id][0]["mystic"] = run
                 db[chat_id][0]["markup"] = "stream"
                 _start_progress_timer(chat_id)
@@ -2141,6 +2394,12 @@ class Call:
                     parse_mode=ParseMode.HTML,
                     disable_web_page_preview=True,
                 )
+                if not transition_is_current():
+                    try:
+                        await mystic.delete()
+                    except Exception:
+                        pass
+                    return
                 file_path = None
                 try:
                     from KHUSHI.utils.downloader import fast_get_stream
@@ -2149,6 +2408,13 @@ class Call:
                     )
                 except Exception:
                     file_path = None
+
+                if not transition_is_current():
+                    try:
+                        await mystic.delete()
+                    except Exception:
+                        pass
+                    return
 
                 if not file_path:
                     try:
@@ -2164,14 +2430,21 @@ class Call:
                     except Exception:
                         file_path = None
 
+                if not transition_is_current():
+                    try:
+                        await mystic.delete()
+                    except Exception:
+                        pass
+                    return
+
                 if not file_path:
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     try:
                         return await mystic.edit_text(
                             _branded_status(_["call_6"]),
@@ -2190,14 +2463,18 @@ class Call:
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
                     await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
+                    if not transition_is_current():
+                        return
                 except Exception:
+                    if not transition_is_current():
+                        return
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     try:
                         await mystic.delete()
                     except Exception:
@@ -2208,7 +2485,6 @@ class Call:
                         parse_mode=ParseMode.HTML,
                         disable_web_page_preview=True,
                     )
-                self.active_calls.add(chat_id)
                 trigger_prefetch(chat_id)
 
                 button = stream_markup_timer(_, chat_id, "0:00", check[0]["dur"], autoplay_on=await is_autoplay(chat_id))
@@ -2226,12 +2502,21 @@ class Call:
                     _vid_photo = await get_thumb(videoid)
                 except Exception:
                     _vid_photo = None
+                if not transition_is_current():
+                    return
                 run = await _notify_now_playing(
                     original_chat_id,
                     _cap,
                     InlineKeyboardMarkup(button),
                     photo=_vid_photo,
                 )
+                if not transition_is_current():
+                    if run:
+                        try:
+                            await run.delete()
+                        except Exception:
+                            pass
+                    return
                 db[chat_id][0]["mystic"] = run
                 db[chat_id][0]["markup"] = "stream"
                 _start_progress_timer(chat_id)
@@ -2241,29 +2526,40 @@ class Call:
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
                     await client.play(chat_id, stream)
+                    if not transition_is_current():
+                        return
                 except Exception:
+                    if not transition_is_current():
+                        return
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     return await app.send_message(
                         original_chat_id,
                         text=_branded_status(_["call_6"]),
                         parse_mode=ParseMode.HTML,
                         disable_web_page_preview=True,
                     )
-                self.active_calls.add(chat_id)
-
                 button = stream_markup(_, chat_id, autoplay_on=await is_autoplay(chat_id))
+                if not transition_is_current():
+                    return
                 run = await _notify_now_playing(
                     original_chat_id,
                     _["stream_2"].format(user),
                     InlineKeyboardMarkup(button),
                     photo=config.STREAM_IMG_URL if _thumb_on else None,
                 )
+                if not transition_is_current():
+                    if run:
+                        try:
+                            await run.delete()
+                        except Exception:
+                            pass
+                    return
                 db[chat_id][0]["mystic"] = run
                 db[chat_id][0]["markup"] = "tg"
                 _cancel_progress_timer(chat_id)
@@ -2275,37 +2571,46 @@ class Call:
                 try:
                     _stream_ended_ts[chat_id] = _time.monotonic()
                     await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
-                    _played_ok = True
+                    _played_ok = transition_is_current()
                 except Exception:
-                    if queued and queued.startswith("http") and videoid not in ("telegram", "soundcloud"):
+                    if (
+                        transition_is_current()
+                        and queued
+                        and queued.startswith("http")
+                        and videoid not in ("telegram", "soundcloud")
+                    ):
                         try:
                             from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
                             await invalidate_cached_stream(videoid)
+                            if not transition_is_current():
+                                return
                             _fresh_url = await fast_get_stream(videoid, video=video)
                             if _fresh_url:
+                                if not transition_is_current():
+                                    return
                                 db[chat_id][0]["file"] = _fresh_url
                                 stream = dynamic_media_stream(path=_fresh_url, video=video)
                                 _stream_ended_ts[chat_id] = _time.monotonic()
                                 await self._call_with_reconnect(client, chat_id, "play", chat_id, stream)
-                                _played_ok = True
+                                _played_ok = transition_is_current()
                         except Exception:
                             _played_ok = False
                 if not _played_ok:
+                    if not transition_is_current():
+                        return
+                    self.active_calls.discard(chat_id)
                     await _clear_(chat_id)
                     _bump_stream_gen(chat_id)
                     try:
                         await client.leave_call(chat_id)
                     except Exception:
                         pass
-                    self.active_calls.discard(chat_id)
                     return await app.send_message(
                         original_chat_id,
                         text=_branded_status(_["call_6"]),
                         parse_mode=ParseMode.HTML,
                         disable_web_page_preview=True,
                     )
-                self.active_calls.add(chat_id)
-
                 # Pre-warm the next song in queue while this one plays
                 trigger_prefetch(chat_id)
 
@@ -2321,6 +2626,13 @@ class Call:
                     run = await _notify_now_playing(
                         original_chat_id, _cap, InlineKeyboardMarkup(button), photo=_tg_photo
                     )
+                    if not transition_is_current():
+                        if run:
+                            try:
+                                await run.delete()
+                            except Exception:
+                                pass
+                        return
                     db[chat_id][0]["mystic"] = run
                     db[chat_id][0]["markup"] = "tg"
                     _start_progress_timer(chat_id)
@@ -2334,6 +2646,13 @@ class Call:
                         original_chat_id, _cap, InlineKeyboardMarkup(button),
                         photo=config.SOUNCLOUD_IMG_URL if _thumb_on else None,
                     )
+                    if not transition_is_current():
+                        if run:
+                            try:
+                                await run.delete()
+                            except Exception:
+                                pass
+                        return
                     db[chat_id][0]["mystic"] = run
                     db[chat_id][0]["markup"] = "tg"
                     _start_progress_timer(chat_id)
@@ -2350,9 +2669,18 @@ class Call:
                         _yt_photo = await get_thumb(videoid) if _thumb_on else None
                     except Exception:
                         _yt_photo = None
+                    if not transition_is_current():
+                        return
                     run = await _notify_now_playing(
                         original_chat_id, _cap, InlineKeyboardMarkup(button), photo=_yt_photo
                     )
+                    if not transition_is_current():
+                        if run:
+                            try:
+                                await run.delete()
+                            except Exception:
+                                pass
+                        return
                     db[chat_id][0]["mystic"] = run
                     db[chat_id][0]["markup"] = "stream"
                     _start_progress_timer(chat_id)
@@ -2496,6 +2824,14 @@ class Call:
                 if isinstance(update, ChatUpdate):
                     status = update.status
                     if (status & ChatUpdate.Status.LEFT_CALL) or (status & CRITICAL):
+                        if update.chat_id in _stopping_calls:
+                            return
+                        if (
+                            update.chat_id not in self.active_calls
+                            and not db.get(update.chat_id)
+                            and update.chat_id not in _joining_calls
+                        ):
+                            return
                         await self.stop_stream(update.chat_id)
                         return
 
@@ -2503,6 +2839,18 @@ class Call:
                     chat_id = update.chat_id
                     # Handle both AUDIO and VIDEO stream endings
                     if update.stream_type in (StreamEnded.Type.AUDIO, StreamEnded.Type.VIDEO):
+                        if chat_id not in self.active_calls:
+                            LOGGER(__name__).debug(
+                                "[StreamEnded] ignored for inactive chat=%s", chat_id
+                            )
+                            return
+                        if not db.get(chat_id):
+                            LOGGER(__name__).debug(
+                                "[StreamEnded] ignored without queued track for chat=%s",
+                                chat_id,
+                            )
+                            return
+                        event_gen = _chat_stream_gen.get(chat_id, 0)
                         # Video streams can fire StreamEnded for audio and video.
                         _now = _time.monotonic()
                         _started = _stream_ended_ts.get(chat_id, 0.0)
@@ -2528,15 +2876,23 @@ class Call:
                                 f"[StreamEnded] No connected assistant for chat={chat_id}. "
                                 f"Force-clearing stuck VC state."
                             )
-                            await _clear_(chat_id)
+                            _bump_stream_gen(chat_id)
                             self.active_calls.discard(chat_id)
+                            await _clear_(chat_id)
                             return
                         except Exception as _ga_err:
                             LOGGER(__name__).error(
                                 f"[StreamEnded] group_assistant failed for chat={chat_id}: {_ga_err}"
                             )
-                            await _clear_(chat_id)
+                            _bump_stream_gen(chat_id)
                             self.active_calls.discard(chat_id)
+                            await _clear_(chat_id)
+                            return
+
+                        if (
+                            chat_id not in self.active_calls
+                            or _chat_stream_gen.get(chat_id, 0) != event_gen
+                        ):
                             return
 
                         try:
@@ -2572,6 +2928,11 @@ class Call:
                                         _fresh = await fast_get_stream(
                                             _drop_vid, video=_drop_is_vid
                                         )
+                                        if (
+                                            chat_id not in self.active_calls
+                                            or _chat_stream_gen.get(chat_id, 0) != event_gen
+                                        ):
+                                            return
                                         if not _fresh:
                                             LOGGER(__name__).warning(
                                                 "[StreamEnded] No fresh stream URL for vid=%s",
@@ -2589,7 +2950,13 @@ class Call:
                                             seconds_to_min(_drop_pos),
                                             _dur_s,
                                             "video" if _drop_is_vid else "audio",
+                                            expected_generation=event_gen,
                                         )
+                                        if (
+                                            chat_id not in self.active_calls
+                                            or _chat_stream_gen.get(chat_id, 0) != event_gen
+                                        ):
+                                            return
                                         _start_progress_timer(chat_id)
                                         return
                                     except Exception as _rec_err:
@@ -2599,19 +2966,30 @@ class Call:
                                             _rec_err,
                                         )
 
+                            if (
+                                chat_id not in self.active_calls
+                                or _chat_stream_gen.get(chat_id, 0) != event_gen
+                            ):
+                                return
                             await self.play(assistant, chat_id)
                         except Exception as _play_err:
+                            if (
+                                chat_id not in self.active_calls
+                                or _chat_stream_gen.get(chat_id, 0) != event_gen
+                            ):
+                                return
                             # play() failed — ensure VC state is cleaned up completely
                             LOGGER(__name__).error(
                                 f"[StreamEnded] play() failed for chat={chat_id}: {_play_err}. "
                                 f"Force-clearing to prevent stuck state."
                             )
+                            _bump_stream_gen(chat_id)
+                            self.active_calls.discard(chat_id)
                             await _clear_(chat_id)
                             try:
                                 await client.leave_call(chat_id)
                             except Exception:
                                 pass
-                            self.active_calls.discard(chat_id)
 
             except Exception:
                 import sys, traceback

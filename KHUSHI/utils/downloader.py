@@ -130,7 +130,7 @@ def extract_video_id(link: str) -> str:
 
 def file_exists(video_id: str) -> Optional[str]:
     import glob as _glob
-    for ext in ("m4a", "mp3", "mp4", "webm", "mkv", "opus", "ogg", "flac"):
+    for ext in ("m4a", "mp3", "opus", "ogg", "flac", "webm"):
         # Standard clean filename (current format)
         path = f"{_DOWNLOAD_DIR}/{video_id}.{ext}"
         if os.path.exists(path) and os.path.getsize(path) > 0:
