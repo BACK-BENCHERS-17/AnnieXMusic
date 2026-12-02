@@ -258,9 +258,21 @@ def _bump_stream_gen(chat_id: int) -> int:
 # ── StreamEnded debounce — prevent duplicate and stale stream events ──────────
 import time as _time
 _stream_ended_ts: dict[int, float] = {}  # chat_id → last stream start/reset time
-_last_stream_end_event_ts: dict[int, float] = {}
+_last_stream_end_event_ts: dict[int, tuple[int, float]] = {}
 _STREAM_START_GUARD = 1.0
 _STREAM_END_DEBOUNCE = 2.0
+
+
+def _is_duplicate_stream_end(chat_id: int, stream_gen: int, now: float) -> bool:
+    previous = _last_stream_end_event_ts.get(chat_id)
+    if (
+        previous
+        and previous[0] == stream_gen
+        and now - previous[1] < _STREAM_END_DEBOUNCE
+    ):
+        return True
+    _last_stream_end_event_ts[chat_id] = (stream_gen, now)
+    return False
 
 
 def _cancel_progress_timer(chat_id: int) -> None:
@@ -2859,13 +2871,11 @@ class Call:
                                 f"[StreamEnded] ignored stale event after stream reset for chat={chat_id}"
                             )
                             return
-                        _last = _last_stream_end_event_ts.get(chat_id, 0.0)
-                        if _now - _last < _STREAM_END_DEBOUNCE:
+                        if _is_duplicate_stream_end(chat_id, event_gen, _now):
                             LOGGER(__name__).debug(
                                 f"[StreamEnded] debounce skipped duplicate for chat={chat_id}"
                             )
                             return
-                        _last_stream_end_event_ts[chat_id] = _now
 
                         try:
                             assistant = await group_assistant(self, chat_id)
