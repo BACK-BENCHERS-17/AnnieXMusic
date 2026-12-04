@@ -40,6 +40,11 @@ async def send_msg_invert_preview(
     """
     # ── Layer 1: Raw SendMedia with InputMediaWebPage(force_large_media=True) ─
     try:
+        from KHUSHI.utils.owner_brand import apply_powered_by
+        text = apply_powered_by(text)
+    except Exception:
+        pass
+    try:
         media_match = re.match(r'^<a href="([^"]+)">(?:\u200c|\u200b|&#8203;|&#8204;)</a>', text, re.IGNORECASE)
         if media_match and hasattr(raw.types, "InputMediaWebPage"):
             clean_text = _strip_invisible_link(text)

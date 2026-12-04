@@ -6,7 +6,7 @@ from pyrogram import filters
 from pyrogram.errors import FloodWait
 from pyrogram.types import InlineKeyboardMarkup, Message
 
-from KHUSHI.utils.inline import InlineKeyboardButton
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
 from KHUSHI.utils.database import get_served_chats, get_served_users
@@ -102,7 +102,7 @@ async def _do_broadcast(message: Message):
             continue
 
     _close_btn = InlineKeyboardMarkup([[
-        InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close"),
+        InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
     ]])
 
     await message.reply_text(
@@ -143,6 +143,8 @@ async def _do_broadcast(message: Message):
     filters.command(["broadcast", "bc"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID)
 )
 async def broadcast_cmd(_, message: Message):
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        return
     await _do_broadcast(message)
 
 

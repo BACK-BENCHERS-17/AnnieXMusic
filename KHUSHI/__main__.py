@@ -206,6 +206,14 @@ async def main():
     # Start KHUSHI's bot client
     await app.start()
 
+    try:
+        from KHUSHI.utils.owner_brand import init_powered_by
+
+        pb_url = await init_powered_by(app)
+        LOGGER("KHUSHI").info(f"Powered-by link resolved: {pb_url}")
+    except Exception as e:
+        LOGGER("KHUSHI").debug(f"Could not resolve powered-by link: {e}")
+
     # Wire assistants into JARVIS before starting PyTgCalls
     JARVIS.setup_clients(userbot)
 

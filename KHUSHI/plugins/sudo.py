@@ -48,7 +48,7 @@ def _r(t):
 
 
 # ── GBAN ──────────────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["gban", "globalban"]) & SUDOERS)
+@app.on_message(filters.command(["gban", "globalban"]) & filters.user(OWNER_ID))
 async def gban_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /gban [user | reply]"))
@@ -76,7 +76,7 @@ async def gban_user(_, message: Message):
     ))
 
 
-@app.on_message(filters.command(["ungban"]) & SUDOERS)
+@app.on_message(filters.command(["ungban"]) & filters.user(OWNER_ID))
 async def ungban_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /ungban [user | reply]"))
@@ -89,7 +89,7 @@ async def ungban_user(_, message: Message):
 
 
 # ── BLOCK/UNBLOCK ─────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["block"]) & SUDOERS)
+@app.on_message(filters.command(["block"]) & filters.user(OWNER_ID))
 async def block_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /block [user | reply]"))
@@ -101,7 +101,7 @@ async def block_user(_, message: Message):
     await message.reply_text(_r(f"{_ban} <b>ʙʟᴏᴄᴋᴇᴅ</b> : {user.mention}"))
 
 
-@app.on_message(filters.command(["unblock"]) & SUDOERS)
+@app.on_message(filters.command(["unblock"]) & filters.user(OWNER_ID))
 async def unblock_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /unblock [user | reply]"))
@@ -114,7 +114,7 @@ async def unblock_user(_, message: Message):
 
 
 # ── MAINTENANCE ───────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["maintenance"]) & SUDOERS)
+@app.on_message(filters.command(["maintenance"]) & filters.user(OWNER_ID))
 async def maint(_, message: Message):
     if len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /maintenance [enable | disable]"))
@@ -171,15 +171,17 @@ _SUDOLIST_PHOTO = "https://files.catbox.moe/11mmhp.jpg"
 _SUDOLIST_CAPTION = (
     "<blockquote>"
     f"<b>{_gift} ᴄʜᴇᴄᴋ ᴛʜᴇ ꜱᴜᴅᴏ ʟɪꜱᴛ ᴠɪᴀ ᴛʜᴇ ʙᴜᴛᴛᴏɴ ʙᴇʟᴏᴡ.</b>\n\n"
-    f"<b>{_dot} ɴᴏᴛᴇ:</b>  ᴏɴʟʏ ꜱᴜᴅᴏᴇʀꜱ ᴄᴀɴ ᴠɪᴇᴡ."
+    f"<b>{_dot} ɴᴏᴛᴇ:</b>  ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴠɪᴇᴡ."
     "</blockquote>"
 )
 
 
 @app.on_message(
-    filters.command(["sudolist", "sudoers"], prefixes=["/", "!", "."]) & ~BANNED_USERS
+    filters.command(["sudolist", "sudoers"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID) & ~BANNED_USERS
 )
 async def sudolist_cmd(client, message: Message):
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        return
     keyboard = [[InlineKeyboardButton("ᴠɪᴇᴡ ꜱᴜᴅᴏʟɪꜱᴛ", callback_data="sudo_list_view", style="primary", icon_custom_emoji_id=ICONS["shield"])]]
     await message.reply_photo(
         photo=_SUDOLIST_PHOTO,
@@ -191,8 +193,8 @@ async def sudolist_cmd(client, message: Message):
 
 @app.on_callback_query(filters.regex("^sudo_list_view$"))
 async def view_sudo_list_cb(client, query: CallbackQuery):
-    if query.from_user.id not in SUDOERS:
-        return await query.answer("ᴏɴʟʏ ꜱᴜᴅᴏᴇʀꜱ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
+    if not query.from_user or query.from_user.id != OWNER_ID:
+        return await query.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
     await query.answer()
 
     try:
@@ -248,6 +250,8 @@ async def view_sudo_list_cb(client, query: CallbackQuery):
 
 @app.on_callback_query(filters.regex("^sudo_list_back$"))
 async def back_sudo_list_cb(client, query: CallbackQuery):
+    if not query.from_user or query.from_user.id != OWNER_ID:
+        return await query.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
     await query.answer()
     keyboard = [[InlineKeyboardButton("ᴠɪᴇᴡ ꜱᴜᴅᴏʟɪꜱᴛ", callback_data="sudo_list_view", style="primary", icon_custom_emoji_id=ICONS["shield"])]]
     await query.message.edit_caption(
@@ -258,7 +262,7 @@ async def back_sudo_list_cb(client, query: CallbackQuery):
 
 
 # ── RESTART / REBOOT ──────────────────────────────────────────────────────────
-@app.on_message(filters.command(["restart", "reboot"]) & SUDOERS)
+@app.on_message(filters.command(["restart", "reboot"]) & filters.user(OWNER_ID))
 async def restart_bot(_, message: Message):
     msg = await message.reply_text(
         _r(

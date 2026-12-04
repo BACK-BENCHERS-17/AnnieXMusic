@@ -38,7 +38,12 @@ def new_draft_id() -> int:
 
 
 def _to_bot_api_html(text: str) -> str:
-    """Convert Pyrogram `<emoji id="...">` tags to official Bot API `<tg-emoji emoji-id="...">`."""
+    """Convert Pyrogram `<emoji id="...">` tags to Bot API `<tg-emoji>` and resolve owner links."""
+    try:
+        from KHUSHI.utils.owner_brand import apply_powered_by
+        text = apply_powered_by(text)
+    except Exception:
+        pass
     return re.sub(
         r'<emoji\s+id=["\'](\d+)["\']>(.*?)</emoji>',
         r'<tg-emoji emoji-id="\1">\2</tg-emoji>',

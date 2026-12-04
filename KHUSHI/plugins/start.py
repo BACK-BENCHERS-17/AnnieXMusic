@@ -48,6 +48,7 @@ from KHUSHI.utils.draft_stream import (
     send_bot_api_rich_message,
     stream_draft_words,
 )
+from KHUSHI.utils.owner_brand import apply_powered_by
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from KHUSHI.utils.reactions import react_to_command
 from KHUSHI.utils.inline.help import first_page, second_page, help_back_markup, private_help_panel
@@ -107,6 +108,7 @@ GROUP_START_TEXT = (
 
 async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
     """Send help card with HELP_VID_URL invisible preview displayed ABOVE caption."""
+    caption = apply_powered_by(caption)
     if HELP_VID_URL:
         sent = await send_bot_api_message(
             chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
@@ -125,6 +127,7 @@ async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
 
 async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None, effect_id: str = None) -> bool:
     """Send start card with a large invisible video preview above rich caption."""
+    caption = apply_powered_by(caption)
     vid_url = vid_url or next_start_video() or START_VID_URL
     if vid_url:
         sent = await send_bot_api_message(
@@ -180,17 +183,19 @@ def _start_kb():
 
 
 async def _start_caption(mention: str, *, group: bool = False) -> str:
+    from KHUSHI.utils.owner_brand import apply_powered_by
+
     if not group:
-        return START_TEXT.format(mention=mention)
+        return apply_powered_by(START_TEXT.format(mention=mention))
 
     uptime, cpu, ram, disk = await bot_sys_stats()
-    return GROUP_START_TEXT.format(
+    return apply_powered_by(GROUP_START_TEXT.format(
         mention=mention,
         uptime=uptime,
         disk=disk,
         cpu=cpu,
         ram=ram,
-    )
+    ))
 
 
 async def _get_lang(user_id):
@@ -202,6 +207,7 @@ async def _get_lang(user_id):
 
 async def _raw_edit(client, chat_id, msg_id, caption, markup, media_url: str = None) -> bool:
     """Edit a message caption via raw MTProto (supports custom emoji and optional invert_media preview)."""
+    caption = apply_powered_by(caption)
     try:
         peer = await client.resolve_peer(chat_id)
         parser = Parser(client)
@@ -612,7 +618,7 @@ async def khushi_help_pm(client, message: Message):
     lang = await _get_lang(message.from_user.id)
     _ = get_string(lang)
     keyboard = first_page(_)
-    caption = _["help_1"].format(SUPPORT_CHAT)
+    caption = apply_powered_by(_["help_1"].format(SUPPORT_CHAT))
     try:
         await message.delete()
     except Exception:
@@ -641,7 +647,7 @@ async def khushi_help_cb(client, query):
     lang = await _get_lang(query.from_user.id)
     _ = get_string(lang)
     keyboard = first_page(_)
-    caption = _["help_1"].format(SUPPORT_CHAT)
+    caption = apply_powered_by(_["help_1"].format(SUPPORT_CHAT))
 
     msg = query.message
     _preview = None if (msg.photo or msg.video) else HELP_VID_URL
@@ -692,7 +698,7 @@ async def help_section_cb(client, query):
     lang = await _get_lang(query.from_user.id)
     _ = get_string(lang)
 
-    help_text = getattr(helpers, f"HELP_{number}", None)
+    help_text = apply_powered_by(getattr(helpers, f"HELP_{number}", None) or "")
     if not help_text:
         return await query.answer("ɪɴᴠᴀʟɪᴅ ʜᴇʟᴘ ᴛᴏᴘɪᴄ.", show_alert=True)
 
@@ -746,7 +752,7 @@ async def help_nav_cb(client, query):
     lang = await _get_lang(query.from_user.id)
     _ = get_string(lang)
 
-    help_text = getattr(helpers, f"HELP_{section}", None)
+    help_text = apply_powered_by(getattr(helpers, f"HELP_{section}", None) or "")
     if not help_text:
         return await query.answer("ɪɴᴠᴀʟɪᴅ sᴇᴄᴛɪᴏɴ.", show_alert=True)
 
@@ -795,7 +801,7 @@ async def help_back_cb(client, query):
     lang = await _get_lang(query.from_user.id)
     _ = get_string(lang)
     keyboard = second_page(_) if page == 2 else first_page(_)
-    caption = _["help_1"].format(SUPPORT_CHAT)
+    caption = apply_powered_by(_["help_1"].format(SUPPORT_CHAT))
 
     bk_msg = query.message
     _preview = None if (bk_msg.photo or bk_msg.video) else HELP_VID_URL

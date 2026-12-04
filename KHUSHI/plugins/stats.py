@@ -154,20 +154,20 @@ async def _system_text() -> str:
     )
 
 
-@app.on_message(filters.command(["stats", "stat"]) & ~BANNED_USERS)
+@app.on_message(filters.command(["stats", "stat"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID) & ~BANNED_USERS)
 async def stats_command(_, message: Message):
-    if message.from_user.id != OWNER_ID:
-        return await message.reply_text(
-            "<blockquote>"
-            f"" '<emoji id="5039671744172917707">🚫</emoji>' f" <b>Access Denied</b>\n\n"
-            "You are not authorised to use the <code>/stats</code> command.\n"
-            "This command is reserved exclusively for the bot owner."
-            "</blockquote>"
-        )
-    is_sudo = message.from_user.id in SUDOERS
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        return
+    is_sudo = True
     text = await _main_text()
     markup = _stats_keyboard(is_sudo)
     if STATS_VID_URL:
+        from KHUSHI.utils.draft_stream import send_bot_api_message
+        sent = await send_bot_api_message(
+            message.chat.id, text, markup=markup, preview_url=STATS_VID_URL, show_above_text=True
+        )
+        if sent:
+            return
         from KHUSHI.utils.raw_send import send_msg_invert_preview
         res = await send_msg_invert_preview(
             app, message.chat.id, f'<a href="{STATS_VID_URL}">\u200c</a>{text}', markup
@@ -179,6 +179,8 @@ async def stats_command(_, message: Message):
 
 @app.on_callback_query(filters.regex(r"^kstats:overview$") & ~BANNED_USERS)
 async def kstats_overview_cb(_, cb: CallbackQuery):
+    if not cb.from_user or cb.from_user.id != OWNER_ID:
+        return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _overview_text()
     markup = _back_keyboard()
     try:
@@ -195,8 +197,8 @@ async def kstats_overview_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:system$") & ~BANNED_USERS)
 async def kstats_system_cb(_, cb: CallbackQuery):
-    if cb.from_user.id not in SUDOERS:
-        return await cb.answer("ᴏɴʟʏ sᴜᴅᴏᴇʀs!", show_alert=True)
+    if not cb.from_user or cb.from_user.id != OWNER_ID:
+        return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _system_text()
     markup = _back_keyboard()
     try:
@@ -213,9 +215,10 @@ async def kstats_system_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:back$") & ~BANNED_USERS)
 async def kstats_back_cb(_, cb: CallbackQuery):
-    is_sudo = cb.from_user.id in SUDOERS
+    if not cb.from_user or cb.from_user.id != OWNER_ID:
+        return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _main_text()
-    markup = _stats_keyboard(is_sudo)
+    markup = _stats_keyboard(True)
     try:
         from KHUSHI.plugins.start import _raw_edit
         if await _raw_edit(app, cb.message.chat.id, cb.message.id, text, markup, media_url=STATS_VID_URL or None):
@@ -230,13 +233,15 @@ async def kstats_back_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:close$") & ~BANNED_USERS)
 async def kstats_close_cb(_, cb: CallbackQuery):
+    if not cb.from_user or cb.from_user.id != OWNER_ID:
+        return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴄʟᴏsᴇ ᴛʜɪs.", show_alert=True)
     try:
         await cb.message.delete()
     except Exception:
         await cb.answer()
 
 
-@app.on_message(filters.command(["active", "activevc", "activevoice"], prefixes=["/", ".", "!"]) & SUDOERS)
+@app.on_message(filters.command(["active", "activevc", "activevoice"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID))
 async def active_vc_cmd(_, message: Message):
     audio_ids = list(await get_active_chats() or [])
     video_ids = list(await get_active_video_chats() or [])
@@ -280,7 +285,7 @@ def _run_speedtest_sync() -> dict:
     }
 
 
-@app.on_message(filters.command(["speedtest", "spt"], prefixes=["/", ".", "!"]) & SUDOERS)
+@app.on_message(filters.command(["speedtest", "spt"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID))
 async def speedtest_cmd(_, message: Message):
     wait_msg = await message.reply_text(
         f"<blockquote>{_E['fire']} <b><u>ꜱᴘᴇᴇᴅᴛᴇꜱᴛ</u></b>\nʀᴜɴɴɪɴɢ ꜱᴇʀᴠᴇʀ ꜱᴘᴇᴇᴅ ᴛᴇꜱᴛ...</blockquote>"
