@@ -113,12 +113,28 @@ async def _send_stream_msg(
         if "<blockquote" in caption
         else f"<blockquote>{caption}</blockquote>"
     )
-    branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{queue_caption}"
+    branded_caption = f"{queue_caption}\n<blockquote>{_BRAND}</blockquote>" if _BRAND else queue_caption
+    from KHUSHI.utils.draft_stream import send_bot_api_message
     from KHUSHI.utils.raw_send import send_msg_invert_preview
     from config import next_play_video
 
     async def _send_queue_with_preview():
         _pv = next_play_video()
+        try:
+            sent = await send_bot_api_message(
+                chat_id,
+                branded_caption,
+                markup=reply_markup,
+                preview_url=_pv or None,
+                show_above_text=True,
+            )
+            if sent and sent.get("message_id"):
+                try:
+                    return await app.get_messages(chat_id, sent["message_id"])
+                except Exception:
+                    pass
+        except Exception:
+            pass
         if _pv:
             res = await send_msg_invert_preview(
                 app, chat_id, f'<a href="{_pv}">\u200c</a>{branded_caption}', reply_markup
@@ -557,11 +573,12 @@ async def _handle_play(message: Message, video: bool = False):
             f"<blockquote>"
             f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
-            f'┆\n'
-            f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
-            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
-            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}\n'
             f"└───────────────●"
+            f"</blockquote>\n"
+            f"<blockquote>"
+            f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
+            f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+            f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}'
             f"</blockquote>"
         )
         run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)

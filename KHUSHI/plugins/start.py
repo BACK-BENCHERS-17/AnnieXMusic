@@ -168,7 +168,7 @@ def _group_start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="success", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
         ],
         [
@@ -184,7 +184,7 @@ def _start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="success", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),

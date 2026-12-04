@@ -96,8 +96,12 @@ async def _notify_now_playing(
     photo=None,
     previous_message=None,
 ) -> object:
-    """Delete the previous track card and send a fresh rich Now Playing post."""
-    branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{caption}" if _BRAND else caption
+    """Delete the previous track card and send a rich Now Playing post via Bot API (with large video preview)."""
+    branded_caption = (
+        f"{caption}\n<blockquote>{_BRAND}</blockquote>"
+        if _BRAND and _BRAND not in caption
+        else caption
+    )
     lock = _now_playing_locks.setdefault(chat_id, asyncio.Lock())
     async with lock:
         cached = _now_playing_messages.get(chat_id)
@@ -121,29 +125,50 @@ async def _notify_now_playing(
         _now_playing_messages.pop(chat_id, None)
 
         vid_url = config.next_play_video()
-        payload = (
-            f'<a href="{vid_url}">\u200c</a>{branded_caption}'
-            if vid_url
-            else branded_caption
-        )
+        result = None
         try:
-            result = await send_msg_invert_preview(app, chat_id, payload, markup)
-            if not result:
-                result = await app.send_message(
-                    chat_id,
-                    text=branded_caption,
-                    reply_markup=markup,
-                    parse_mode=ParseMode.HTML,
-                    disable_web_page_preview=True,
-                )
-            if result:
-                _now_playing_messages[chat_id] = result
-            return result
-        except Exception as e:
-            LOGGER(__name__).warning(
-                f"[notify] now-playing message failed for chat={chat_id}: {e}"
+            from KHUSHI.utils.draft_stream import send_bot_api_message
+
+            sent = await send_bot_api_message(
+                chat_id,
+                branded_caption,
+                markup=markup,
+                preview_url=vid_url or None,
+                show_above_text=True,
             )
-            return None
+            if sent and sent.get("message_id"):
+                try:
+                    result = await app.get_messages(chat_id, sent["message_id"])
+                except Exception:
+                    result = None
+        except Exception as _bot_err:
+            LOGGER(__name__).debug("[notify] Bot API send failed for chat=%s: %s", chat_id, _bot_err)
+
+        if not result:
+            payload = (
+                f'<a href="{vid_url}">\u200c</a>{branded_caption}'
+                if vid_url
+                else branded_caption
+            )
+            try:
+                result = await send_msg_invert_preview(app, chat_id, payload, markup)
+                if not result:
+                    result = await app.send_message(
+                        chat_id,
+                        text=branded_caption,
+                        reply_markup=markup,
+                        parse_mode=ParseMode.HTML,
+                        disable_web_page_preview=True,
+                    )
+            except Exception as e:
+                LOGGER(__name__).warning(
+                    f"[notify] now-playing message failed for chat={chat_id}: {e}"
+                )
+                return None
+
+        if result:
+            _now_playing_messages[chat_id] = result
+        return result
 
 autoend = {}
 counter = {}
@@ -2145,10 +2170,11 @@ class Call:
                                         f"<blockquote>"
                                         f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
                                         f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
-                                        f'┆\n'
-                                        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
-                                        f'┆<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ\n'
                                         f"└───────────────●"
+                                        f"</blockquote>\n"
+                                        f"<blockquote>"
+                                        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
+                                        f'<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ'
                                         f"</blockquote>"
                                     )
                                     _ap_markup = InlineKeyboardMarkup(btn)

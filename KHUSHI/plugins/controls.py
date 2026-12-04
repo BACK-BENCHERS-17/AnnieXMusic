@@ -219,12 +219,13 @@ async def kskip(_, message: Message, lang, chat_id):
             f"<blockquote>"
             f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{_title_html}</b>\n'
-            f'┆\n'
-            f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
-            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-            f'┆<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}\n'
             f"└───────────────●"
+            f"</blockquote>\n"
+            f"<blockquote>"
+            f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
+            f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
+            f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+            f'<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}'
             f"</blockquote>"
         )
         run = await _notify_now_playing(
@@ -564,12 +565,13 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 f"<blockquote>"
                 f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
                 f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{_title_html}</b>\n'
-                f'┆\n'
-                f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-                f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
-                f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-                f'┆<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}\n'
                 f"└───────────────●"
+                f"</blockquote>\n"
+                f"<blockquote>"
+                f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
+                f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
+                f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+                f'<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}'
                 f"</blockquote>"
             )
             markup_obj = InlineKeyboardMarkup(btn)
@@ -710,19 +712,36 @@ async def kplayer(_, message: Message, lang, chat_id):
         f"<blockquote>"
         f'┌── ˹ {icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
         f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{title_html}</b>\n'
-        f'┆\n'
-        f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{kind}</code>\n'
-        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(dur_str)}</code>\n'
-        f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {by}\n'
         f"└───────────────●"
-        f"</blockquote>"
+        f"</blockquote>\n"
+        f"<blockquote>"
+        f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{kind}</code>\n'
+        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(dur_str)}</code>\n'
+        f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {by}'
+        f"</blockquote>\n"
+        f"<blockquote>{helpers.BILLI_BRAND}</blockquote>"
     )
-    res = await send_msg_invert_preview(
-        app,
-        message.chat.id,
-        f'<a href="{next_play_video()}">\u200c</a>{cap}',
-        InlineKeyboardMarkup(btn),
-    )
+    res = None
+    try:
+        from KHUSHI.utils.draft_stream import send_bot_api_message
+        sent = await send_bot_api_message(
+            message.chat.id,
+            cap,
+            markup=InlineKeyboardMarkup(btn),
+            preview_url=next_play_video() or None,
+            show_above_text=True,
+        )
+        if sent and sent.get("message_id"):
+            res = True
+    except Exception:
+        res = None
+    if not res:
+        res = await send_msg_invert_preview(
+            app,
+            message.chat.id,
+            f'<a href="{next_play_video()}">\u200c</a>{cap}',
+            InlineKeyboardMarkup(btn),
+        )
     if not res:
         await message.reply_text(cap, reply_markup=InlineKeyboardMarkup(btn), disable_web_page_preview=True)
 

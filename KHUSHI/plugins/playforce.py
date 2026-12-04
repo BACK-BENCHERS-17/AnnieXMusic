@@ -178,12 +178,13 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         _title_short = title_t[:35] + ("..." if len(title_t) > 35 else "")
         caption = (
             f"<blockquote>"
-            f'┌── ˹ <emoji id="4956222745814762495">❤️‍🔥</emoji> <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n'
+            f'┌── ˹ <emoji id="4956222745814762495">❤️‍🔥</emoji> <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="6021792097454002931">🪄</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
-            f"┆\n"
-            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n'
-            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}\n'
-            f"└──────────────────●"
+            f"└───────────────●"
+            f"</blockquote>\n"
+            f"<blockquote>"
+            f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+            f'<emoji id="5884366771913233289">👤</emoji> <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}'
             f"</blockquote>"
         )
         run = await _notify_now_playing(
@@ -231,12 +232,13 @@ async def playforce_cmd(_, message: Message, lang, chat_id):
         _title_short = title_t[:35] + ("..." if len(title_t) > 35 else "")
         caption = (
             f"<blockquote>"
-            f'┌── ˹ <emoji id="4956222745814762495">❤️‍🔥</emoji> <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ─── ⏤‌●\n'
+            f'┌── ˹ <emoji id="4956222745814762495">❤️‍🔥</emoji> <b><u>ꜰᴏʀᴄᴇ ᴩʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
             f'┆<emoji id="6021792097454002931">🪄</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
-            f"┆\n"
-            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  {duration_min}\n'
-            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}\n'
-            f"└──────────────────●"
+            f"└───────────────●"
+            f"</blockquote>\n"
+            f"<blockquote>"
+            f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+            f'<emoji id="5884366771913233289">👤</emoji> <b>ꜰᴏʀᴄᴇᴅ ʙʏ :</b>  {user_name}'
             f"</blockquote>"
         )
         run = await _notify_now_playing(

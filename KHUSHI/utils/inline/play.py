@@ -71,12 +71,12 @@ def control_buttons(_, chat_id, autoplay_on=None):
             InlineKeyboardButton(
                 text="▷",
                 callback_data=f"ADMIN Resume|{chat_id}",
-                style="success",
+                style="default",
             ),
             InlineKeyboardButton(
                 text="II",
                 callback_data=f"ADMIN Pause|{chat_id}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
                 text="↻",
@@ -86,7 +86,7 @@ def control_buttons(_, chat_id, autoplay_on=None):
             InlineKeyboardButton(
                 text="‣‣I",
                 callback_data=f"ADMIN Skip|{chat_id}",
-                style="primary",
+                style="default",
             ),
             InlineKeyboardButton(
                 text="▢",
@@ -104,7 +104,7 @@ def control_buttons(_, chat_id, autoplay_on=None):
             InlineKeyboardButton(
                 text="ǫᴜᴇᴜᴇ",
                 callback_data=f"ADMIN Queue|{chat_id}",
-                style="primary",
+                style="default",
                 icon_custom_emoji_id=ICONS["queue"],
             ),
             InlineKeyboardButton(
