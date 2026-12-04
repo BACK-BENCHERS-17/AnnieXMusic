@@ -78,7 +78,7 @@ def queue_back_markup(_, CPLAY):
 
 
 def queue_panel_markup(_, chat_id: int, has_next: bool = False):
-    row1 = [
+    top_row = [
         InlineKeyboardButton(
             text="ʀᴇꜰʀᴇsʜ",
             callback_data=f"ADMIN QueueRefresh|{chat_id}",
@@ -87,24 +87,21 @@ def queue_panel_markup(_, chat_id: int, has_next: bool = False):
         ),
     ]
     if has_next:
-        row1.append(InlineKeyboardButton(
+        top_row.append(InlineKeyboardButton(
             text="sʜᴜꜰꜰʟᴇ",
             callback_data=f"ADMIN Shuffle|{chat_id}",
             style="default",
             icon_custom_emoji_id=ICONS["shuffle"],
         ))
-        row1.append(InlineKeyboardButton(
-            text="sᴋɪᴘ",
-            callback_data=f"ADMIN Skip|{chat_id}",
-            style="default",
-            icon_custom_emoji_id=ICONS["skip"],
-        ))
-    return InlineKeyboardMarkup([
-        row1,
+    rows = [
+        top_row,
         [
             InlineKeyboardButton(text="▷", callback_data=f"ADMIN Resume|{chat_id}", style="default"),
             InlineKeyboardButton(text="II", callback_data=f"ADMIN Pause|{chat_id}", style="default"),
+            InlineKeyboardButton(text="‣‣I", callback_data=f"ADMIN Skip|{chat_id}", style="default"),
             InlineKeyboardButton(text="▢", callback_data=f"ADMIN Stop|{chat_id}", style="danger"),
+        ],
+        [
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",
@@ -112,7 +109,8 @@ def queue_panel_markup(_, chat_id: int, has_next: bool = False):
                 icon_custom_emoji_id=ICONS["close"],
             ),
         ],
-    ])
+    ]
+    return InlineKeyboardMarkup(rows)
 
 
 def aq_markup(_, chat_id):

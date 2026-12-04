@@ -107,6 +107,8 @@ def control_buttons(_, chat_id, autoplay_on=None):
                 style="default",
                 icon_custom_emoji_id=ICONS["queue"],
             ),
+        ],
+        [
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",

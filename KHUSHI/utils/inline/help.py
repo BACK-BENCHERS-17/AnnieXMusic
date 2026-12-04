@@ -105,7 +105,7 @@ def help_nav_markup(_, section: int):
                 icon_custom_emoji_id=ICONS["prev"],
             ),
             InlineKeyboardButton(
-                text=f"ᴍᴇɴᴜ ({section}/{TOTAL_SECTIONS})",
+                text=f"{section}/{TOTAL_SECTIONS}",
                 callback_data="help_back_1",
                 style="primary",
             ),

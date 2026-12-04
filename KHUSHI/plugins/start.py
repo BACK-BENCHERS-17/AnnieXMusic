@@ -46,6 +46,7 @@ from KHUSHI.utils.draft_stream import (
     EFFECT_HEART,
     send_bot_api_message,
     send_bot_api_rich_message,
+    send_bot_api_video,
     stream_draft_words,
 )
 from KHUSHI.utils.raw_send import send_msg_invert_preview
@@ -108,6 +109,11 @@ GROUP_START_TEXT = (
 async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
     """Send help card with HELP_VID_URL preview displayed ABOVE caption."""
     if HELP_VID_URL:
+        sent = await send_bot_api_video(
+            chat_id, caption, HELP_VID_URL, markup=markup
+        )
+        if sent:
+            return True
         try:
             invert_text = f'<a href="{HELP_VID_URL}">\u200c</a>{caption}'
             res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
@@ -115,11 +121,6 @@ async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
                 return True
         except Exception as e:
             _LOGGER.warning("[HELP_MEDIA] preview failed for chat=%s: %s", chat_id, e)
-        sent = await send_bot_api_message(
-            chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
-        )
-        if sent:
-            return True
         try:
             await client.send_video(
                 chat_id=chat_id,
@@ -135,10 +136,15 @@ async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
     return await _try_send_photo(client, chat_id, HELP_IMG_URL, caption, markup)
 
 
-async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None) -> bool:
-    """Send start card with an alternating start video preview above caption."""
+async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None, effect_id: str = None) -> bool:
+    """Send start card with a large alternating video & rich formatted caption."""
     vid_url = vid_url or next_start_video() or START_VID_URL
     if vid_url:
+        sent = await send_bot_api_video(
+            chat_id, caption, vid_url, markup=markup, effect_id=effect_id
+        )
+        if sent:
+            return True
         try:
             invert_text = f'<a href="{vid_url}">\u200c</a>{caption}'
             res = await send_msg_invert_preview(client, chat_id, invert_text, markup)
@@ -392,18 +398,11 @@ async def khushi_start_private(client, message: Message):
     caption = await _start_caption(message.from_user.mention)
     markup = _start_kb()
     vid_url = next_start_video() or START_VID_URL
-    sent = await send_bot_api_message(
-        message.chat.id,
-        caption,
-        markup=markup,
-        preview_url=vid_url or None,
-        show_above_text=True,
-        effect_id=EFFECT_HEART,
+    sent = await _try_send_start_media(
+        client, message.chat.id, caption, markup, vid_url=vid_url, effect_id=EFFECT_HEART
     )
     if not sent:
-        ok = await _try_send_start_media(client, message.chat.id, caption, markup, vid_url=vid_url)
-        if not ok:
-            await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
+        await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)
     try:
         await send_bot_api_message(
             message.chat.id,

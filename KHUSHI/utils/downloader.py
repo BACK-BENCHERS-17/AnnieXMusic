@@ -659,20 +659,8 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
         if cached:
             return cached
 
-    # ── 2. MongoDB file path cache (permanent — survives CDN expiry + restart) ─
-    # When background download finishes, it saves the absolute path to MongoDB.
-    # After any restart, as long as the file still exists on disk, this is instant.
+    # ── 2. In-process URL cache FIRST (0 ms) + parallel MongoDB file/URL check ─
     if not video:
-        try:
-            mongo_file = await _mongo_get_file(vid)
-            if mongo_file:
-                LOGGER(__name__).info(f"[FAST] MongoDB FILE cache hit for {vid}: {mongo_file}")
-                asyncio.create_task(_trigger_bg_cache(vid))   # refresh if needed
-                return mongo_file
-        except Exception as e:
-            LOGGER(__name__).debug(f"[FAST] MongoDB file cache check failed for {vid}: {e}")
-
-        # ── 3. In-process URL cache (sub-millisecond, lost on restart) ─────────────
         hit = _get_cached_cdn_url(vid)
         if hit:
             cdn_url, _ext = hit
@@ -682,7 +670,6 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s, validated)")
                     asyncio.create_task(_trigger_bg_cache(vid))
                     return cdn_url
-                # Stale — drop and fall through to next layer
                 _url_cache.pop(vid, None)
                 LOGGER(__name__).info(f"[FAST] In-process URL stale for {vid} (age={age}s) — refreshing")
             else:
@@ -690,10 +677,17 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                 asyncio.create_task(_trigger_bg_cache(vid))
                 return cdn_url
 
-        # ── 4. MongoDB URL cache (~30ms — shared across users, 6h TTL) ────────────
         try:
-            mongo_hit = await _mongo_get_age(vid)
-            if mongo_hit:
+            mongo_file, mongo_hit = await asyncio.gather(
+                _mongo_get_file(vid),
+                _mongo_get_age(vid),
+                return_exceptions=True,
+            )
+            if isinstance(mongo_file, str) and mongo_file:
+                LOGGER(__name__).info(f"[FAST] MongoDB FILE cache hit for {vid}: {mongo_file}")
+                asyncio.create_task(_trigger_bg_cache(vid))
+                return mongo_file
+            if isinstance(mongo_hit, tuple) and mongo_hit:
                 cdn_url, ext, age = mongo_hit
                 if age > _STALE_AFTER:
                     if await _head_validate_cdn(cdn_url):
@@ -701,7 +695,6 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                         LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s, validated)")
                         asyncio.create_task(_trigger_bg_cache(vid))
                         return cdn_url
-                    # Stale — invalidate so we don't keep returning a dead URL
                     asyncio.create_task(_mongo_invalidate(vid))
                     LOGGER(__name__).info(f"[FAST] MongoDB URL stale for {vid} (age={age}s) — refreshing")
                 else:
@@ -710,7 +703,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     asyncio.create_task(_trigger_bg_cache(vid))
                     return cdn_url
         except Exception as e:
-            LOGGER(__name__).debug(f"[FAST] MongoDB URL cache check failed for {vid}: {e}")
+            LOGGER(__name__).debug(f"[FAST] MongoDB cache check failed for {vid}: {e}")
 
     # ── Slow path: deduplicate concurrent calls for the same video ID ────────────
     # When play.py fires fast_get_stream as a background task AND YouTube.download()

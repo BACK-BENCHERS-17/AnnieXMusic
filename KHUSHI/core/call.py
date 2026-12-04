@@ -127,14 +127,13 @@ async def _notify_now_playing(
         vid_url = config.next_play_video()
         result = None
         try:
-            from KHUSHI.utils.draft_stream import send_bot_api_message
+            from KHUSHI.utils.draft_stream import edit_bot_api_markup, send_bot_api_video
 
-            sent = await send_bot_api_message(
+            sent = await send_bot_api_video(
                 chat_id,
                 branded_caption,
+                vid_url or None,
                 markup=markup,
-                preview_url=vid_url or None,
-                show_above_text=True,
             )
             if sent and sent.get("message_id"):
                 try:
@@ -146,9 +145,17 @@ async def _notify_now_playing(
                     result = None
                 if not result:
                     class _SentMsgStub:
+                        class _ChatRef:
+                            def __init__(self, cid: int) -> None:
+                                self.id = cid
+
                         def __init__(self, cid: int, mid: int) -> None:
                             self.id = mid
                             self._cid = cid
+                            self.chat = self._ChatRef(cid)
+
+                        async def edit_reply_markup(self, new_markup=None) -> bool:
+                            return await edit_bot_api_markup(self._cid, self.id, new_markup)
 
                         async def delete(self) -> None:
                             try:
@@ -228,8 +235,8 @@ _CDN_AUDIO_FFMPEG_FLAGS = (
     "-reconnect_streamed 1 "
     "-reconnect_delay_max 3 "
     "-fflags +genpts "
-    "-analyzeduration 250000 "
-    "-probesize 350000"
+    "-analyzeduration 100000 "
+    "-probesize 150000"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS = (
@@ -388,6 +395,26 @@ async def _has_decodable_audio(path: str) -> bool:
     return True
 
 
+async def _apply_markup(chat_id: int, mystic, btn) -> bool:
+    """Update inline keyboard via Bot API first (preserves styles/icons), fallback to Pyrogram."""
+    if not mystic:
+        return False
+    kb = InlineKeyboardMarkup(btn)
+    msg_id = getattr(mystic, "id", None)
+    if msg_id:
+        try:
+            from KHUSHI.utils.draft_stream import edit_bot_api_markup
+            if await edit_bot_api_markup(chat_id, msg_id, kb):
+                return True
+        except Exception:
+            pass
+    try:
+        await mystic.edit_reply_markup(kb)
+        return True
+    except Exception:
+        return False
+
+
 async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: bool = False, played: int = 0) -> None:
     """Update an outgoing Now Playing card while keeping its timeline button visible."""
     if not mystic:
@@ -401,7 +428,7 @@ async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: b
             btn = stream_markup_timer(_, chat_id, pos_str, dur_str, autoplay_on=ap_on)
         else:
             btn = stream_markup(_, chat_id, autoplay_on=ap_on)
-        await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+        await _apply_markup(chat_id, mystic, btn)
     except Exception:
         pass
 
@@ -410,7 +437,7 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
     TICK = 5
-    UI_UPDATE_INTERVAL = 30
+    UI_UPDATE_INTERVAL = 5
     await asyncio.sleep(3)
     last_tick = _time.monotonic()
     last_ui_update = last_tick
@@ -454,7 +481,7 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                         ap_on = await is_autoplay(chat_id)
                         done_str = dur_str if full_dur > 0 else seconds_to_min(played)
                         btn = stream_markup_timer(_, chat_id, done_str, done_str, autoplay_on=ap_on)
-                        await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+                        await _apply_markup(chat_id, mystic, btn)
                     except Exception:
                         pass
 
@@ -503,8 +530,8 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
             played_min = seconds_to_min(played)
             btn = stream_markup_timer(_, chat_id, played_min, dur_str, autoplay_on=ap_on)
             try:
-                await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
-                last_ui_update = now
+                if await _apply_markup(chat_id, mystic, btn):
+                    last_ui_update = now
             except Exception:
                 pass
         except asyncio.CancelledError:
@@ -1360,16 +1387,9 @@ class Call:
             _warm_key = (int(_pw_num or 0), int(chat_id))
             _pw_raw = None if _warm_key in self._warmed_peers else (await _get_client_pw(_pw_num) if _pw_num else None)
 
-            _bot_chat_obj = None
-            if _pw_raw is not None:
-                try:
-                    _bot_chat_obj = await app.get_chat(chat_id)
-                except Exception as _bot_pw_err:
-                    LOGGER(__name__).debug(f"[PLAY] Bot get_chat failed: {_bot_pw_err}")
-
             if _pw_raw:
                 _asst_warmed = False
-                # Step 1: Fast path — assistant already knows this peer
+                # Step 1: Fast path — assistant already knows this peer (avoid extra app.get_chat RPC)
                 try:
                     await _pw_raw.get_chat(chat_id)
                     _asst_warmed = True
@@ -1377,6 +1397,13 @@ class Call:
                     LOGGER(__name__).info(f"[PLAY] Assistant peer ready via get_chat for chat={chat_id}")
                 except Exception as _asst_pw_err:
                     LOGGER(__name__).debug(f"[PLAY] Assistant get_chat missed for chat={chat_id}: {_asst_pw_err}")
+
+                _bot_chat_obj = None
+                if not _asst_warmed:
+                    try:
+                        _bot_chat_obj = await app.get_chat(chat_id)
+                    except Exception as _bot_pw_err:
+                        LOGGER(__name__).debug(f"[PLAY] Bot get_chat failed: {_bot_pw_err}")
 
                 # Step 2: Public chat — resolve via @username on assistant's own account
                 if not _asst_warmed and _bot_chat_obj is not None:

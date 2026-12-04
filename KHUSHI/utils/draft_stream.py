@@ -305,6 +305,112 @@ async def send_bot_api_message(
     return None
 
 
+_VIDEO_FILE_ID_CACHE: dict[str, str] = {}
+_CAPTION_PLAIN_LIMIT = 1000
+
+
+def _plain_len(html_text: str) -> int:
+    return len(re.sub(r"<[^>]+>", "", html_text or ""))
+
+
+async def send_bot_api_video(
+    chat_id: int,
+    text: str,
+    video_url: Optional[str],
+    *,
+    markup=None,
+    effect_id: Optional[str] = None,
+    message_thread_id: Optional[int] = None,
+) -> Optional[dict]:
+    """Send a full-width large video message via Bot API `sendVideo` with rich HTML caption & styled buttons.
+
+    Falls back to `send_bot_api_message` (large link preview) if `video_url` is empty,
+    caption exceeds Telegram's 1024-char limit, or `sendVideo` fails.
+    """
+    if not video_url or _plain_len(text) > _CAPTION_PLAIN_LIMIT:
+        return await send_bot_api_message(
+            chat_id,
+            text,
+            markup=markup,
+            preview_url=video_url or None,
+            show_above_text=True,
+            effect_id=effect_id,
+            message_thread_id=message_thread_id,
+        )
+
+    media_ref = _VIDEO_FILE_ID_CACHE.get(video_url, video_url)
+    payload: dict = {
+        "chat_id": int(chat_id),
+        "video": media_ref,
+        "caption": _to_bot_api_html(text),
+        "parse_mode": "HTML",
+        "supports_streaming": True,
+    }
+    if message_thread_id:
+        payload["message_thread_id"] = int(message_thread_id)
+    kb = inline_kb_to_bot_api(markup)
+    if kb:
+        payload["reply_markup"] = kb
+    if effect_id:
+        payload["message_effect_id"] = str(effect_id)
+
+    res = await _bot_api_post("sendVideo", payload)
+    if not res and effect_id:
+        payload.pop("message_effect_id", None)
+        res = await _bot_api_post("sendVideo", payload)
+    if not res and media_ref != video_url:
+        _VIDEO_FILE_ID_CACHE.pop(video_url, None)
+        payload["video"] = video_url
+        res = await _bot_api_post("sendVideo", payload)
+    if res and isinstance(res.get("result"), dict):
+        result = res["result"]
+        fid = (result.get("video") or {}).get("file_id")
+        if fid and video_url:
+            _VIDEO_FILE_ID_CACHE[video_url] = fid
+        return result
+
+    return await send_bot_api_message(
+        chat_id,
+        text,
+        markup=markup,
+        preview_url=video_url,
+        show_above_text=True,
+        effect_id=effect_id,
+        message_thread_id=message_thread_id,
+    )
+
+
+async def edit_bot_api_markup(
+    chat_id: int,
+    message_id: int,
+    markup=None,
+) -> bool:
+    """Update inline keyboard (preserving `style`, `icon_custom_emoji_id`, and timeline bar) via Bot API."""
+    if not chat_id or not message_id or not BOT_TOKEN:
+        return False
+    payload: dict = {
+        "chat_id": int(chat_id),
+        "message_id": int(message_id),
+    }
+    kb = inline_kb_to_bot_api(markup)
+    if kb:
+        payload["reply_markup"] = kb
+    try:
+        res = await _get_client().post(f"{_BOT_API_ROOT}/editMessageReplyMarkup", json=payload)
+        data = res.json()
+        if res.status_code == 200 and data.get("ok"):
+            return True
+        desc = str(data.get("description") or "").lower()
+        if "message is not modified" in desc:
+            return True
+        _log.debug("[BotAPI] editMessageReplyMarkup failed (%s): %s", res.status_code, desc[:160])
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _log.debug("[BotAPI] editMessageReplyMarkup error: %s", e)
+    return False
+
+
 async def set_my_settings(
     *,
     can_join_groups: Optional[bool] = None,

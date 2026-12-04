@@ -106,21 +106,37 @@ async def kqueue(_, message: Message):
     async def reply(text, markup=None, *, with_preview: bool = False):
         async def _send():
             if with_preview:
-                from KHUSHI.utils.draft_stream import send_bot_api_message
+                from KHUSHI.utils.draft_stream import send_bot_api_video
                 _pv = next_play_video()
                 try:
-                    sent = await send_bot_api_message(
+                    sent = await send_bot_api_video(
                         message.chat.id,
                         text,
+                        _pv or None,
                         markup=markup,
-                        preview_url=_pv or None,
-                        show_above_text=True,
                     )
                     if sent and sent.get("message_id"):
                         try:
-                            return await app.get_messages(message.chat.id, sent["message_id"])
+                            msg_obj = await asyncio.wait_for(
+                                app.get_messages(message.chat.id, sent["message_id"]),
+                                timeout=2.0,
+                            )
+                            if msg_obj:
+                                return msg_obj
                         except Exception:
                             pass
+                        class _QStub:
+                            def __init__(self, cid: int, mid: int) -> None:
+                                self.id = mid
+                                self._cid = cid
+
+                            async def delete(self) -> None:
+                                try:
+                                    await app.delete_messages(self._cid, self.id)
+                                except Exception:
+                                    pass
+
+                        return _QStub(message.chat.id, sent["message_id"])
                 except Exception:
                     pass
                 if _pv:

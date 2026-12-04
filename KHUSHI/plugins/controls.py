@@ -651,7 +651,17 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                         btn = stream_markup_timer(_lng, chat_id, played_min, dur_str, autoplay_on=new_state)
                     else:
                         btn = stream_markup(_lng, chat_id, autoplay_on=new_state)
-                    await mystic.edit_reply_markup(InlineKeyboardMarkup(btn))
+                    kb = InlineKeyboardMarkup(btn)
+                    from KHUSHI.utils.draft_stream import edit_bot_api_markup
+                    msg_id = getattr(mystic, "id", None)
+                    edited = False
+                    if msg_id:
+                        try:
+                            edited = await edit_bot_api_markup(chat_id, msg_id, kb)
+                        except Exception:
+                            edited = False
+                    if not edited:
+                        await mystic.edit_reply_markup(kb)
         except Exception:
             pass
 
@@ -723,13 +733,12 @@ async def kplayer(_, message: Message, lang, chat_id):
     )
     res = None
     try:
-        from KHUSHI.utils.draft_stream import send_bot_api_message
-        sent = await send_bot_api_message(
+        from KHUSHI.utils.draft_stream import send_bot_api_video
+        sent = await send_bot_api_video(
             message.chat.id,
             cap,
+            next_play_video() or None,
             markup=InlineKeyboardMarkup(btn),
-            preview_url=next_play_video() or None,
-            show_above_text=True,
         )
         if sent and sent.get("message_id"):
             res = True
