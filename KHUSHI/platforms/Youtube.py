@@ -378,6 +378,16 @@ class YouTubeAPI:
         else:
             prepared = self._prepare_link(link, videoid)
         if prepared and cf_client.is_configured:
+            if not prepared.startswith("http"):
+                try:
+                    results = await cached_youtube_search(prepared)
+                    if results:
+                        top = results[0]
+                        dt, ds = _format_duration_str(top.get("duration_sec") or top.get("duration"))
+                        thumb = (top.get("thumb") or "").split("?")[0]
+                        return top.get("title", ""), dt, ds, thumb, top.get("id", "")
+                except Exception as err:
+                    LOGGER(__name__).debug(f"CF Worker search details skipped: {err}")
             try:
                 info = await cf_client.info(prepared)
                 _warm_worker_stream_caches(info)

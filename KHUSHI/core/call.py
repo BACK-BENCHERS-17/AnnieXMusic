@@ -138,9 +138,25 @@ async def _notify_now_playing(
             )
             if sent and sent.get("message_id"):
                 try:
-                    result = await app.get_messages(chat_id, sent["message_id"])
+                    result = await asyncio.wait_for(
+                        app.get_messages(chat_id, sent["message_id"]),
+                        timeout=2.0,
+                    )
                 except Exception:
                     result = None
+                if not result:
+                    class _SentMsgStub:
+                        def __init__(self, cid: int, mid: int) -> None:
+                            self.id = mid
+                            self._cid = cid
+
+                        async def delete(self) -> None:
+                            try:
+                                await app.delete_messages(self._cid, self.id)
+                            except Exception:
+                                pass
+
+                    result = _SentMsgStub(chat_id, sent["message_id"])
         except Exception as _bot_err:
             LOGGER(__name__).debug("[notify] Bot API send failed for chat=%s: %s", chat_id, _bot_err)
 
@@ -207,14 +223,23 @@ def _is_cdn_url(path: str) -> bool:
     return path.startswith("http") and not _needs_ytdlp(path)
 
 
-_CDN_FFMPEG_FLAGS = (
+_CDN_AUDIO_FFMPEG_FLAGS = (
+    "-reconnect 1 "
+    "-reconnect_streamed 1 "
+    "-reconnect_delay_max 3 "
+    "-fflags +genpts "
+    "-analyzeduration 250000 "
+    "-probesize 350000"
+)
+
+_CDN_VIDEO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
     "-reconnect_delay_max 3 "
     "-fflags +genpts "
     "-thread_queue_size 4096 "
-    "-analyzeduration 2500000 "
-    "-probesize 5000000"
+    "-analyzeduration 1200000 "
+    "-probesize 2000000"
 )
 
 
@@ -230,7 +255,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
     elif _is_cdn_url(path):
         if "googlevideo.com" in path:
             headers = _get_cdn_headers()
-        cdn_input_flags = _CDN_FFMPEG_FLAGS
+        cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS if video else _CDN_AUDIO_FFMPEG_FLAGS
 
     # Merge CDN input flags with any user-supplied seek/speed ffmpeg_params
     if cdn_input_flags:
