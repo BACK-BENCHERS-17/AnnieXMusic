@@ -13,7 +13,7 @@ from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI import app
 from KHUSHI.core.call import JARVIS
 from KHUSHI.utils import bot_sys_stats
-from KHUSHI.utils.draft_stream import EFFECT_FIRE, send_bot_api_video, stream_draft_words
+from KHUSHI.utils.draft_stream import EFFECT_FIRE, send_bot_api_message, stream_draft_words
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from config import BANNED_USERS, PING_VID_URL, SUPPORT_CHAT
 from strings import helpers
@@ -73,11 +73,12 @@ async def khushi_ping(client, message: Message):
         InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["globe"]),
     ]])
 
-    sent = await send_bot_api_video(
+    sent = await send_bot_api_message(
         message.chat.id,
         caption,
-        PING_VID_URL or None,
         markup=markup,
+        preview_url=PING_VID_URL or None,
+        show_above_text=True,
         effect_id=EFFECT_FIRE if message.chat.id > 0 else None,
         message_thread_id=getattr(message, "message_thread_id", None),
     )

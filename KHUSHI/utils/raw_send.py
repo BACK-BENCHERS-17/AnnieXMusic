@@ -38,7 +38,58 @@ async def send_msg_invert_preview(
     (invert_media=True) using Pyrogram's raw API, preserving clickable title &
     user-mention anchors. Falls back cleanly through multiple layers if needed.
     """
-    # ── Layer 1: Raw API with invert_media (invisible link preview above text) ─
+    # ── Layer 1: Raw SendMedia with InputMediaWebPage(force_large_media=True) ─
+    try:
+        media_match = re.match(r'^<a href="([^"]+)">(?:\u200c|\u200b|&#8203;|&#8204;)</a>', text, re.IGNORECASE)
+        if media_match and hasattr(raw.types, "InputMediaWebPage"):
+            clean_text = _strip_invisible_link(text)
+            parser = html_mod.HTML(client)
+            parsed = await parser.parse(clean_text)
+            peer = await client.resolve_peer(chat_id)
+            raw_markup = await reply_markup.write(client) if reply_markup else None
+            reply_to = (
+                raw.types.InputReplyToMessage(reply_to_msg_id=reply_to_message_id)
+                if reply_to_message_id
+                else None
+            )
+            result = await client.invoke(
+                raw.functions.messages.SendMedia(
+                    peer=peer,
+                    media=raw.types.InputMediaWebPage(
+                        url=media_match.group(1),
+                        force_large_media=True,
+                        optional=True,
+                    ),
+                    message=parsed["message"],
+                    random_id=randint(1, 2**31 - 1),
+                    invert_media=True,
+                    reply_markup=raw_markup,
+                    entities=parsed.get("entities", []),
+                    reply_to=reply_to,
+                )
+            )
+            if hasattr(result, "updates"):
+                for update in result.updates:
+                    if isinstance(
+                        update,
+                        (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage),
+                    ):
+                        return await client.get_messages(chat_id, update.message.id)
+                for update in result.updates:
+                    if isinstance(update, raw.types.UpdateMessageID):
+                        try:
+                            return await client.get_messages(chat_id, update.id)
+                        except Exception:
+                            pass
+            elif hasattr(result, "id"):
+                try:
+                    return await client.get_messages(chat_id, result.id)
+                except Exception:
+                    pass
+    except Exception as e:
+        _log.debug("[raw_send] Layer 0 (InputMediaWebPage force_large_media) skipped for chat=%s: %s", chat_id, e)
+
+    # ── Layer 2: Raw API with invert_media (invisible link preview above text) ─
     try:
         parser = html_mod.HTML(client)
         parsed = await parser.parse(text)
@@ -88,28 +139,11 @@ async def send_msg_invert_preview(
 
         _log.warning(
             "[raw_send] Layer 1 sent but could not resolve message object "
-            "for chat=%s — falling through to Layer 2", chat_id
+            "for chat=%s — falling through to Layer 3", chat_id
         )
 
     except Exception as e:
         _log.warning("[raw_send] Layer 1 (raw+invert_media) failed for chat=%s: %s", chat_id, e)
-
-    # ── Layer 2: Native video fallback if invisible link points to .mp4 ─────────
-    try:
-        media_match = re.match(r'^<a href="([^"]+\.mp4)">', text, re.IGNORECASE)
-        if media_match:
-            clean_caption = _strip_invisible_link(text)
-            return await client.send_video(
-                chat_id,
-                video=media_match.group(1),
-                caption=clean_caption,
-                supports_streaming=True,
-                reply_markup=reply_markup,
-                parse_mode=ParseMode.HTML,
-                reply_to_message_id=reply_to_message_id,
-            )
-    except Exception as e:
-        _log.warning("[raw_send] Layer 2 (send_video fallback) failed for chat=%s: %s", chat_id, e)
 
     # ── Layer 3: Regular send_message with link preview ──────────────────────
     try:

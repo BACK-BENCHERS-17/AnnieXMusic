@@ -733,12 +733,13 @@ async def kplayer(_, message: Message, lang, chat_id):
     )
     res = None
     try:
-        from KHUSHI.utils.draft_stream import send_bot_api_video
-        sent = await send_bot_api_video(
+        from KHUSHI.utils.draft_stream import send_bot_api_message
+        sent = await send_bot_api_message(
             message.chat.id,
             cap,
-            next_play_video() or None,
             markup=InlineKeyboardMarkup(btn),
+            preview_url=next_play_video() or None,
+            show_above_text=True,
         )
         if sent and sent.get("message_id"):
             res = True

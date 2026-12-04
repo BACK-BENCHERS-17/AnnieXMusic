@@ -127,13 +127,14 @@ async def _notify_now_playing(
         vid_url = config.next_play_video()
         result = None
         try:
-            from KHUSHI.utils.draft_stream import edit_bot_api_markup, send_bot_api_video
+            from KHUSHI.utils.draft_stream import edit_bot_api_markup, send_bot_api_message
 
-            sent = await send_bot_api_video(
+            sent = await send_bot_api_message(
                 chat_id,
                 branded_caption,
-                vid_url or None,
                 markup=markup,
+                preview_url=vid_url or None,
+                show_above_text=True,
             )
             if sent and sent.get("message_id"):
                 try:

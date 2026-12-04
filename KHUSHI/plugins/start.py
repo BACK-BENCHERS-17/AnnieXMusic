@@ -46,7 +46,6 @@ from KHUSHI.utils.draft_stream import (
     EFFECT_HEART,
     send_bot_api_message,
     send_bot_api_rich_message,
-    send_bot_api_video,
     stream_draft_words,
 )
 from KHUSHI.utils.raw_send import send_msg_invert_preview
@@ -107,10 +106,10 @@ GROUP_START_TEXT = (
 
 
 async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
-    """Send help card with HELP_VID_URL preview displayed ABOVE caption."""
+    """Send help card with HELP_VID_URL invisible preview displayed ABOVE caption."""
     if HELP_VID_URL:
-        sent = await send_bot_api_video(
-            chat_id, caption, HELP_VID_URL, markup=markup
+        sent = await send_bot_api_message(
+            chat_id, caption, markup=markup, preview_url=HELP_VID_URL, show_above_text=True
         )
         if sent:
             return True
@@ -121,27 +120,20 @@ async def _try_send_help_media(client, chat_id, caption, markup) -> bool:
                 return True
         except Exception as e:
             _LOGGER.warning("[HELP_MEDIA] preview failed for chat=%s: %s", chat_id, e)
-        try:
-            await client.send_video(
-                chat_id=chat_id,
-                video=HELP_VID_URL,
-                caption=caption,
-                supports_streaming=True,
-                reply_markup=markup,
-                parse_mode=enums.ParseMode.HTML,
-            )
-            return True
-        except Exception as e:
-            _LOGGER.warning("[HELP_MEDIA] send_video failed for chat=%s: %s", chat_id, e)
     return await _try_send_photo(client, chat_id, HELP_IMG_URL, caption, markup)
 
 
 async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str = None, effect_id: str = None) -> bool:
-    """Send start card with a large alternating video & rich formatted caption."""
+    """Send start card with a large invisible video preview above rich caption."""
     vid_url = vid_url or next_start_video() or START_VID_URL
     if vid_url:
-        sent = await send_bot_api_video(
-            chat_id, caption, vid_url, markup=markup, effect_id=effect_id
+        sent = await send_bot_api_message(
+            chat_id,
+            caption,
+            markup=markup,
+            preview_url=vid_url,
+            show_above_text=True,
+            effect_id=effect_id,
         )
         if sent:
             return True
@@ -152,18 +144,6 @@ async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str =
                 return True
         except Exception as e:
             _LOGGER.warning("[START_MEDIA] preview failed for chat=%s: %s", chat_id, e)
-        try:
-            await client.send_video(
-                chat_id=chat_id,
-                video=vid_url,
-                caption=caption,
-                supports_streaming=True,
-                reply_markup=markup,
-                parse_mode=enums.ParseMode.HTML,
-            )
-            return True
-        except Exception as e:
-            _LOGGER.warning("[START_MEDIA] send_video failed for chat=%s: %s", chat_id, e)
     img = random.choice(START_IMGS)
     return await _try_send_photo(client, chat_id, img, caption, markup)
 

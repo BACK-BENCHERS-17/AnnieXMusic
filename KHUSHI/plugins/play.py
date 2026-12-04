@@ -114,18 +114,19 @@ async def _send_stream_msg(
         else f"<blockquote>{caption}</blockquote>"
     )
     branded_caption = f"{queue_caption}\n<blockquote>{_BRAND}</blockquote>" if _BRAND else queue_caption
-    from KHUSHI.utils.draft_stream import send_bot_api_video
+    from KHUSHI.utils.draft_stream import send_bot_api_message
     from KHUSHI.utils.raw_send import send_msg_invert_preview
     from config import next_play_video
 
     async def _send_queue_with_preview():
         _pv = next_play_video()
         try:
-            sent = await send_bot_api_video(
+            sent = await send_bot_api_message(
                 chat_id,
                 branded_caption,
-                _pv or None,
                 markup=reply_markup,
+                preview_url=_pv or None,
+                show_above_text=True,
             )
             if sent and sent.get("message_id"):
                 try:

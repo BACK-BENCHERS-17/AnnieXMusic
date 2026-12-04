@@ -106,14 +106,15 @@ async def kqueue(_, message: Message):
     async def reply(text, markup=None, *, with_preview: bool = False):
         async def _send():
             if with_preview:
-                from KHUSHI.utils.draft_stream import send_bot_api_video
+                from KHUSHI.utils.draft_stream import send_bot_api_message
                 _pv = next_play_video()
                 try:
-                    sent = await send_bot_api_video(
+                    sent = await send_bot_api_message(
                         message.chat.id,
                         text,
-                        _pv or None,
                         markup=markup,
+                        preview_url=_pv or None,
+                        show_above_text=True,
                     )
                     if sent and sent.get("message_id"):
                         try:
