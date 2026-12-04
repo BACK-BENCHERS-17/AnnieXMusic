@@ -746,6 +746,7 @@ class Call:
         self._pyrogram_clients: dict[int, object] = {}
         self._update_handler = None
         self._reconnect_lock = asyncio.Lock()
+        self._warmed_peers: set[tuple[int, int]] = set()
 
     def _assistant_index(self, assistant) -> int | None:
         for idx, attr in ((1, "one"), (2, "two"), (3, "three"), (4, "four"), (5, "five")):
@@ -1306,13 +1307,15 @@ class Call:
         try:
             from KHUSHI.utils.database import get_assistant_number, get_client as _get_client_pw
             _pw_num = await get_assistant_number(chat_id)
-            _pw_raw = await _get_client_pw(_pw_num) if _pw_num else None
+            _warm_key = (int(_pw_num or 0), int(chat_id))
+            _pw_raw = None if _warm_key in self._warmed_peers else (await _get_client_pw(_pw_num) if _pw_num else None)
 
             _bot_chat_obj = None
-            try:
-                _bot_chat_obj = await app.get_chat(chat_id)
-            except Exception as _bot_pw_err:
-                LOGGER(__name__).debug(f"[PLAY] Bot get_chat failed: {_bot_pw_err}")
+            if _pw_raw is not None:
+                try:
+                    _bot_chat_obj = await app.get_chat(chat_id)
+                except Exception as _bot_pw_err:
+                    LOGGER(__name__).debug(f"[PLAY] Bot get_chat failed: {_bot_pw_err}")
 
             if _pw_raw:
                 _asst_warmed = False
@@ -1320,6 +1323,7 @@ class Call:
                 try:
                     await _pw_raw.get_chat(chat_id)
                     _asst_warmed = True
+                    self._warmed_peers.add(_warm_key)
                     LOGGER(__name__).info(f"[PLAY] Assistant peer ready via get_chat for chat={chat_id}")
                 except Exception as _asst_pw_err:
                     LOGGER(__name__).debug(f"[PLAY] Assistant get_chat missed for chat={chat_id}: {_asst_pw_err}")
@@ -1571,6 +1575,8 @@ class Call:
                     ])
                 )
             except ChannelInvalid:
+                for _k in [k for k in self._warmed_peers if k[1] == int(chat_id)]:
+                    self._warmed_peers.discard(_k)
                 # ChannelInvalid = assistant's Pyrogram peer cache is empty/stale for
                 # this chat, OR the assistant was banned. Strategy (in priority order):
                 #   M1 – inject correct peer directly into assistant's SQLite storage

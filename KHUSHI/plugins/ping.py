@@ -13,10 +13,12 @@ from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI import app
 from KHUSHI.core.call import JARVIS
 from KHUSHI.utils import bot_sys_stats
+from KHUSHI.utils.draft_stream import EFFECT_FIRE, send_bot_api_message, stream_draft_words
 from KHUSHI.utils.raw_send import send_msg_invert_preview
 from config import BANNED_USERS, PING_VID_URL, SUPPORT_CHAT
+from strings import helpers
 
-_BRAND = ""
+_BRAND = helpers.BILLI_BRAND
 _E = {
     "ping":   '<emoji id="5269563867305879894">🏓</emoji>',
     "vc":     '<emoji id="6093587384954262033">📞</emoji>',
@@ -24,13 +26,25 @@ _E = {
     "cpu":    '<emoji id="5215186239853964761">🖥</emoji>',
     "ram":    '<emoji id="5834767463081840315">🔵</emoji>',
     "disk":   '<emoji id="5040036030414062506">💬</emoji>',
-    "zap":    '<emoji id="5042334757040423886">⚡️</emoji>',
+    "zap":    '<emoji id="6095843123252957701">⚡️</emoji>',
 }
 
 
 @app.on_message(filters.command(["ping"], prefixes=["/", "."]) & ~BANNED_USERS)
 async def khushi_ping(client, message: Message):
     start = datetime.now()
+    await stream_draft_words(
+        message.chat.id,
+        [
+            "Pinging server...",
+            "Checking VC latency & live system stats...",
+        ],
+        word_delay=0.12,
+        line_pause=0.35,
+        hold_end=0.35,
+        fallback_client=client,
+        message_thread_id=getattr(message, "message_thread_id", None),
+    )
     try:
         tgping = await JARVIS.ping()
     except Exception:
@@ -40,8 +54,9 @@ async def khushi_ping(client, message: Message):
     ms = round((datetime.now() - start).microseconds / 1000, 2)
 
     caption = (
+        f"<blockquote>{_BRAND}</blockquote>\n"
         f"<blockquote>"
-        f"┌── ˹ <b><u>ʙɪʟʟɪ ᴘɪɴɢ</u></b> ˼ ──●\n"
+        f"┌── ˹ {_E['zap']} <b><u>ʙɪʟʟɪ ᴘɪɴɢ</u></b> ˼ ──●\n"
         f"┆{_E['ping']} <b>ᴘɪɴɢ :</b> <code>{ms} ᴍs</code>\n"
         f"┆{_E['vc']} <b>ᴠᴄ ᴘɪɴɢ :</b> <code>{tgping}</code>\n"
         f"├──────────────────────\n"
@@ -57,6 +72,23 @@ async def khushi_ping(client, message: Message):
     markup = InlineKeyboardMarkup([[
         InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["globe"]),
     ]])
+
+    if message.chat.id > 0:
+        sent = await send_bot_api_message(
+            message.chat.id,
+            caption,
+            markup=markup,
+            preview_url=PING_VID_URL or None,
+            show_above_text=True,
+            effect_id=EFFECT_FIRE,
+            message_thread_id=getattr(message, "message_thread_id", None),
+        )
+        if sent:
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            return
 
     if PING_VID_URL:
         try:

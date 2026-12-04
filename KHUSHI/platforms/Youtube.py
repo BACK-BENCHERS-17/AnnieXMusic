@@ -373,8 +373,11 @@ class YouTubeAPI:
 
     @capture_internal_err
     async def details(self, link: str, videoid: Union[str, bool, None] = None) -> Tuple[str, Optional[str], int, str, str]:
-        prepared = self._prepare_link(link, videoid)
-        if prepared.startswith("http") and cf_client.is_configured:
+        if videoid is True and link and not str(link).startswith("http"):
+            prepared = self.base_url + str(link).strip()
+        else:
+            prepared = self._prepare_link(link, videoid)
+        if prepared and cf_client.is_configured:
             try:
                 info = await cf_client.info(prepared)
                 _warm_worker_stream_caches(info)
@@ -622,50 +625,48 @@ class YouTubeAPI:
                     if os.path.isfile(_local_v) and os.path.getsize(_local_v) > 32768:
                         return _local_v, True
 
-            async def _fetch_video_local_or_url(candidate_url: str, v_id: str) -> Tuple[Optional[str], bool]:
-                if not candidate_url:
-                    return None, False
-                if v_id:
-                    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-                    out_mp4 = os.path.join(DOWNLOAD_DIR, f"{v_id}.mp4")
-                    tmp_mp4 = out_mp4 + ".tmp"
+            async def _bg_cache_video_mp4(candidate_url: str, v_id: str) -> None:
+                if not candidate_url or not v_id:
+                    return
+                os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+                out_mp4 = os.path.join(DOWNLOAD_DIR, f"{v_id}.mp4")
+                if os.path.isfile(out_mp4) and os.path.getsize(out_mp4) > 32768:
+                    return
+                tmp_mp4 = out_mp4 + ".tmp"
+                try:
+                    import aiohttp as _aio
+                    timeout = _aio.ClientTimeout(total=45, connect=8)
+                    async with _aio.ClientSession(timeout=timeout) as _s:
+                        async with _s.get(candidate_url, headers={"User-Agent": "Mozilla/5.0"}) as _r:
+                            if _r.status in (200, 206):
+                                with open(tmp_mp4, "wb") as _fp:
+                                    async for _chunk in _r.content.iter_chunked(262144):
+                                        if _chunk:
+                                            _fp.write(_chunk)
+                                if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
+                                    os.replace(tmp_mp4, out_mp4)
+                except Exception:
+                    pass
+                finally:
                     try:
-                        import aiohttp as _aio
-                        timeout = _aio.ClientTimeout(total=25, connect=8)
-                        async with _aio.ClientSession(timeout=timeout) as _s:
-                            async with _s.get(candidate_url, headers={"User-Agent": "Mozilla/5.0"}) as _r:
-                                if _r.status in (200, 206):
-                                    with open(tmp_mp4, "wb") as _fp:
-                                        async for _chunk in _r.content.iter_chunked(262144):
-                                            if _chunk:
-                                                _fp.write(_chunk)
-                                    if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
-                                        os.replace(tmp_mp4, out_mp4)
-                                        return out_mp4, True
-                    except Exception as _dl_err:
-                        LOGGER(__name__).debug(f"Fast local video download failed ({v_id}): {_dl_err}")
-                    finally:
-                        try:
-                            if os.path.exists(tmp_mp4):
-                                os.remove(tmp_mp4)
-                        except Exception:
-                            pass
-                return candidate_url, False
+                        if os.path.exists(tmp_mp4):
+                            os.remove(tmp_mp4)
+                    except Exception:
+                        pass
 
             cached_vid = _video_url_cache.get(vid) if vid else None
             if cached_vid and time.time() < cached_vid[1]:
-                _res_v, _is_dl = await _fetch_video_local_or_url(cached_vid[0], vid or "")
-                if _res_v:
-                    return _res_v, _is_dl
+                if vid:
+                    asyncio.create_task(_bg_cache_video_mp4(cached_vid[0], vid))
+                return cached_vid[0], False
             if cf_client.is_configured:
                 try:
                     stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
                     if stream_url:
                         if vid:
                             _video_url_cache[vid] = (stream_url, time.time() + 1800)
-                        _res_v, _is_dl = await _fetch_video_local_or_url(stream_url, vid or "")
-                        if _res_v:
-                            return _res_v, _is_dl
+                            asyncio.create_task(_bg_cache_video_mp4(stream_url, vid))
+                        return stream_url, False
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
             if vid:
@@ -683,9 +684,9 @@ class YouTubeAPI:
                                     _dj = await _dr.json(content_type=None)
                                     _dl_u = (_dj.get("result") or {}).get("download_url") or (_dj.get("result") or {}).get("url")
                                     if _dj.get("success") and _dl_u:
-                                        _res_v, _is_dl = await _fetch_video_local_or_url(_dl_u, vid)
-                                        if _res_v and _is_dl:
-                                            return _res_v, True
+                                        _video_url_cache[vid] = (_dl_u, time.time() + 1800)
+                                        asyncio.create_task(_bg_cache_video_mp4(_dl_u, vid))
+                                        return _dl_u, False
                     except Exception:
                         pass
                     # 2) Piped public instances fallback
@@ -712,9 +713,8 @@ class YouTubeAPI:
                                         _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
                                         _vurl = _vstreams[0]["url"]
                                         _video_url_cache[vid] = (_vurl, time.time() + 1800)
-                                        _res_v, _is_dl = await _fetch_video_local_or_url(_vurl, vid)
-                                        if _res_v:
-                                            return _res_v, _is_dl
+                                        asyncio.create_task(_bg_cache_video_mp4(_vurl, vid))
+                                        return _vurl, False
                         except Exception:
                             continue
                 except Exception:

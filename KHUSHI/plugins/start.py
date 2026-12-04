@@ -82,20 +82,26 @@ START_TEXT = (
 )
 
 GROUP_START_TEXT = (
-    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼─── ⏤‌‌●\n"
+    "<blockquote>"
+    f"┌── ˹ {_BRAND} ˼ ──●\n"
     "┆◍ ʜᴇʏ :- {mention}\n"
-    f"┆˹ {_BRAND} ˼\n"
-    "└──────────────────────●</blockquote>\n"
-    f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    f"{_HEART} ᴜᴘᴛɪᴍᴇ: <code>{{uptime}}</code>\n"
-    f"{_HEART} sᴇʀᴠᴇʀ sᴛᴏʀᴀɢᴇ: <code>{{disk}}</code>\n"
-    f"{_HEART} ᴄᴘᴜ ʟᴏᴀᴅ: <code>{{cpu}}</code>\n"
-    f"{_HEART} ʀᴀᴍ ᴄᴏɴsᴜᴍᴘᴛɪᴏɴ: <code>{{ram}}</code>\n"
-    f"{_GIFT} ᴇɴᴊᴏʏ ᴘʀᴇᴍɪᴜᴍ ʟɪsᴛᴇɴɪɴɢ ᴇxᴘᴇʀɪᴇɴᴄᴇ 😎\n"
-    "🔺───────────────────•\n"
-    f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
-    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
-    "🔺───────────────────•"
+    "└───────────────●"
+    "</blockquote>\n"
+    "<blockquote>"
+    f"┌── ˹ <b><u>ꜱʏꜱᴛᴇᴍ · ꜱᴛᴀᴛᴜꜱ</u></b> ˼ ──●\n"
+    f"┆{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"┆{_HEART} ᴜᴘᴛɪᴍᴇ : <code>{{uptime}}</code>\n"
+    f"┆{_HEART} ꜱᴛᴏʀᴀɢᴇ : <code>{{disk}}</code>\n"
+    f"┆{_HEART} ᴄᴘᴜ ʟᴏᴀᴅ : <code>{{cpu}}</code>\n"
+    f"┆{_HEART} ʀᴀᴍ ᴜꜱᴀɢᴇ : <code>{{ram}}</code>\n"
+    "┆\n"
+    f"┆{_MUSIC} <code>/play [ꜱᴏɴɢ]</code> · <code>/vplay [ᴠɪᴅᴇᴏ]</code>\n"
+    f"┆{_ZAP} <code>/skip</code> · <code>/queue</code> · <code>/reco</code>\n"
+    "└───────────────●"
+    "</blockquote>\n"
+    "<blockquote>"
+    '◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼'
+    "</blockquote>"
 )
 
 
@@ -156,13 +162,29 @@ async def _try_send_start_media(client, chat_id, caption, markup, vid_url: str =
     return await _try_send_photo(client, chat_id, img, caption, markup)
 
 
+def _group_start_kb():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
+        ],
+        [
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
+        ],
+        [
+            InlineKeyboardButton("ᴄʜᴀɴɴᴇʟ", url=SUPPORT_CHANNEL, style="default", icon_custom_emoji_id=ICONS["globe"]),
+            InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
+        ],
+    ])
+
+
 def _start_kb():
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default"),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
@@ -386,7 +408,7 @@ async def khushi_start_private(client, message: Message):
 async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = await _start_caption(mention, group=True)
-    markup = _start_kb()
+    markup = _group_start_kb()
     sent = await _try_send_start_media(client, message.chat.id, caption, markup)
     if not sent:
         await message.reply_text(caption, reply_markup=markup, disable_web_page_preview=True)

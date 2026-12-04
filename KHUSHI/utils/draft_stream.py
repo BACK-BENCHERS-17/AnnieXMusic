@@ -244,7 +244,7 @@ async def stream_draft_words(
                         fallback_msg = None
                 else:
                     break
-        elif draft_mode == "edit" and fallback_msg is not None and idx % 2 == 0:
+        elif draft_mode == "edit" and fallback_msg is not None and (idx % 2 == 0 or idx == len(frames) - 1):
             try:
                 await fallback_msg.edit_text(frame_text, disable_web_page_preview=True)
             except Exception:

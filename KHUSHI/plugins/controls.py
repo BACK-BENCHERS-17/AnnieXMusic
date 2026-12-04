@@ -40,16 +40,16 @@ from config import BANNED_USERS
 
 
 _EM = {
-    "fire":   '<emoji id="5039644681583985437">🔥</emoji>',
-    "dot":    '<emoji id="5972072533833289156">🔹</emoji>',
-    "zap":    '<emoji id="5042334757040423886">⚡️</emoji>',
-    "star":   '<emoji id="5409029744693897259">🎁</emoji>',
+    "fire":   '<emoji id="4956222745814762495">❤️‍🔥</emoji>',
+    "dot":    '<emoji id="4958719848390591540">🦋</emoji>',
+    "zap":    '<emoji id="6095843123252957701">⚡️</emoji>',
+    "star":   '<emoji id="6021792097454002931">🪄</emoji>',
     "warn":   '<emoji id="5420323339723881652">⚠️</emoji>',
     "cross":  '<emoji id="5040042498634810056">❌</emoji>',
     "shuffle": '<emoji id="5129905231785624480">🔀</emoji>',
-    "queue":  '<emoji id="6039454987250044861">🔊</emoji>',
+    "queue":  '<emoji id="5938473438468378529">🎶</emoji>',
     "pause":  '<emoji id="5039937555403899813">⏸</emoji>',
-    "play":   '<emoji id="5039937555403899813">▶️</emoji>',
+    "play":   '<emoji id="5463107823946717464">🎵</emoji>',
     "stop":   '<emoji id="5040042498634810056">⏹</emoji>',
 }
 
