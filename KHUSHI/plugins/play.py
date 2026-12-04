@@ -114,17 +114,30 @@ async def _send_stream_msg(
         else f"<blockquote>{caption}</blockquote>"
     )
     branded_caption = f"<blockquote>{_BRAND}</blockquote>\n{queue_caption}"
+    from KHUSHI.utils.raw_send import send_msg_invert_preview
+    from config import next_play_video
+
+    async def _send_queue_with_preview():
+        _pv = next_play_video()
+        if _pv:
+            res = await send_msg_invert_preview(
+                app, chat_id, f'<a href="{_pv}">\u200c</a>{branded_caption}', reply_markup
+            )
+            if res:
+                return res
+        return await app.send_message(
+            chat_id,
+            text=branded_caption,
+            reply_markup=reply_markup,
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True,
+        )
+
     try:
         return await replace_message(
             chat_id,
             "queue",
-            lambda: app.send_message(
-                chat_id,
-                text=branded_caption,
-                reply_markup=reply_markup,
-                parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
-            ),
+            _send_queue_with_preview,
             branded_caption,
             reply_markup=reply_markup,
             parse_mode=ParseMode.HTML,
@@ -539,15 +552,15 @@ async def _handle_play(message: Message, video: bool = False):
         _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
         _req_user = _safe_requester_html(user_name)
         _yt_kind = "ᴠɪᴅᴇᴏ" if video else "ᴀᴜᴅɪᴏ"
-        _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5994566609002303309">🎵</emoji>'
+        _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5463107823946717464">🎵</emoji>'
         caption = (
             f"<blockquote>"
             f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
+            f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
             f'┆\n'
-            f'┆{_yt_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
-            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
-            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}\n'
+            f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
+            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}\n'
             f"└───────────────●"
             f"</blockquote>"
         )

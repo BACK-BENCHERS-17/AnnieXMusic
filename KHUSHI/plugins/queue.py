@@ -18,15 +18,15 @@ from config import BANNED_USERS
 from strings import get_string, helpers
 
 _E = {
-    "fire": '<emoji id="5042225965518816316">❤️\u200d🔥</emoji>',
-    "dot": '<emoji id="5972072533833289156">🔹</emoji>',
-    "music": '<emoji id="5994566609002303309">🎵</emoji>',
-    "zap": '<emoji id="5042334757040423886">⚡️</emoji>',
-    "mic": '<emoji id="6030722571412967168">🎤</emoji>',
-    "clock": '<emoji id="5123230779593196220">⏰</emoji>',
-    "star": '<emoji id="5039827436737397847">✨</emoji>',
+    "fire": '<emoji id="4956222745814762495">❤️‍🔥</emoji>',
+    "dot": '<emoji id="4958719848390591540">🦋</emoji>',
+    "music": '<emoji id="5463107823946717464">🎵</emoji>',
+    "zap": '<emoji id="6095843123252957701">⚡️</emoji>',
+    "mic": '<emoji id="5884366771913233289">👤</emoji>',
+    "clock": '<emoji id="5454415424319931791">⏳</emoji>',
+    "star": '<emoji id="6021792097454002931">🪄</emoji>',
     "warn": '<emoji id="5420323339723881652">⚠️</emoji>',
-    "list": '<emoji id="6039454987250044861">🔊</emoji>',
+    "list": '<emoji id="5938473438468378529">🎶</emoji>',
     "type": '<emoji id="5375464961822695044">🎬</emoji>',
     "next": '<emoji id="6192553546102085729">⏩</emoji>',
 }

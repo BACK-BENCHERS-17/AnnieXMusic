@@ -107,6 +107,7 @@ PLAY_VID_URLS = [
     "https://files.catbox.moe/1e20mi.mp4",
     "https://files.catbox.moe/ov0bl4.mp4",
     "https://files.catbox.moe/4vr2jc.mp4",
+    "https://files.catbox.moe/o1hb2y.mp4",
 ]
 _start_vid_cycle = cycle(START_VID_URLS)
 _play_vid_cycle = cycle(PLAY_VID_URLS)

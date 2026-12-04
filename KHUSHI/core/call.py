@@ -188,8 +188,8 @@ _CDN_FFMPEG_FLAGS = (
     "-reconnect_delay_max 3 "
     "-fflags +genpts "
     "-thread_queue_size 4096 "
-    "-analyzeduration 300000 "
-    "-probesize 500000"
+    "-analyzeduration 2500000 "
+    "-probesize 5000000"
 )
 
 
@@ -203,7 +203,8 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         if COOKIE_PATH.exists():
             ytdlp_args += f" --cookies {COOKIE_PATH}"
     elif _is_cdn_url(path):
-        headers = _get_cdn_headers()
+        if "googlevideo.com" in path:
+            headers = _get_cdn_headers()
         cdn_input_flags = _CDN_FFMPEG_FLAGS
 
     # Merge CDN input flags with any user-supplied seek/speed ffmpeg_params
@@ -2137,10 +2138,10 @@ class Call:
                                     _ap_caption = (
                                         f"<blockquote>"
                                         f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
-                                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
+                                        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
                                         f'┆\n'
-                                        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
-                                        f'┆<emoji id="5994566609002303309">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ\n'
+                                        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
+                                        f'┆<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ\n'
                                         f"└───────────────●"
                                         f"</blockquote>"
                                     )

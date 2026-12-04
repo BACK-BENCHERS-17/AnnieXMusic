@@ -616,21 +616,79 @@ class YouTubeAPI:
                     return stream_url, None
                 raise ValueError("Unable to fetch live stream link")
             vid = extract_video_id(link)
+            if vid:
+                for _vext in ("mp4", "mkv", "webm", "mov"):
+                    _local_v = os.path.join(DOWNLOAD_DIR, f"{vid}.{_vext}")
+                    if os.path.isfile(_local_v) and os.path.getsize(_local_v) > 32768:
+                        return _local_v, True
+
+            async def _fetch_video_local_or_url(candidate_url: str, v_id: str) -> Tuple[Optional[str], bool]:
+                if not candidate_url:
+                    return None, False
+                if v_id:
+                    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+                    out_mp4 = os.path.join(DOWNLOAD_DIR, f"{v_id}.mp4")
+                    tmp_mp4 = out_mp4 + ".tmp"
+                    try:
+                        import aiohttp as _aio
+                        timeout = _aio.ClientTimeout(total=25, connect=8)
+                        async with _aio.ClientSession(timeout=timeout) as _s:
+                            async with _s.get(candidate_url, headers={"User-Agent": "Mozilla/5.0"}) as _r:
+                                if _r.status in (200, 206):
+                                    with open(tmp_mp4, "wb") as _fp:
+                                        async for _chunk in _r.content.iter_chunked(262144):
+                                            if _chunk:
+                                                _fp.write(_chunk)
+                                    if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
+                                        os.replace(tmp_mp4, out_mp4)
+                                        return out_mp4, True
+                    except Exception as _dl_err:
+                        LOGGER(__name__).debug(f"Fast local video download failed ({v_id}): {_dl_err}")
+                    finally:
+                        try:
+                            if os.path.exists(tmp_mp4):
+                                os.remove(tmp_mp4)
+                        except Exception:
+                            pass
+                return candidate_url, False
+
             cached_vid = _video_url_cache.get(vid) if vid else None
             if cached_vid and time.time() < cached_vid[1]:
-                return cached_vid[0], False
+                _res_v, _is_dl = await _fetch_video_local_or_url(cached_vid[0], vid or "")
+                if _res_v:
+                    return _res_v, _is_dl
             if cf_client.is_configured:
                 try:
                     stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
                     if stream_url:
                         if vid:
                             _video_url_cache[vid] = (stream_url, time.time() + 1800)
-                        return stream_url, False
+                        _res_v, _is_dl = await _fetch_video_local_or_url(stream_url, vid or "")
+                        if _res_v:
+                            return _res_v, _is_dl
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
             if vid:
                 try:
                     import aiohttp as _aio
+                    from urllib.parse import quote as _q
+                    # 1) Third-party MP4 API (works even when YouTube blocks datacenter IPs)
+                    try:
+                        async with _aio.ClientSession(timeout=_aio.ClientTimeout(total=10)) as _s:
+                            async with _s.get(
+                                f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(f'https://www.youtube.com/watch?v={vid}')}",
+                                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                            ) as _dr:
+                                if _dr.status == 200:
+                                    _dj = await _dr.json(content_type=None)
+                                    _dl_u = (_dj.get("result") or {}).get("download_url") or (_dj.get("result") or {}).get("url")
+                                    if _dj.get("success") and _dl_u:
+                                        _res_v, _is_dl = await _fetch_video_local_or_url(_dl_u, vid)
+                                        if _res_v and _is_dl:
+                                            return _res_v, True
+                    except Exception:
+                        pass
+                    # 2) Piped public instances fallback
                     for _inst in (
                         "https://pipedapi.ducks.party",
                         "https://pipedapi.kavin.rocks",
@@ -654,7 +712,9 @@ class YouTubeAPI:
                                         _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
                                         _vurl = _vstreams[0]["url"]
                                         _video_url_cache[vid] = (_vurl, time.time() + 1800)
-                                        return _vurl, False
+                                        _res_v, _is_dl = await _fetch_video_local_or_url(_vurl, vid)
+                                        if _res_v:
+                                            return _res_v, _is_dl
                         except Exception:
                             continue
                 except Exception:

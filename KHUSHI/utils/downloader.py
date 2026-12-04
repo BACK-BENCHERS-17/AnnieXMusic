@@ -804,13 +804,72 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     t.cancel()
 
         if url:
+            if video and str(url).startswith("http"):
+                local_mp4 = os.path.join(_DOWNLOAD_DIR, f"{vid}.mp4")
+                if os.path.isfile(local_mp4) and os.path.getsize(local_mp4) > 32768:
+                    return local_mp4
+                try:
+                    sess = await _get_session()
+                    tmp_mp4 = local_mp4 + ".tmp"
+                    async with sess.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=25)) as _r:
+                        if _r.status in (200, 206):
+                            with open(tmp_mp4, "wb") as _fp:
+                                async for _chunk in _r.content.iter_chunked(262144):
+                                    if _chunk:
+                                        _fp.write(_chunk)
+                            if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
+                                os.replace(tmp_mp4, local_mp4)
+                                return local_mp4
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        if os.path.exists(local_mp4 + ".tmp"):
+                            os.remove(local_mp4 + ".tmp")
+                    except Exception:
+                        pass
             if not video and not cf.is_configured:
                 asyncio.create_task(_trigger_bg_cache(vid))
             return url
 
         if video:
+            local_mp4 = os.path.join(_DOWNLOAD_DIR, f"{vid}.mp4")
+            if os.path.isfile(local_mp4) and os.path.getsize(local_mp4) > 32768:
+                return local_mp4
             try:
+                from urllib.parse import quote as _q
                 sess = await _get_session()
+                # 1) Third-party MP4 API
+                try:
+                    async with sess.get(
+                        f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(f'https://www.youtube.com/watch?v={vid}')}",
+                        timeout=aiohttp.ClientTimeout(total=10),
+                        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                    ) as _dr:
+                        if _dr.status == 200:
+                            _dj = await _dr.json(content_type=None)
+                            _dl_u = (_dj.get("result") or {}).get("download_url") or (_dj.get("result") or {}).get("url")
+                            if _dj.get("success") and _dl_u:
+                                tmp_mp4 = local_mp4 + ".tmp"
+                                try:
+                                    async with sess.get(_dl_u, headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=25)) as _vr:
+                                        if _vr.status in (200, 206):
+                                            with open(tmp_mp4, "wb") as _fp:
+                                                async for _chunk in _vr.content.iter_chunked(262144):
+                                                    if _chunk:
+                                                        _fp.write(_chunk)
+                                            if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
+                                                os.replace(tmp_mp4, local_mp4)
+                                                return local_mp4
+                                finally:
+                                    if os.path.exists(tmp_mp4):
+                                        try:
+                                            os.remove(tmp_mp4)
+                                        except Exception:
+                                            pass
+                except Exception:
+                    pass
+                # 2) Piped instances
                 for _inst in (
                     "https://pipedapi.ducks.party",
                     "https://pipedapi.kavin.rocks",

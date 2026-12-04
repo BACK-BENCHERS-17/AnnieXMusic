@@ -51,8 +51,8 @@ async def _send_stream_msg(
         )
 
     from KHUSHI.utils.raw_send import send_msg_invert_preview
-    from KHUSHI.core.call import THUMB_OFF_VIDEO_URL
-    invert_text = f'<a href="{THUMB_OFF_VIDEO_URL}">\u200c</a>{caption}'
+    vid_url = config.next_play_video()
+    invert_text = f'<a href="{vid_url}">\u200c</a>{caption}' if vid_url else caption
     try:
         result = await send_msg_invert_preview(app, original_chat_id, invert_text, reply_markup)
         if result:

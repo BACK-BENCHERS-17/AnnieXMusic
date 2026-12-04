@@ -205,7 +205,7 @@ async def kskip(_, message: Message, lang, chat_id):
         next_vid = next_item.get("vidid", "")
         next_by = _safe_requester_html(next_item.get("by", "User"))
         next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
-        next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
+        next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5463107823946717464">🎵</emoji>'
         ap_on = await is_autoplay(chat_id)
         if ":" in next_dur:
             btn = stream_markup_timer(lang, chat_id, "0:00", next_dur, autoplay_on=ap_on)
@@ -218,12 +218,12 @@ async def kskip(_, message: Message, lang, chat_id):
         cap = (
             f"<blockquote>"
             f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_title_html}</b>\n'
+            f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{_title_html}</b>\n'
             f'┆\n'
-            f'┆{next_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
-            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-            f'┆<emoji id="6192553546102085729">⏩</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}\n'
+            f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
+            f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
+            f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+            f'┆<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}\n'
             f"└───────────────●"
             f"</blockquote>"
         )
@@ -548,7 +548,7 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             next_by = _safe_requester_html(next_item.get("by", "User"))
             skip_by = query.from_user.mention if query.from_user else "Admin"
             next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
-            next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5994566609002303309">🎵</emoji>'
+            next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5463107823946717464">🎵</emoji>'
             ap_on = await is_autoplay(chat_id)
             if ":" in next_dur:
                 btn = stream_markup_timer(_, chat_id, "0:00", next_dur, autoplay_on=ap_on)
@@ -563,12 +563,12 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             new_cap = (
                 f"<blockquote>"
                 f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-                f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_title_html}</b>\n'
+                f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{_title_html}</b>\n'
                 f'┆\n'
-                f'┆{next_icon} <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
-                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-                f'┆<emoji id="6192553546102085729">⏩</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}\n'
+                f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
+                f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
+                f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
+                f'┆<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}\n'
                 f"└───────────────●"
                 f"</blockquote>"
             )
@@ -689,7 +689,7 @@ async def kplayer(_, message: Message, lang, chat_id):
     by = _safe_requester_html(now.get("by", "User"))
     is_vid = str(now.get("streamtype", "audio")).lower() == "video"
     kind = "ᴠɪᴅᴇᴏ" if is_vid else "ᴀᴜᴅɪᴏ"
-    icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_vid else '<emoji id="5994566609002303309">🎵</emoji>'
+    icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_vid else '<emoji id="5463107823946717464">🎵</emoji>'
     ap_on = await is_autoplay(chat_id)
 
     from KHUSHI.utils.inline import stream_markup, stream_markup_timer
@@ -709,11 +709,11 @@ async def kplayer(_, message: Message, lang, chat_id):
     cap = (
         f"<blockquote>"
         f'┌── ˹ {icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-        f'┆<emoji id="5039827436737397847">✨</emoji> <b>{title_html}</b>\n'
+        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{title_html}</b>\n'
         f'┆\n'
-        f'┆{icon} <b>ᴍᴏᴅᴇ :</b>  <code>{kind}</code>\n'
-        f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(dur_str)}</code>\n'
-        f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {by}\n'
+        f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{kind}</code>\n'
+        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(dur_str)}</code>\n'
+        f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {by}\n'
         f"└───────────────●"
         f"</blockquote>"
     )
