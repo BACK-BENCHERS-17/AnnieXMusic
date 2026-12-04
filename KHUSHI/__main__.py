@@ -21,6 +21,7 @@ from config import BANNED_USERS
 
 _PLUGIN_DIR = os.path.join(os.path.dirname(__file__), "plugins")
 _WEB_RUNNER = None
+_UPTIMER_TASK = None
 
 
 async def _start_web_server():
@@ -141,7 +142,15 @@ async def _set_bot_settings():
 
 
 async def _graceful_shutdown():
-    global _WEB_RUNNER
+    global _WEB_RUNNER, _UPTIMER_TASK
+    if _UPTIMER_TASK and not _UPTIMER_TASK.done():
+        _UPTIMER_TASK.cancel()
+        try:
+            await _UPTIMER_TASK
+        except asyncio.CancelledError:
+            pass
+        finally:
+            _UPTIMER_TASK = None
     try:
         from KHUSHI.utils.database import get_active_chats
         for cid in await get_active_chats():
@@ -225,6 +234,16 @@ async def main():
     await _set_commands()
     await _set_menu_button()
     await _set_bot_settings()
+
+    # Start built-in Render/cloud keep-alive uptimer
+    global _UPTIMER_TASK
+    try:
+        from KHUSHI.utils.uptimer import run_uptimer
+
+        _UPTIMER_TASK = asyncio.create_task(run_uptimer())
+    except Exception as e:
+        LOGGER("KHUSHI").warning(f"Uptimer could not start: {e}")
+
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     LOGGER("KHUSHI").info("       A N N I E  is  L I V E !   ")
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
