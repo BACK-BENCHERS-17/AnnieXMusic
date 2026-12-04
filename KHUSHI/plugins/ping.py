@@ -70,7 +70,7 @@ async def khushi_ping(client, message: Message):
 
     _sc = SUPPORT_CHAT if SUPPORT_CHAT.startswith("http") else f"https://t.me/{SUPPORT_CHAT.lstrip('@')}"
     markup = InlineKeyboardMarkup([[
-        InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="default", icon_custom_emoji_id=ICONS["globe"]),
+        InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=_sc, style="primary", icon_custom_emoji_id=ICONS["globe"]),
     ]])
 
     if message.chat.id > 0:

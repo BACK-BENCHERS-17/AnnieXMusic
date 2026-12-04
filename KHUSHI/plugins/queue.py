@@ -56,7 +56,7 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
         bar = _progress_bar(played, seconds)
         time_str = f"{seconds_to_min(played)} / {dur}"
     else:
-        bar = "━━ ʟɪᴠᴇ ━━"
+        bar = "▰▰▰▰▰▰▰▰▰▰ · ʟɪᴠᴇ"
         time_str = "ʟɪᴠᴇ"
 
     stype_icon = _E["type"] if stype_raw == "video" else _E["music"]
@@ -100,16 +100,30 @@ def build_queue_text(chat_id: int) -> Tuple[str, bool]:
     & ~BANNED_USERS
 )
 async def kqueue(_, message: Message):
-    async def reply(text, markup=None):
-        return await replace_message(
-            message.chat.id,
-            "queue",
-            lambda: message.reply_text(
+    from KHUSHI.utils.raw_send import send_msg_invert_preview
+    from config import next_play_video
+
+    async def reply(text, markup=None, *, with_preview: bool = False):
+        async def _send():
+            if with_preview:
+                _pv = next_play_video()
+                if _pv:
+                    res = await send_msg_invert_preview(
+                        app, message.chat.id, f'<a href="{_pv}">\u200c</a>{text}', markup
+                    )
+                    if res:
+                        return res
+            return await message.reply_text(
                 text,
                 reply_markup=markup,
                 parse_mode=ParseMode.HTML,
                 disable_web_page_preview=True,
-            ),
+            )
+
+        return await replace_message(
+            message.chat.id,
+            "queue",
+            _send,
             text,
             reply_markup=markup,
             parse_mode=ParseMode.HTML,
@@ -141,4 +155,5 @@ async def kqueue(_, message: Message):
     await reply(
         text,
         markup,
+        with_preview=True,
     )

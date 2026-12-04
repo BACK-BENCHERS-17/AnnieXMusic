@@ -3,20 +3,22 @@
 import asyncio
 
 from pyrogram import filters
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from pyrogram.types import InlineKeyboardMarkup, Message
 
 from KHUSHI import app
 from KHUSHI.core.mongo import mongodb
 from KHUSHI.utils.decorators import KhushiGroupAdmin as AdminRightsCheck
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from config import BANNED_USERS
+from strings import helpers
 
 _nsfwdb = mongodb.nsfw_settings
 
-_BRAND = ""
+_BRAND = helpers.BILLI_BRAND
 _EM = {
     "nsfw":  '<emoji id="5420323339723881652">⚠️</emoji>',
-    "dot":   '<emoji id="5972072533833289156">🔹</emoji>',
-    "zap":   '<emoji id="5042334757040423886">⚡️</emoji>',
+    "dot":   '<emoji id="4958719848390591540">🦋</emoji>',
+    "zap":   '<emoji id="6095843123252957701">⚡️</emoji>',
     "on":    '<emoji id="5852871561983299073">✅</emoji>',
     "off":   '<emoji id="5040042498634810056">❌</emoji>',
 }
@@ -32,12 +34,12 @@ _nsfw_cache: dict[int, bool] = {}
 
 
 def _reply(text: str) -> str:
-    return f"<blockquote>{text}</blockquote>"
+    return f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n<blockquote>{text}</blockquote>"
 
 
 def _close():
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close"),
+        InlineKeyboardButton("ᴄʟᴏꜱᴇ", callback_data="close", style="danger", icon_custom_emoji_id=ICONS["close"]),
     ]])
 
 

@@ -8,6 +8,7 @@ from KHUSHI.utils.database import get_playmode, get_playtype, is_nonadmin_chat
 from KHUSHI.utils.decorators_annie.language import language
 from KHUSHI.utils.inline.settings import playmode_users_markup
 from config import BANNED_USERS
+from strings import helpers
 
 
 @app.on_message(
@@ -25,6 +26,11 @@ async def playmode_cmd(client, message: Message, _):
     Playtype = None if playty == "Everyone" else True
     buttons = playmode_users_markup(_, Direct, Group, Playtype)
     await message.reply_text(
-        _["play_22"].format(message.chat.title),
+        f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+        f"<blockquote>"
+        f'┌── ˹ <emoji id="5895592588064328942">⚙️</emoji> <b><u>ᴘʟᴀʏ · ᴍᴏᴅᴇ</u></b> ˼ ──●\n'
+        f'┆<emoji id="6095843123252957701">⚡️</emoji> {_["play_22"].format(message.chat.title)}\n'
+        f"└───────────────●"
+        f"</blockquote>",
         reply_markup=InlineKeyboardMarkup(buttons),
     )

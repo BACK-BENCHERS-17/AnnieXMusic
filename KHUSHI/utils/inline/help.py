@@ -13,13 +13,13 @@ def first_page(_):
             InlineKeyboardButton(
                 text=_["H_B_1"],
                 callback_data="help_callback hb1_p1",
-                style="default",
+                style="primary",
                 icon_custom_emoji_id=ICONS["music"],
             ),
             InlineKeyboardButton(
                 text=_["H_B_2"],
                 callback_data="help_callback hb2_p1",
-                style="default",
+                style="primary",
                 icon_custom_emoji_id=ICONS["play"],
             ),
         ],
@@ -55,13 +55,13 @@ def first_page(_):
             InlineKeyboardButton(
                 text=_["H_B_7"],
                 callback_data="help_callback hb7_p1",
-                style="default",
+                style="success",
                 icon_custom_emoji_id=ICONS["sparkle"],
             ),
             InlineKeyboardButton(
                 text=_["H_B_8"],
                 callback_data="help_callback hb8_p1",
-                style="default",
+                style="success",
                 icon_custom_emoji_id=ICONS["zap"],
             ),
         ],

@@ -82,7 +82,7 @@ def queue_panel_markup(_, chat_id: int, has_next: bool = False):
         InlineKeyboardButton(
             text="ʀᴇꜰʀᴇsʜ",
             callback_data=f"ADMIN QueueRefresh|{chat_id}",
-            style="default",
+            style="primary",
             icon_custom_emoji_id=ICONS["repeat"],
         ),
     ]
@@ -90,20 +90,20 @@ def queue_panel_markup(_, chat_id: int, has_next: bool = False):
         row1.append(InlineKeyboardButton(
             text="sʜᴜꜰꜰʟᴇ",
             callback_data=f"ADMIN Shuffle|{chat_id}",
-            style="default",
+            style="success",
             icon_custom_emoji_id=ICONS["shuffle"],
         ))
         row1.append(InlineKeyboardButton(
             text="sᴋɪᴘ",
             callback_data=f"ADMIN Skip|{chat_id}",
-            style="default",
+            style="primary",
             icon_custom_emoji_id=ICONS["skip"],
         ))
     return InlineKeyboardMarkup([
         row1,
         [
-            InlineKeyboardButton(text="▷", callback_data=f"ADMIN Resume|{chat_id}", style="default"),
-            InlineKeyboardButton(text="II", callback_data=f"ADMIN Pause|{chat_id}", style="default"),
+            InlineKeyboardButton(text="▷", callback_data=f"ADMIN Resume|{chat_id}", style="success"),
+            InlineKeyboardButton(text="II", callback_data=f"ADMIN Pause|{chat_id}", style="primary"),
             InlineKeyboardButton(text="▢", callback_data=f"ADMIN Stop|{chat_id}", style="danger"),
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
@@ -118,16 +118,16 @@ def queue_panel_markup(_, chat_id: int, has_next: bool = False):
 def aq_markup(_, chat_id):
     return [
         [
-            InlineKeyboardButton(text="▷", callback_data=f"ADMIN Resume|{chat_id}", style="default"),
-            InlineKeyboardButton(text="II", callback_data=f"ADMIN Pause|{chat_id}", style="default"),
-            InlineKeyboardButton(text="‣‣I", callback_data=f"ADMIN Skip|{chat_id}", style="default"),
+            InlineKeyboardButton(text="▷", callback_data=f"ADMIN Resume|{chat_id}", style="success"),
+            InlineKeyboardButton(text="II", callback_data=f"ADMIN Pause|{chat_id}", style="primary"),
+            InlineKeyboardButton(text="‣‣I", callback_data=f"ADMIN Skip|{chat_id}", style="primary"),
             InlineKeyboardButton(text="▢", callback_data=f"ADMIN Stop|{chat_id}", style="danger"),
         ],
         [
             InlineKeyboardButton(
                 text="ǫᴜᴇᴜᴇ",
                 callback_data=f"ADMIN Queue|{chat_id}",
-                style="default",
+                style="primary",
                 icon_custom_emoji_id=ICONS["queue"],
             ),
             InlineKeyboardButton(

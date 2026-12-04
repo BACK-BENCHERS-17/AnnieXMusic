@@ -168,7 +168,7 @@ def _group_start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="success", icon_custom_emoji_id=ICONS["sparkle"]),
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
         ],
         [
@@ -184,7 +184,7 @@ def _start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="success", icon_custom_emoji_id=ICONS["sparkle"]),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
@@ -317,25 +317,37 @@ async def khushi_start_private(client, message: Message):
 
         if title:
             info_caption = (
+                f"<blockquote>{_BRAND}</blockquote>\n"
                 f"<blockquote>"
-                f"{_MUSIC} <b>{title}</b>\n\n"
-                f"{_DOT} <b>Duration:</b> <code>{duration_min}</code>\n"
-                f"{_DOT} <b>YouTube ID:</b> <code>{vidid}</code>"
+                f'┌── ˹ <emoji id="5463107823946717464">🎵</emoji> <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b> ˼ ──●\n'
+                f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{html.escape(str(title))}</b>\n'
+                f"┆\n"
+                f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+                f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b>  <code>{vidid}</code>\n'
+                f"└───────────────●"
                 f"</blockquote>"
             )
             info_markup = InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
-                        "˹ʏᴏᴜᴛᴜʙᴇ˼",
+                        "ʏᴏᴜᴛᴜʙᴇ",
                         url=f"https://youtu.be/{vidid}",
                         style="danger",
+                        icon_custom_emoji_id=ICONS["video"],
+                    ),
+                    InlineKeyboardButton(
+                        "ᴄʟᴏꜱᴇ",
+                        callback_data="close",
+                        style="danger",
+                        icon_custom_emoji_id=ICONS["close"],
                     ),
                 ],
                 [
                     InlineKeyboardButton(
-                        "˹ᴀᴅᴅ ᴍᴇ ᴛᴏ ɢʀᴏᴜᴩ˼",
+                        "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ",
                         url=f"https://t.me/{app.username}?startgroup=true",
                         style="primary",
+                        icon_custom_emoji_id=ICONS["zap"],
                     ),
                 ],
             ])
