@@ -301,6 +301,14 @@ async def khushi_start_private(client, message: Message):
     await react_to_command(message, emoji="🍓")
     param = message.command[1] if len(message.command) > 1 else None
 
+    # ── /start dl_<videoid> — launch song quality downloader in DM ─────────
+    if param and param.startswith("dl_"):
+        vidid = param[3:].strip()
+        if vidid:
+            from KHUSHI.plugins.song import song_cmd
+            message.command = ["song", f"https://youtu.be/{vidid}"]
+            return await song_cmd(client, message)
+
     # ── /start info_<videoid> — show song details in DM ──────────────────────
     if param and param.startswith("info_"):
         vidid = param[5:]
@@ -327,16 +335,16 @@ async def khushi_start_private(client, message: Message):
             info_markup = InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
+                        "ᴅᴏᴡɴʟᴏᴀᴅ",
+                        url=f"https://t.me/{app.username}?start=dl_{vidid}",
+                        style="primary",
+                        icon_custom_emoji_id=ICONS["music"],
+                    ),
+                    InlineKeyboardButton(
                         "ʏᴏᴜᴛᴜʙᴇ",
                         url=f"https://youtu.be/{vidid}",
                         style="danger",
                         icon_custom_emoji_id=ICONS["video"],
-                    ),
-                    InlineKeyboardButton(
-                        "ᴄʟᴏꜱᴇ",
-                        callback_data="close",
-                        style="danger",
-                        icon_custom_emoji_id=ICONS["close"],
                     ),
                 ],
                 [
@@ -345,6 +353,12 @@ async def khushi_start_private(client, message: Message):
                         url=f"https://t.me/{app.username}?startgroup=true",
                         style="primary",
                         icon_custom_emoji_id=ICONS["zap"],
+                    ),
+                    InlineKeyboardButton(
+                        "ᴄʟᴏꜱᴇ",
+                        callback_data="close",
+                        style="danger",
+                        icon_custom_emoji_id=ICONS["close"],
                     ),
                 ],
             ])
