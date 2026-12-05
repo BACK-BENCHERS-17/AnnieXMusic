@@ -838,6 +838,22 @@ async def _fetch_reco_songs_from_history(
     return merged or await _fetch_reco_songs(fallback_title, fallback_vidid, n)
 
 
+def _safe_rp_cb(vid: str, name: str) -> str:
+    """Build an `rp:` callback_data string strictly <= 60 UTF-8 bytes (Telegram limit is 64)."""
+    prefix = f"rp:{vid}:" if vid else "rp:"
+    max_name_bytes = 60 - len(prefix.encode("utf-8"))
+    raw = str(name or "").strip()
+    out_chars: list[str] = []
+    used = 0
+    for ch in raw:
+        cb_len = len(ch.encode("utf-8"))
+        if used + cb_len > max_name_bytes:
+            break
+        out_chars.append(ch)
+        used += cb_len
+    return prefix + "".join(out_chars)
+
+
 async def _send_end_suggestions(
     chat_id: int,
     notify_chat_id: int,
@@ -846,9 +862,11 @@ async def _send_end_suggestions(
     *,
     autoplay_delay_sec: int = 0,
     previous_message=None,
+    precomputed_sugg: list | None = None,
 ):
     """Delete old player/queue cards, then send suggestions based on the last 10 played songs."""
     try:
+        from KHUSHI.utils.draft_stream import send_bot_api_message
         from KHUSHI.utils.stream.message_replacer import register_message
 
         await _cleanup_chat_ui(chat_id, previous_message, include_now_playing=True)
@@ -861,14 +879,20 @@ async def _send_end_suggestions(
         except Exception:
             _ = get_string("en")
 
-        _sugg = await _fetch_reco_songs_from_history(chat_id, last_title, last_vidid, 4)
+        _sugg = list(precomputed_sugg) if precomputed_sugg else await _fetch_reco_songs_from_history(chat_id, last_title, last_vidid, 4)
+        if len(_sugg) < 4:
+            seen_d = {str(n).lower() for _, n in _sugg}
+            for _fb in _pick_related_songs(last_title or "hindi songs", 4 - len(_sugg)):
+                if _fb.lower() not in seen_d:
+                    _sugg.append(("", _fb))
+                    seen_d.add(_fb.lower())
         if not _sugg:
             return None
 
         _rows = []
-        for _vid, _name in _sugg:
+        for _vid, _name in _sugg[:4]:
             _lbl = (_name[:35] + "…") if len(_name) > 35 else _name
-            _cb = f"rp:{_vid}:{_name[:30]}" if _vid else f"rp:{_name[:40]}"
+            _cb = _safe_rp_cb(_vid, _name)
             _rows.append([StyledBtn(
                 text=_lbl,
                 callback_data=_cb,
@@ -919,28 +943,46 @@ async def _send_end_suggestions(
         )
 
         _sent_sugg = None
+        LOGGER(__name__).info(
+            "[Suggestion] Sending to chat=%s count=%d delay=%ss",
+            notify_chat_id, len(_sugg[:4]), autoplay_delay_sec,
+        )
+        # Primary: Bot API `sendMessage` (cleanly supports styled buttons & <tg-emoji>)
         try:
-            _sent_sugg = await app.send_message(
+            bot_res = await send_bot_api_message(
                 notify_chat_id,
-                text=_end_text,
-                reply_markup=InlineKeyboardMarkup(_rows),
-                parse_mode=ParseMode.HTML,
+                _end_text,
+                markup=InlineKeyboardMarkup(_rows),
+                preview_url=None,
             )
-        except Exception as _html_err:
-            LOGGER(__name__).warning(f"[Suggestion] styled failed ({_html_err!r}), trying plain")
+            if bot_res and bot_res.get("message_id"):
+                class _SuggStub:
+                    def __init__(self, cid: int, mid: int) -> None:
+                        self.id = mid
+                        self._cid = cid
+
+                    async def delete(self) -> None:
+                        try:
+                            await app.delete_messages(self._cid, self.id)
+                        except Exception:
+                            pass
+
+                _sent_sugg = _SuggStub(notify_chat_id, bot_res["message_id"])
+        except Exception as _bot_err:
+            LOGGER(__name__).warning(f"[Suggestion] Bot API send failed ({_bot_err!r}), trying Pyrogram fallback")
 
         if _sent_sugg is None:
             _plain_rows = []
-            for _vid2, _name2 in _sugg:
+            for _vid2, _name2 in _sugg[:4]:
                 _lbl2 = (_name2[:35] + "…") if len(_name2) > 35 else _name2
-                _cb2 = f"rp:{_vid2}:{_name2[:30]}" if _vid2 else f"rp:{_name2[:40]}"
+                _cb2 = _safe_rp_cb(_vid2, _name2)
                 _plain_rows.append([InlineKeyboardButton(text=_lbl2, callback_data=_cb2)])
             _plain_rows.append([InlineKeyboardButton(text="ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ", url=f"https://t.me/{app.username}?startgroup=true")])
             _plain_rows.append([InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close")])
             _plain_text = (
                 '<emoji id="5463107823946717464">🎵</emoji> '
                 + (f"Autoplay in {autoplay_delay_sec}s!\n" if autoplay_delay_sec > 0 else "Queue Ended!\n")
-                + (f"Last: {_last_short}\n\n" if _last_short else "\n")
+                + (f"Last: {html.escape(_last_short)}\n\n" if _last_short else "\n")
                 + '<emoji id="6095843123252957701">⚡️</emoji> You might also like:'
             )
             try:
@@ -2414,22 +2456,9 @@ class Call:
                         if not transition_is_current() or autoplay_yielded_to_user():
                             return
 
-                        # Show last-10-song recommendations FIRST, while resolving next Autoplay track in background
-                        _ap_delay_start = _time.monotonic()
-                        _sugg_task = asyncio.create_task(
-                            _send_end_suggestions(
-                                chat_id,
-                                original_chat_id,
-                                last_title,
-                                last_vidid,
-                                autoplay_delay_sec=_AUTOPLAY_SUGGEST_DELAY_SEC,
-                                previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
-                            )
-                        )
-
-                        # Build candidate pool from last played track (and other recent-10 seeds)
+                        # Also pull 1 extra recent-10 seed (if history >= 3) alongside suggestion send
                         _recent_list = list(recent_played_history.get(chat_id) or [])
-                        if len(_recent_list) > 2 and _cf_ap and _cf_ap.is_configured:
+                        if len(_recent_list) >= 3 and _cf_ap and _cf_ap.is_configured:
                             _alt = _recent_list[len(_recent_list) // 2]
                             _alt_vid = _alt.get("vidid") or ""
                             _alt_title = _alt.get("title") or ""
@@ -2437,33 +2466,44 @@ class Call:
                                 try:
                                     _alt_res = await asyncio.wait_for(
                                         _cf_ap.related(_alt_vid or _alt_title, seed_query=_alt_title, limit=10),
-                                        timeout=6,
+                                        timeout=5,
                                     )
-                                    if _alt_res:
-                                        all_candidates.extend(_alt_res)
+                                    for _it in (_alt_res or []):
+                                        _iv = _it.get("id", "")
+                                        _itit = _it.get("title", "")
+                                        if _iv and _iv not in seen_ids and _iv not in _hist and not _is_same_song(_itit, _title_hist):
+                                            seen_ids.add(_iv)
+                                            _dur_s2 = int(_it.get("duration_sec") or 0) or (_tts(str(_it.get("duration") or "")) if _it.get("duration") else 0)
+                                            if _is_single_song(_itit, _dur_s2):
+                                                valid_candidates.append(_it)
                                 except Exception:
                                     pass
 
                         if not transition_is_current() or autoplay_yielded_to_user():
-                            if not _sugg_task.done():
-                                _sugg_task.cancel()
                             return
 
-                        # Wait out remaining suggestion countdown (~10s) so user can tap any suggestion before Autoplay starts
-                        while True:
-                            elapsed_ap = _time.monotonic() - _ap_delay_start
-                            if elapsed_ap >= _AUTOPLAY_SUGGEST_DELAY_SEC:
+                        # Build 4 suggestion buttons immediately from valid_candidates[1:] (leaving index 0 for Autoplay)
+                        _pre_sugg: list[tuple[str, str]] = []
+                        _sugg_pool = valid_candidates[1:] if len(valid_candidates) > 4 else valid_candidates[:]
+                        for _sc in _sugg_pool:
+                            _sv = _sc.get("id", "")
+                            _sn = _clean_song_title(_sc.get("title", ""))[:45]
+                            if _sv and _sn and all(_sv != exv for exv, _ in _pre_sugg):
+                                _pre_sugg.append((_sv, _sn))
+                            if len(_pre_sugg) >= 4:
                                 break
-                            if not transition_is_current() or autoplay_yielded_to_user():
-                                if not _sugg_task.done():
-                                    _sugg_task.cancel()
-                                return
-                            await asyncio.sleep(min(0.4, _AUTOPLAY_SUGGEST_DELAY_SEC - elapsed_ap))
 
-                        try:
-                            await asyncio.wait_for(_sugg_task, timeout=2)
-                        except Exception:
-                            pass
+                        # Await suggestion delivery FIRST so it's guaranteed visible on Telegram before countdown starts
+                        await _send_end_suggestions(
+                            chat_id,
+                            original_chat_id,
+                            last_title,
+                            last_vidid,
+                            autoplay_delay_sec=_AUTOPLAY_SUGGEST_DELAY_SEC,
+                            previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
+                            precomputed_sugg=_pre_sugg or None,
+                        )
+                        _shown_at = _time.monotonic()
 
                         from KHUSHI.utils.downloader import (
                             _convert_webm_to_m4a,
@@ -2472,58 +2512,67 @@ class Call:
                             file_exists,
                         )
 
-                        for chosen in valid_candidates[:5]:
-                            if not transition_is_current() or autoplay_yielded_to_user():
-                                return
-                            ap_vidid = chosen.get("id")
-                            ap_title = chosen.get("title", "Unknown")
-                            ap_dur = chosen.get("duration") or seconds_to_min(int(chosen.get("duration_sec") or 0))
-                            ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
-
-                            ap_file = None
-                            try:
-                                ap_file = file_exists(ap_vidid)
-                                if not ap_file:
-                                    ap_file = await asyncio.wait_for(
-                                        fast_get_stream(ap_vidid, video=False),
-                                        timeout=15,
-                                    )
-                                if not ap_file:
-                                    ap_file = await asyncio.wait_for(
-                                        download_audio_concurrent(ap_vidid),
-                                        timeout=45,
-                                    )
-                            except Exception as _download_err:
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Audio resolution failed for %s: %s",
-                                    ap_vidid,
-                                    _download_err,
-                                )
-                                ap_file = None
-
-                            if not ap_file:
-                                continue
-
-                            if not str(ap_file).startswith(("http://", "https://")):
-                                if ap_file.lower().endswith(".webm"):
-                                    converted = await _convert_webm_to_m4a(ap_file, ap_vidid)
-                                    if converted:
-                                        ap_file = converted
-                                if not await _has_decodable_audio(ap_file):
-                                    LOGGER(__name__).warning(
-                                        "[AUTOPLAY] Rejecting unusable audio file for vid=%s: %s",
-                                        ap_vidid,
-                                        ap_file,
-                                    )
-                                    try:
-                                        os.remove(ap_file)
-                                    except OSError:
-                                        pass
+                        async def _resolve_next_ap():
+                            for chosen in valid_candidates[:5]:
+                                if not transition_is_current() or autoplay_yielded_to_user():
+                                    return None
+                                c_vid = chosen.get("id")
+                                c_title = chosen.get("title", "Unknown")
+                                c_dur = chosen.get("duration") or seconds_to_min(int(chosen.get("duration_sec") or 0))
+                                c_file = None
+                                try:
+                                    c_file = file_exists(c_vid)
+                                    if not c_file:
+                                        c_file = await asyncio.wait_for(
+                                            fast_get_stream(c_vid, video=False),
+                                            timeout=15,
+                                        )
+                                    if not c_file:
+                                        c_file = await asyncio.wait_for(
+                                            download_audio_concurrent(c_vid),
+                                            timeout=45,
+                                        )
+                                except Exception as _derr:
+                                    LOGGER(__name__).warning("[AUTOPLAY] Audio resolution failed for %s: %s", c_vid, _derr)
+                                    c_file = None
+                                if not c_file:
                                     continue
+                                if not str(c_file).startswith(("http://", "https://")):
+                                    if c_file.lower().endswith(".webm"):
+                                        converted = await _convert_webm_to_m4a(c_file, c_vid)
+                                        if converted:
+                                            c_file = converted
+                                    if not await _has_decodable_audio(c_file):
+                                        try:
+                                            os.remove(c_file)
+                                        except OSError:
+                                            pass
+                                        continue
+                                return (c_vid, c_title, c_dur, c_file)
+                            return None
 
+                        _resolve_task = asyncio.create_task(_resolve_next_ap())
+
+                        # Keep suggestions visible for full _AUTOPLAY_SUGGEST_DELAY_SEC while pre-resolving track
+                        while True:
+                            elapsed_ap = _time.monotonic() - _shown_at
+                            if elapsed_ap >= _AUTOPLAY_SUGGEST_DELAY_SEC and _resolve_task.done():
+                                break
                             if not transition_is_current() or autoplay_yielded_to_user():
+                                if not _resolve_task.done():
+                                    _resolve_task.cancel()
                                 return
+                            await asyncio.sleep(0.4)
 
+                        _resolved_ap = None
+                        try:
+                            _resolved_ap = await _resolve_task
+                        except Exception:
+                            _resolved_ap = None
+
+                        if _resolved_ap and transition_is_current() and not autoplay_yielded_to_user():
+                            ap_vidid, ap_title, ap_dur, ap_file = _resolved_ap
+                            ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
                             try:
                                 ap_sec = max(1, _tts(str(ap_dur)) - 3)
                             except Exception:
@@ -2541,9 +2590,7 @@ class Call:
                                 "seconds":    ap_sec,
                                 "played":     0,
                             }
-                            ap_stream = dynamic_media_stream(
-                                path=ap_file, video=False
-                            )
+                            ap_stream = dynamic_media_stream(path=ap_file, video=False)
                             ap_played = False
                             try:
                                 _stream_ended_ts[chat_id] = _time.monotonic()
@@ -2559,61 +2606,59 @@ class Call:
                                 )
                                 ap_played = False
 
-                            if not ap_played:
-                                continue
+                            if ap_played:
+                                user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
+                                db[chat_id] = [ap_entry] + user_tail
+                                record_recent_play(chat_id, ap_vidid, ap_title)
 
-                            # Preserve any user-queued songs added concurrently after this check
-                            user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
-                            db[chat_id] = [ap_entry] + user_tail
-
-                            # Record chosen ID + normalized title + last-10 history to prevent repeats
-                            record_recent_play(chat_id, ap_vidid, ap_title)
-
-                            language = await get_lang(chat_id)
-                            _lang = get_string(language)
-                            try:
-                                import html as _html
-                                btn = stream_markup_timer(
-                                    _lang, chat_id,
-                                    "0:00", ap_dur,
-                                    autoplay_on=True,
-                                )
-                                _ap_link = f"https://t.me/{app.username}?start=info_{ap_vidid}"
-                                _ap_caption = (
-                                    f"<blockquote>"
-                                    f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
-                                    f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
-                                    f"└───────────────●"
-                                    f"</blockquote>\n"
-                                    f"<blockquote>"
-                                    f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
-                                    f'<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ'
-                                    f"</blockquote>"
-                                )
-                                _ap_markup = InlineKeyboardMarkup(btn)
-                                LOGGER(__name__).info(f"[AUTOPLAY] Sending notification to chat={original_chat_id} song={ap_title_short}")
+                                language = await get_lang(chat_id)
+                                _lang = get_string(language)
                                 try:
-                                    _ap_photo = await get_thumb(ap_vidid)
-                                except Exception:
-                                    _ap_photo = None
-                                ap_msg = await _notify_now_playing(
-                                    original_chat_id,
-                                    _ap_caption,
-                                    _ap_markup,
-                                    photo=_ap_photo,
-                                )
-                                if not transition_is_current():
-                                    if ap_msg:
-                                        try:
-                                            await ap_msg.delete()
-                                        except Exception:
-                                            pass
-                                    return
-                                db[chat_id][0]["mystic"] = ap_msg
-                                LOGGER(__name__).info(f"[AUTOPLAY] Notification sent OK for chat={original_chat_id}")
-                            except Exception as _ap_notif_err:
-                                LOGGER(__name__).warning(f"[AUTOPLAY] Notification failed for chat={original_chat_id}: {_ap_notif_err}")
-                            _start_progress_timer(chat_id)
+                                    import html as _html
+                                    btn = stream_markup_timer(
+                                        _lang, chat_id,
+                                        "0:00", ap_dur,
+                                        autoplay_on=True,
+                                    )
+                                    _ap_link = f"https://t.me/{app.username}?start=info_{ap_vidid}"
+                                    _ap_caption = (
+                                        f"<blockquote>"
+                                        f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
+                                        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
+                                        f"└───────────────●"
+                                        f"</blockquote>\n"
+                                        f"<blockquote>"
+                                        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
+                                        f'<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ'
+                                        f"</blockquote>"
+                                    )
+                                    _ap_markup = InlineKeyboardMarkup(btn)
+                                    LOGGER(__name__).info(f"[AUTOPLAY] Sending notification to chat={original_chat_id} song={ap_title_short}")
+                                    try:
+                                        _ap_photo = await get_thumb(ap_vidid)
+                                    except Exception:
+                                        _ap_photo = None
+                                    ap_msg = await _notify_now_playing(
+                                        original_chat_id,
+                                        _ap_caption,
+                                        _ap_markup,
+                                        photo=_ap_photo,
+                                    )
+                                    if not transition_is_current():
+                                        if ap_msg:
+                                            try:
+                                                await ap_msg.delete()
+                                            except Exception:
+                                                pass
+                                        return
+                                    db[chat_id][0]["mystic"] = ap_msg
+                                    LOGGER(__name__).info(f"[AUTOPLAY] Notification sent OK for chat={original_chat_id}")
+                                except Exception as _ap_notif_err:
+                                    LOGGER(__name__).warning(f"[AUTOPLAY] Notification failed for chat={original_chat_id}: {_ap_notif_err}")
+                                _start_progress_timer(chat_id)
+                                return
+
+                        if not transition_is_current() or autoplay_yielded_to_user():
                             return
 
                         LOGGER(__name__).warning("Autoplay: no playable candidate succeeded for chat=%s", chat_id)
