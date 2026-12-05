@@ -63,7 +63,9 @@ from KHUSHI.utils.formatters import check_duration, seconds_to_min, speed_conver
 
 _BRAND = helpers.BILLI_BRAND
 _now_playing_messages: dict[int, object] = {}
+_pending_sugg_msgs: dict[int, object] = {}
 _now_playing_locks: dict[int, asyncio.Lock] = {}
+_AUTOPLAY_SUGGEST_DELAY_SEC = max(5, int(os.getenv("AUTOPLAY_DELAY_SEC", "10")))
 
 
 def _ui_panel(title: str, rows: list, *, expandable: bool = False) -> str:
@@ -105,7 +107,8 @@ async def _notify_now_playing(
     lock = _now_playing_locks.setdefault(chat_id, asyncio.Lock())
     async with lock:
         cached = _now_playing_messages.get(chat_id)
-        old_messages = [cached, previous_message]
+        pending_sugg = _pending_sugg_msgs.pop(chat_id, None)
+        old_messages = [cached, pending_sugg, previous_message]
         deleted_ids = set()
         for previous in old_messages:
             if not previous:
@@ -236,7 +239,12 @@ def _is_cdn_url(path: str) -> bool:
 _CDN_AUDIO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 3 "
+    "-reconnect_at_eof 1 "
+    "-reconnect_on_network_error 1 "
+    "-reconnect_delay_max 2 "
+    "-rw_timeout 8000000 "
+    "-thread_queue_size 256 "
+    "-threads 1 "
     "-fflags +genpts "
     "-analyzeduration 350000 "
     "-probesize 500000"
@@ -245,15 +253,21 @@ _CDN_AUDIO_FFMPEG_FLAGS = (
 _CDN_VIDEO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 3 "
+    "-reconnect_at_eof 1 "
+    "-reconnect_on_network_error 1 "
+    "-reconnect_delay_max 2 "
+    "-rw_timeout 8000000 "
+    "-thread_queue_size 512 "
+    "-threads 2 "
     "-fflags +genpts "
-    "-thread_queue_size 4096 "
     "-analyzeduration 1200000 "
     "-probesize 2000000"
 )
 
 
 def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = None) -> MediaStream:
+    from KHUSHI.utils.tuning import IS_LOW_RESOURCE
+
     ytdlp_args = None
     headers = None
     cdn_input_flags = None
@@ -266,6 +280,9 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         if "googlevideo.com" in path:
             headers = _get_cdn_headers()
         cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS if video else _CDN_AUDIO_FFMPEG_FLAGS
+    elif not video and IS_LOW_RESOURCE and not ffmpeg_params:
+        # Cap FFmpeg encoder/resampler threads on Render Free Plan's single shared core
+        ffmpeg_params = "-threads 1"
 
     # Merge CDN input flags with any user-supplied seek/speed ffmpeg_params
     if cdn_input_flags:
@@ -273,11 +290,22 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
     else:
         merged_ffmpeg = ffmpeg_params or None
 
+    _audio_q = (
+        getattr(AudioQuality, "HIGH", AudioQuality.MEDIUM)
+        if IS_LOW_RESOURCE
+        else AudioQuality.STUDIO
+    )
+    _video_q = (
+        getattr(VideoQuality, "SD_360p", getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p))
+        if IS_LOW_RESOURCE
+        else getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p)
+    )
+
     if video:
         return MediaStream(
             media_path=path,
             audio_parameters=AudioQuality.MEDIUM,
-            video_parameters=getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p),
+            video_parameters=_video_q,
             audio_flags=MediaStream.Flags.AUTO_DETECT,
             video_flags=MediaStream.Flags.AUTO_DETECT,
             headers=headers,
@@ -287,7 +315,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
     else:
         return MediaStream(
             media_path=path,
-            audio_parameters=AudioQuality.STUDIO,
+            audio_parameters=_audio_q,
             audio_flags=MediaStream.Flags.AUTO_DETECT,
             video_flags=MediaStream.Flags.IGNORE,
             headers=headers,
@@ -439,9 +467,9 @@ async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: b
 async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
-    TICK = 5
-    UI_UPDATE_INTERVAL = 5
-    await asyncio.sleep(3)
+    TICK = 6
+    UI_UPDATE_INTERVAL = 12
+    await asyncio.sleep(4)
     last_tick = _time.monotonic()
     last_ui_update = last_tick
     while True:
@@ -562,7 +590,7 @@ async def _clear_(chat_id: int) -> None:
     await remove_active_video_chat(chat_id)
     await remove_active_chat(chat_id)
     await set_loop(chat_id, 0)
-    gc.collect()
+    gc.collect(0)
 
 
 def _check_connected(assistant) -> bool:
@@ -694,6 +722,222 @@ def _extract_artist(title: str) -> tuple:
             artist = " ".join(artist_words[:2]) if len(artist_words) > 2 else " ".join(artist_words)
             return clean, artist
     return _clean_song_title(raw), ""
+
+
+recent_played_history: dict[int, list[dict]] = {}
+
+
+def record_recent_play(chat_id: int, vidid: str = "", title: str = "") -> None:
+    """Record a played track into the per-chat last-10 song history and 35-song dedupe lists."""
+    vid = (vidid or "").strip()
+    t = (title or "").strip()
+    if not vid and not t:
+        return
+    if vid in ("telegram", "soundcloud"):
+        vid = ""
+    stem = _song_norm_key(t)
+    hist = recent_played_history.setdefault(chat_id, [])
+    hist[:] = [
+        item for item in hist
+        if not ((vid and item.get("vidid") == vid) or (stem and item.get("stem") == stem))
+    ]
+    hist.append({"vidid": vid, "title": t, "stem": stem})
+    if len(hist) > 10:
+        del hist[:-10]
+
+    if vid:
+        h = autoplay_history.setdefault(chat_id, [])
+        if vid not in h:
+            h.append(vid)
+            if len(h) > 35:
+                h.pop(0)
+    if stem:
+        th = autoplay_title_history.setdefault(chat_id, [])
+        if stem not in th:
+            th.append(stem)
+            if len(th) > 35:
+                th.pop(0)
+
+
+async def _fetch_reco_songs_from_history(
+    chat_id: int,
+    fallback_title: str = "",
+    fallback_vidid: str = "",
+    n: int = 4,
+) -> list:
+    """Generate diverse suggestions across up to the last 10 previously played songs."""
+    hist = list(recent_played_history.get(chat_id) or [])
+    seeds: list[tuple[str, str]] = []
+    seen_seed_ids: set[str] = set()
+    if hist:
+        # Pick up to 3 spaced seeds from recent_played_history (latest, mid, earliest of last 10)
+        indices = [len(hist) - 1]
+        if len(hist) >= 3:
+            indices.append(len(hist) // 2)
+        if len(hist) >= 2:
+            indices.append(0)
+        for idx in indices:
+            entry = hist[idx]
+            sv = (entry.get("vidid") or "").strip()
+            st = (entry.get("title") or "").strip()
+            key = sv or st.lower()
+            if key and key not in seen_seed_ids:
+                seen_seed_ids.add(key)
+                seeds.append((sv, st))
+    if not seeds and (fallback_title or fallback_vidid):
+        seeds.append((fallback_vidid, fallback_title))
+
+    if len(seeds) <= 1:
+        v0, t0 = seeds[0] if seeds else (fallback_vidid, fallback_title)
+        return await _fetch_reco_songs(t0 or fallback_title, v0 or fallback_vidid, n)
+
+    batches = await asyncio.gather(
+        *(_fetch_reco_songs(st, sv, max(4, n)) for sv, st in seeds[:3]),
+        return_exceptions=True,
+    )
+    excluded_ids = {fallback_vidid} if fallback_vidid else set()
+    excluded_ids.update(h.get("vidid") for h in hist if h.get("vidid"))
+    excluded_ids.update(autoplay_history.get(chat_id, []))
+    excluded_stems = list(autoplay_title_history.get(chat_id, []))
+    for h in hist:
+        if h.get("stem") and h["stem"] not in excluded_stems:
+            excluded_stems.append(h["stem"])
+
+    merged: list[tuple[str, str]] = []
+    max_len = max((len(b) for b in batches if isinstance(b, list)), default=0)
+    for idx in range(max_len):
+        for batch in batches:
+            if not isinstance(batch, list) or idx >= len(batch):
+                continue
+            vid, disp = batch[idx]
+            if vid and vid in excluded_ids:
+                continue
+            if _is_same_song(disp, excluded_stems):
+                continue
+            if vid:
+                excluded_ids.add(vid)
+            st_key = _song_norm_key(disp)
+            if st_key:
+                excluded_stems.append(st_key)
+            merged.append((vid, disp))
+            if len(merged) >= n:
+                return merged
+    return merged or await _fetch_reco_songs(fallback_title, fallback_vidid, n)
+
+
+async def _send_end_suggestions(
+    chat_id: int,
+    notify_chat_id: int,
+    last_title: str,
+    last_vidid: str,
+    *,
+    autoplay_delay_sec: int = 0,
+):
+    """Send song suggestions based on the last 10 played songs (for both Autoplay ON delay and Queue Ended)."""
+    try:
+        try:
+            language = await get_lang(chat_id)
+            _ = get_string(language)
+        except Exception:
+            _ = get_string("en")
+
+        _sugg = await _fetch_reco_songs_from_history(chat_id, last_title, last_vidid, 4)
+        if not _sugg:
+            return None
+
+        _rows = []
+        for _vid, _name in _sugg:
+            _lbl = (_name[:35] + "…") if len(_name) > 35 else _name
+            _cb = f"rp:{_vid}:{_name[:30]}" if _vid else f"rp:{_name[:40]}"
+            _rows.append([StyledBtn(
+                text=_lbl,
+                callback_data=_cb,
+                style="default",
+                icon_custom_emoji_id=ICONS["music"],
+            )])
+        _rows.append([
+            StyledBtn(
+                text="ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
+                url=f"https://t.me/{app.username}?startgroup=true",
+                style="primary",
+                icon_custom_emoji_id=ICONS["zap"],
+            ),
+        ])
+        _rows.append([
+            StyledBtn(
+                text=_["CLOSE_BUTTON"],
+                callback_data="close",
+                style="danger",
+                icon_custom_emoji_id=ICONS["close"],
+            ),
+        ])
+
+        _E_DOT  = '<emoji id="5972072533833289156">🔹</emoji>'
+        _E_ZAP  = '<emoji id="6095843123252957701">⚡️</emoji>'
+        _E_TIME = '<emoji id="5454415424319931791">⏳</emoji>'
+        _hist_count = max(1, len(recent_played_history.get(chat_id) or []))
+        _last_short = (last_title[:32] + "…") if len(last_title) > 32 else last_title
+        _last_line = f"{_E_DOT} ʟᴀsᴛ ᴘʟᴀʏᴇᴅ : <b>{html.escape(_last_short)}</b>\n" if _last_short else ""
+        if autoplay_delay_sec > 0:
+            _title_hdr = "ᴜᴘ ɴᴇxᴛ · ᴀᴜᴛᴏᴘʟᴀʏ"
+            _sub_line = (
+                f"{_E_TIME} ᴀᴜᴛᴏᴘʟᴀʏ ɪɴ <code>{autoplay_delay_sec}s</code> · "
+                f"ᴛᴀᴘ ᴀɴʏ sᴏɴɢ ᴛᴏ ᴘʟᴀʏ ɴᴏᴡ\n"
+            )
+        else:
+            _title_hdr = "ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ"
+            _sub_line = f"{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>\n"
+
+        _end_text = (
+            f"<blockquote>"
+            f"┌── ˹ {_E_DOT} <b><u>{_title_hdr}</u></b> ˼ ──●\n"
+            + (f"┆{_last_line}" if _last_line else "")
+            + f"┆{_E_DOT} ʙᴀsᴇᴅ ᴏɴ ʟᴀsᴛ <code>{_hist_count}</code> ᴘʟᴀʏᴇᴅ sᴏɴɢs\n"
+            + f"┆{_sub_line}"
+            f"└───────────────●"
+            f"</blockquote>"
+        )
+
+        _sent_sugg = None
+        try:
+            _sent_sugg = await app.send_message(
+                notify_chat_id,
+                text=_end_text,
+                reply_markup=InlineKeyboardMarkup(_rows),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception as _html_err:
+            LOGGER(__name__).warning(f"[Suggestion] styled failed ({_html_err!r}), trying plain")
+
+        if _sent_sugg is None:
+            _plain_rows = []
+            for _vid2, _name2 in _sugg:
+                _lbl2 = (_name2[:35] + "…") if len(_name2) > 35 else _name2
+                _cb2 = f"rp:{_vid2}:{_name2[:30]}" if _vid2 else f"rp:{_name2[:40]}"
+                _plain_rows.append([InlineKeyboardButton(text=_lbl2, callback_data=_cb2)])
+            _plain_rows.append([InlineKeyboardButton(text="ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ", url=f"https://t.me/{app.username}?startgroup=true")])
+            _plain_rows.append([InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close")])
+            _plain_text = (
+                '<emoji id="5463107823946717464">🎵</emoji> '
+                + (f"Autoplay in {autoplay_delay_sec}s!\n" if autoplay_delay_sec > 0 else "Queue Ended!\n")
+                + (f"Last: {_last_short}\n\n" if _last_short else "\n")
+                + '<emoji id="6095843123252957701">⚡️</emoji> You might also like:'
+            )
+            try:
+                _sent_sugg = await app.send_message(
+                    notify_chat_id,
+                    text=_plain_text,
+                    reply_markup=InlineKeyboardMarkup(_plain_rows),
+                    parse_mode=ParseMode.HTML,
+                )
+            except Exception as _plain_err:
+                LOGGER(__name__).warning(f"[Suggestion] plain also failed: {_plain_err!r}")
+        if _sent_sugg and autoplay_delay_sec > 0:
+            _pending_sugg_msgs[notify_chat_id] = _sent_sugg
+        return _sent_sugg
+    except Exception as _sugg_err:
+        LOGGER(__name__).warning(f"[Suggestion] Failed completely: {_sugg_err}")
+        return None
 
 
 async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -> list:
@@ -2004,19 +2248,7 @@ class Call:
                 if popped and isinstance(popped, dict):
                     _p_vid = popped.get("vidid", "")
                     _p_title = popped.get("title", "")
-                    if _p_vid and _p_vid not in ("telegram", "soundcloud"):
-                        _h = autoplay_history.setdefault(chat_id, [])
-                        if _p_vid not in _h:
-                            _h.append(_p_vid)
-                            if len(_h) > 35:
-                                _h.pop(0)
-                    _p_key = _song_norm_key(_p_title)
-                    if _p_key:
-                        _th = autoplay_title_history.setdefault(chat_id, [])
-                        if _p_key not in _th:
-                            _th.append(_p_key)
-                            if len(_th) > 35:
-                                _th.pop(0)
+                    record_recent_play(chat_id, _p_vid, _p_title)
                     if popped.get("mystic") and not check and not await is_autoplay(chat_id):
                         asyncio.create_task(
                             _finalize_mystic(
@@ -2155,6 +2387,56 @@ class Call:
                         if not transition_is_current() or autoplay_yielded_to_user():
                             return
 
+                        # Show last-10-song recommendations FIRST, while resolving next Autoplay track in background
+                        _ap_delay_start = _time.monotonic()
+                        _sugg_task = asyncio.create_task(
+                            _send_end_suggestions(
+                                chat_id,
+                                original_chat_id,
+                                last_title,
+                                last_vidid,
+                                autoplay_delay_sec=_AUTOPLAY_SUGGEST_DELAY_SEC,
+                            )
+                        )
+
+                        # Build candidate pool from last played track (and other recent-10 seeds)
+                        _recent_list = list(recent_played_history.get(chat_id) or [])
+                        if len(_recent_list) > 2 and _cf_ap and _cf_ap.is_configured:
+                            _alt = _recent_list[len(_recent_list) // 2]
+                            _alt_vid = _alt.get("vidid") or ""
+                            _alt_title = _alt.get("title") or ""
+                            if (_alt_vid and _alt_vid != last_vidid) or (_alt_title and _alt_title != last_title):
+                                try:
+                                    _alt_res = await asyncio.wait_for(
+                                        _cf_ap.related(_alt_vid or _alt_title, seed_query=_alt_title, limit=10),
+                                        timeout=6,
+                                    )
+                                    if _alt_res:
+                                        all_candidates.extend(_alt_res)
+                                except Exception:
+                                    pass
+
+                        if not transition_is_current() or autoplay_yielded_to_user():
+                            if not _sugg_task.done():
+                                _sugg_task.cancel()
+                            return
+
+                        # Wait out remaining suggestion countdown (~10s) so user can tap any suggestion before Autoplay starts
+                        while True:
+                            elapsed_ap = _time.monotonic() - _ap_delay_start
+                            if elapsed_ap >= _AUTOPLAY_SUGGEST_DELAY_SEC:
+                                break
+                            if not transition_is_current() or autoplay_yielded_to_user():
+                                if not _sugg_task.done():
+                                    _sugg_task.cancel()
+                                return
+                            await asyncio.sleep(min(0.4, _AUTOPLAY_SUGGEST_DELAY_SEC - elapsed_ap))
+
+                        try:
+                            await asyncio.wait_for(_sugg_task, timeout=2)
+                        except Exception:
+                            pass
+
                         from KHUSHI.utils.downloader import (
                             _convert_webm_to_m4a,
                             download_audio_concurrent,
@@ -2256,16 +2538,8 @@ class Call:
                             user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
                             db[chat_id] = [ap_entry] + user_tail
 
-                            # Record chosen ID + normalized title to guarantee zero repeats
-                            if ap_vidid not in _hist:
-                                _hist.append(ap_vidid)
-                            if len(_hist) > 35:
-                                _hist.pop(0)
-                            _chosen_key = _song_norm_key(ap_title)
-                            if _chosen_key and _chosen_key not in _title_hist:
-                                _title_hist.append(_chosen_key)
-                            if len(_title_hist) > 35:
-                                _title_hist.pop(0)
+                            # Record chosen ID + normalized title + last-10 history to prevent repeats
+                            record_recent_play(chat_id, ap_vidid, ap_title)
 
                             language = await get_lang(chat_id)
                             _lang = get_string(language)
@@ -2335,102 +2609,16 @@ class Call:
                 except Exception:
                     pass
 
-                try:
-                    language = await get_lang(chat_id)
-                    _ = get_string(language)
-                except Exception:
-                    _ = get_string("en")
-
-                try:
-                    last_title = popped.get("title", "") if popped else ""
-                    last_vidid = popped.get("vidid", "") if popped else ""
-                    _sugg_chat_id = popped.get("chat_id", chat_id) if popped else chat_id
-                    _sugg = await _fetch_reco_songs(last_title, last_vidid, 4)
-
-                    # Build one-per-row song suggestion buttons
-                    _rows = []
-                    for _vid, _name in _sugg:
-                        _lbl = (_name[:35] + "…") if len(_name) > 35 else _name
-                        # Include vidid in callback so clicking plays instantly (no re-search)
-                        _cb = f"rp:{_vid}:{_name[:30]}" if _vid else f"rp:{_name[:40]}"
-                        _rows.append([StyledBtn(
-                            text=_lbl,
-                            callback_data=_cb,
-                            style="default",
-                            icon_custom_emoji_id=ICONS["music"],
-                        )])
-                    # Bottom: add-me and close
-                    _rows.append([
-                        StyledBtn(
-                            text="ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
-                            url=f"https://t.me/{app.username}?startgroup=true",
-                            style="primary",
-                            icon_custom_emoji_id=ICONS["zap"],
-                        ),
-                    ])
-                    _rows.append([
-                        StyledBtn(
-                            text=_["CLOSE_BUTTON"],
-                            callback_data="close",
-                            style="danger",
-                            icon_custom_emoji_id=ICONS["close"],
-                        ),
-                    ])
-
-                    _E_STAR  = '<emoji id="5039827436737397847">✨</emoji>'
-                    _E_DOT   = '<emoji id="5972072533833289156">🔹</emoji>'
-                    _E_ZAP   = '<emoji id="5042334757040423886">⚡️</emoji>'
-                    _last_short = (last_title[:32] + "…") if len(last_title) > 32 else last_title
-                    _last_line = (
-                        f"{_E_DOT} ʟᴀsᴛ ᴘʟᴀʏᴇᴅ: <b>{_last_short}</b>\n"
-                        if _last_short else ""
-                    )
-                    _end_text = (
-                        f"<blockquote>"
-                        f"┌── ˹ {_E_STAR} <b><u>ǫᴜᴇᴜᴇ ᴇɴᴅᴇᴅ</u></b> ˼ ──●\n"
-                        + (f"┆{_last_line}" if _last_short else "")
-                        + f"┆{_E_ZAP} <b>ʏᴏᴜ ᴍɪɢʜᴛ ᴀʟsᴏ ʟɪᴋᴇ:</b>\n"
-                        f"└───────────────●"
-                        f"</blockquote>"
-                    )
-                    # Build plain-button fallback rows (no styles, guaranteed to work)
-                    _plain_rows = []
-                    for _vid2, _name2 in _sugg:
-                        _lbl2 = (_name2[:35] + "…") if len(_name2) > 35 else _name2
-                        _cb2 = f"rp:{_vid2}:{_name2[:30]}" if _vid2 else f"rp:{_name2[:40]}"
-                        _plain_rows.append([InlineKeyboardButton(text=_lbl2, callback_data=_cb2)])
-                    _plain_rows.append([InlineKeyboardButton(text="ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ", url=f"https://t.me/{app.username}?startgroup=true")])
-                    _plain_rows.append([InlineKeyboardButton(text=_["CLOSE_BUTTON"], callback_data="close")])
-
-                    LOGGER(__name__).info(f"[Suggestion] Sending to chat={_sugg_chat_id}")
-                    _sent_sugg = None
-                    try:
-                        _sent_sugg = await app.send_message(
-                            _sugg_chat_id,
-                            text=_end_text,
-                            reply_markup=InlineKeyboardMarkup(_rows),
-                            parse_mode=ParseMode.HTML,
-                        )
-                    except Exception as _html_err:
-                        LOGGER(__name__).warning(f"[Suggestion] styled failed ({_html_err!r}), trying plain")
-
-                    if _sent_sugg is None:
-                        _plain_text = (
-                            '<emoji id="5994566609002303309">🎵</emoji>' " Queue Ended!\n"
-                            + (f"Last: {_last_short}\n\n" if _last_short else "\n")
-                            + '<emoji id="5042334757040423886">⚡️</emoji>' " You might also like:"
-                        )
-                        try:
-                            await app.send_message(
-                                _sugg_chat_id,
-                                text=_plain_text,
-                                reply_markup=InlineKeyboardMarkup(_plain_rows),
-                                parse_mode=ParseMode.HTML,
-                            )
-                        except Exception as _plain_err:
-                            LOGGER(__name__).warning(f"[Suggestion] plain also failed: {_plain_err!r}")
-                except Exception as _sugg_err:
-                    LOGGER(__name__).warning(f"[Suggestion] Failed completely: {_sugg_err}")
+                last_title = popped.get("title", "") if popped else ""
+                last_vidid = popped.get("vidid", "") if popped else ""
+                _sugg_chat_id = popped.get("chat_id", chat_id) if popped else chat_id
+                await _send_end_suggestions(
+                    chat_id,
+                    _sugg_chat_id,
+                    last_title,
+                    last_vidid,
+                    autoplay_delay_sec=0,
+                )
                 return
         except Exception as _pe:
             LOGGER(__name__).error(f"[PLAY_LOOP] Error in chat={chat_id}: {_pe}")

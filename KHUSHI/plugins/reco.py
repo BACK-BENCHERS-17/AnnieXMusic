@@ -470,7 +470,8 @@ async def reco_cmd(client, message: Message):
         except Exception:
             return
 
-    # Remember this message so the Load More button can grow it later
+    while len(_reco_session) >= 40:
+        _reco_session.pop(next(iter(_reco_session)), None)
     _reco_session[sent.id] = {
         "chat_id": chat_id,
         "query": query,
@@ -633,6 +634,8 @@ async def auto_reco_on_queue_end(chat_id: int, last_title: str | None) -> None:
                 parse_mode=enums.ParseMode.HTML,
             )
 
+        while len(_reco_session) >= 40:
+            _reco_session.pop(next(iter(_reco_session)), None)
         _reco_session[sent.id] = {
             "chat_id": chat_id,
             "query": query_used,

@@ -233,7 +233,7 @@ async def _deliver_or_queue_track(
     fail_reply=None,
 ) -> None:
     """Queue a track if a real song is playing, preempt Autoplay/empty-VC smoothly, or join VC fresh."""
-    from KHUSHI.core.call import _bump_stream_gen, _cancel_progress_timer
+    from KHUSHI.core.call import _bump_stream_gen, _cancel_progress_timer, record_recent_play
 
     _fail = fail_reply or (lambda txt: app.send_message(chat_id=msg_chat_id, text=txt))
     _in_call = await is_active_chat(vc_chat_id) and vc_chat_id in JARVIS.active_calls
@@ -272,6 +272,7 @@ async def _deliver_or_queue_track(
         )
         try:
             await JARVIS.skip_stream(vc_chat_id, stream_target, video=video, image=thumbnail)
+            record_recent_play(vc_chat_id, vidid, title)
             run = await _notify_now_playing(
                 msg_chat_id, caption, reply_markup, photo=thumbnail, previous_message=old_mystic
             )
@@ -302,6 +303,7 @@ async def _deliver_or_queue_track(
         vc_chat_id, msg_chat_id, stored_file, title, duration_min,
         user_name, vidid, user_id, streamtype,
     )
+    record_recent_play(vc_chat_id, vidid, title)
     run = await _send_stream_msg(msg_chat_id, caption, reply_markup, thumbnail=thumbnail)
     if db.get(vc_chat_id):
         db[vc_chat_id][0]["mystic"] = run

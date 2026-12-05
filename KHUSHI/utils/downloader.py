@@ -14,7 +14,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
 from KHUSHI.core.dir import DOWNLOAD_DIR as _DOWNLOAD_DIR, CACHE_DIR
-from KHUSHI.utils.tuning import CHUNK_SIZE, SEM
+from KHUSHI.utils.tuning import CHUNK_SIZE, IS_LOW_RESOURCE, SEM, URL_CACHE_MAX
 from KHUSHI.utils.ytdl_smart import (
     _find_cookie_file,
     get_base_ytdlp_opts,
@@ -35,13 +35,20 @@ _url_cache: Dict[str, Tuple[str, str, float]] = {}
 
 
 def _cache_cdn_url(vid: str, url: str, ext: str = "m4a") -> None:
-    """Store a CDN URL in the in-process cache with smart TTL from the URL's expire/exp param."""
+    """Store a CDN URL in the bounded in-process cache with smart TTL."""
     try:
         qs = parse_qs(urlparse(url).query)
         exp_param = qs.get("expire", [None])[0] or qs.get("exp", [None])[0]
         expires_at = int(exp_param) - 300 if exp_param else time.time() + 3600
     except Exception:
         expires_at = time.time() + 3600
+    if len(_url_cache) >= URL_CACHE_MAX:
+        now_t = time.time()
+        expired = [k for k, (_, _, exp) in _url_cache.items() if exp <= now_t]
+        for k in expired:
+            _url_cache.pop(k, None)
+        while len(_url_cache) >= URL_CACHE_MAX:
+            _url_cache.pop(next(iter(_url_cache)), None)
     _url_cache[vid] = (url, ext, expires_at)
 
 
@@ -568,7 +575,16 @@ def _free_disk_space_if_needed() -> bool:
 
 
 async def _trigger_bg_cache(vid: str) -> None:
-    """Start a background download to cache the file locally for future plays."""
+    """Start a background download to cache the file locally when resources allow."""
+    if IS_LOW_RESOURCE:
+        # On Render Free Plan (512MB RAM / 0.1 vCPU), skip redundant full-file
+        # background downloads so live FFmpeg VC playback never gets CPU-throttled.
+        try:
+            from KHUSHI.core.call import JARVIS as _J
+            if _J.active_calls:
+                return
+        except Exception:
+            return
     if file_exists(vid):
         return
     if not _free_disk_space_if_needed():

@@ -171,7 +171,7 @@ async def _perform_skip(
     cb_query: CallbackQuery | None = None,
 ) -> None:
     """Unified, race-free skip handler for /skip commands and Skip inline buttons."""
-    from KHUSHI.core.call import _cancel_progress_timer, _finalize_mystic
+    from KHUSHI.core.call import _cancel_progress_timer, _finalize_mystic, record_recent_play
     from KHUSHI.utils.inline import stream_markup, stream_markup_timer
     from KHUSHI.utils.thumbnails import get_thumb
 
@@ -192,31 +192,18 @@ async def _perform_skip(
             break
         item = check.pop(0)
         popped = item
-        if isinstance(item, dict) and item.get("mystic") and not old_mystic:
-            old_mystic = item.get("mystic")
+        if isinstance(item, dict):
+            record_recent_play(chat_id, item.get("vidid", ""), item.get("title", ""))
+            if item.get("mystic") and not old_mystic:
+                old_mystic = item.get("mystic")
         await auto_clean(item)
 
     if not check:
         ap_on = await is_autoplay(chat_id)
         if ap_on:
             if cb_query:
-                await cb_query.answer("⏭ ꜱᴋɪᴘᴘɪɴɢ · ʟᴏᴀᴅɪɴɢ ᴀᴜᴛᴏᴘʟᴀʏ…", show_alert=False)
-            status_msg = None
-            try:
-                status_text = _reply(
-                    f"{_EM['zap']} <b>ꜱᴋɪᴘᴘᴇᴅ</b>\n"
-                    f"{_EM['dot']} ꜰɪɴᴅɪɴɢ ɴᴇxᴛ ᴀᴜᴛᴏᴘʟᴀʏ ᴛʀᴀᴄᴋ…\n"
-                    f"{_EM['dot']} ʙʏ : {actor_mention}"
-                )
-                if reply_target:
-                    status_msg = await reply_target.reply_text(status_text, reply_markup=_close())
-                elif cb_query and cb_query.message:
-                    status_msg = await app.send_message(cb_query.message.chat.id, status_text, reply_markup=_close())
-            except Exception:
-                status_msg = None
+                await cb_query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ · ʟᴏᴀᴅɪɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ…", show_alert=False)
             await _finalize_mystic(chat_id, old_mystic, completed=False)
-            if isinstance(popped, dict) and status_msg:
-                popped["mystic"] = status_msg
             return await JARVIS.stop_or_autoplay(chat_id, popped)
 
         await _finalize_mystic(chat_id, old_mystic, completed=False)
