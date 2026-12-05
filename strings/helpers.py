@@ -3,7 +3,7 @@ _MUSIC   = '<emoji id="5463107823946717464">🎵</emoji>'
 _SHUFFLE = '<emoji id="5129905231785624480">🔀</emoji>'
 _ZAP     = '<emoji id="5042334757040423886">⚡️</emoji>'
 _DOT     = '<emoji id="5972072533833289156">🔹</emoji>'
-_STAR    = '<emoji id="5039827436737397847">🌟</emoji>'
+_STAR    = '<emoji id="5972072533833289156">🔹</emoji>'
 _SPARKLE = '<emoji id="5039827436737397847">✨</emoji>'
 _VIDEO   = '<emoji id="5375464961822695044">🎬</emoji>'
 _SHIELD  = '<emoji id="5895483165182529286">🛡</emoji>'
@@ -30,8 +30,8 @@ HELP_1 = _HELP_HEADER + f"""
 <blockquote><b><u>{_MUSIC} ᴘʟᴀʏ ᴄᴏᴍᴍᴀɴᴅs</u></b></blockquote>
 
 <blockquote>
-<b>• /play</b> <code>[song name / link]</code>
-  ↳ ᴀᴜᴅɪᴏ sᴛʀᴇᴀᴍ ɪɴ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ
+<b>• /play</b> / <b>,play</b> / <b>play</b> <code>[song name / link]</code>
+  ↳ ᴀᴜᴅɪᴏ sᴛʀᴇᴀᴍ ɪɴ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ (ᴡᴏʀᴋs ᴡɪᴛʜᴏᴜᴛ <code>/</code> ᴛᴏᴏ)
 
 <b>• /vplay</b> <code>[song name / link]</code>
   ↳ ᴠɪᴅᴇᴏ sᴛʀᴇᴀᴍ ɪɴ ᴠɪᴅᴇᴏ ᴄʜᴀᴛ

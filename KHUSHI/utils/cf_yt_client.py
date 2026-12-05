@@ -91,21 +91,38 @@ class CloudflareYouTubeClient:
 
     async def search(self, query: str, limit: int = 5) -> List[Dict[str, Any]]:
         data = await self._get_json("/api/search", {"q": query, "limit": limit})
+        return self._normalize_items(data.get("results", []))
+
+    def _normalize_items(self, raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         results = []
-        for r in data.get("results", []):
+        for r in raw_items or []:
+            vid = r.get("id", "")
             results.append(
                 {
-                    "id": r.get("id", ""),
+                    "id": vid,
                     "title": r.get("title", "Unknown"),
                     "duration": r.get("duration", "0:00"),
+                    "duration_sec": r.get("duration_sec", 0),
                     "thumbnails": [{"url": r.get("thumb", "")}],
                     "channel": {"name": r.get("channel", "")},
-                    "link": r.get("url", f"https://www.youtube.com/watch?v={r.get('id', '')}"),
+                    "link": r.get("url", f"https://www.youtube.com/watch?v={vid}"),
                     "thumbnail": r.get("thumb", ""),
                     "viewCount": {"short": ""},
                 }
             )
         return results
+
+    async def related(
+        self,
+        link_or_id: str,
+        seed_query: Optional[str] = None,
+        limit: int = 15,
+    ) -> List[Dict[str, Any]]:
+        params: Dict[str, Any] = {"id": link_or_id, "limit": limit}
+        if seed_query:
+            params["q"] = seed_query
+        data = await self._get_json("/api/related", params)
+        return self._normalize_items(data.get("results", []))
 
     async def info(self, link_or_query: str) -> Dict[str, Any]:
         return await self._get_json("/api/info", {"id": link_or_query})

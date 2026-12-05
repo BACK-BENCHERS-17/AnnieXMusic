@@ -21,9 +21,9 @@ _BRAND = ""
 
 _EM = {
     "music":  '<emoji id="5463107823946717464">🎵</emoji>',
-    "star":   '<emoji id="5039827436737397847">🌟</emoji>',
+    "star":   '<emoji id="5972072533833289156">🔹</emoji>',
     "dot":    '<emoji id="5972072533833289156">🔹</emoji>',
-    "zap":    '<emoji id="5042334757040423886">⚡️</emoji>',
+    "zap":    '<emoji id="6095843123252957701">⚡️</emoji>',
     "mic":    '<emoji id="5933678317935791830">🎤</emoji>',
     "fire":   '<emoji id="5039644681583985437">🔥</emoji>',
 }
@@ -289,8 +289,33 @@ def _clean_reco_title(raw: str) -> str:
     return t or str(raw or "").strip()
 
 
+def _reco_stem(raw: str) -> str:
+    import re as _re
+    cleaned = _clean_reco_title(raw)
+    cleaned = _re.sub(r"\b(ft|feat|featuring)\b.*$", "", cleaned, flags=_re.IGNORECASE)
+    stop = {"the", "a", "an", "and", "of", "in", "on", "to", "for", "with", "by", "from", "song", "music", "audio", "video"}
+    words = [w for w in _re.findall(r"[a-z0-9]+", cleaned.lower()) if w not in stop and len(w) > 1]
+    return " ".join(words[:6])
+
+
+def _reco_is_duplicate(cand: str, seen_stems: list[str]) -> bool:
+    cs = _reco_stem(cand)
+    if not cs:
+        return False
+    cw = set(cs.split())
+    for past in seen_stems:
+        if not past:
+            continue
+        if cs == past or (len(past) >= 5 and len(cs) >= 5 and (past in cs or cs in past)):
+            return True
+        pw = set(past.split())
+        if cw and pw and (len(cw & pw) / min(len(cw), len(pw))) >= 0.6:
+            return True
+    return False
+
+
 async def _yt_related(query: str, n: int) -> list[str]:
-    """Search YouTube for real songs related to `query` and return clean titles."""
+    """Fetch Spotify-style related tracks for `query` using YouTube Radio Mix + stem deduplication."""
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
     try:
@@ -305,48 +330,78 @@ async def _yt_related(query: str, n: int) -> list[str]:
         VideosSearch = None
 
     clean_q = _clean_reco_title(query)
-    seed_prefix = clean_q.lower()[:14]
-    titles: list[str] = []
-    search_queries = [
-        f"{clean_q} hit songs",
-        f"{clean_q} romantic audio song",
-    ]
-    for sq in search_queries:
-        items = []
-        if _cf and _cf.is_configured:
-            try:
-                items = await asyncio.wait_for(_cf.search(sq, limit=12), timeout=6)
-            except Exception:
-                items = []
-        if not items and VideosSearch is not None:
-            try:
-                res = await asyncio.wait_for(VideosSearch(sq, limit=12).next(), timeout=6)
-                items = res.get("result") or []
-            except Exception:
-                items = []
+    seen_stems: list[str] = []
+    seed_stem = _reco_stem(clean_q)
+    if seed_stem:
+        seen_stems.append(seed_stem)
 
+    titles: list[str] = []
+
+    def _collect(items: list):
         for item in items:
             raw_title = item.get("title", "")
             dur = item.get("duration") or ""
-            if not raw_title or not dur:
+            dur_sec_val = item.get("duration_sec")
+            if not raw_title or (not dur and not dur_sec_val):
                 continue
             tl = raw_title.lower()
             if any(kw in tl for kw in _RECO_SKIP_KW):
                 continue
-            if seed_prefix and len(seed_prefix) >= 5 and seed_prefix in tl:
+            if _reco_is_duplicate(raw_title, seen_stems):
                 continue
             try:
-                dur_s = int(_tts(dur) or 0)
+                dur_s = int(dur_sec_val) if dur_sec_val else int(_tts(str(dur)) or 0)
             except Exception:
                 dur_s = 0
-            if dur_s and not (90 <= dur_s <= 480):
+            if dur_s and not (60 <= dur_s <= 600):
                 continue
             display = _clean_reco_title(raw_title)[:45]
-            if display and display not in titles:
+            if not display:
+                continue
+            st = _reco_stem(display)
+            if st:
+                seen_stems.append(st)
+            if display not in titles:
                 titles.append(display)
-            if len(titles) >= n:
-                return titles
-    return titles
+
+    if _cf and _cf.is_configured:
+        try:
+            rel_items = await asyncio.wait_for(
+                _cf.related(query, seed_query=query, limit=max(16, n * 3)),
+                timeout=7,
+            )
+            if rel_items:
+                _collect(rel_items)
+        except Exception:
+            pass
+
+    if len(titles) < n:
+        artist = ""
+        if " - " in clean_q:
+            artist = clean_q.split(" - ", 1)[0].strip()
+        fallback_queries = [f"{artist} best songs audio".strip()] if artist else [f"{clean_q} similar vibe songs", "top trending music hits audio"]
+        for sq in fallback_queries:
+            if len(titles) >= n * 2:
+                break
+            items = []
+            if _cf and _cf.is_configured:
+                try:
+                    items = await asyncio.wait_for(_cf.search(sq, limit=12), timeout=6)
+                except Exception:
+                    items = []
+            if not items and VideosSearch is not None:
+                try:
+                    res = await asyncio.wait_for(VideosSearch(sq, limit=12).next(), timeout=6)
+                    items = res.get("result") or []
+                except Exception:
+                    items = []
+            _collect(items)
+
+    if len(titles) > n:
+        pool = list(titles[:max(n * 2, 10)])
+        random.shuffle(pool)
+        return pool[:n]
+    return titles[:n]
 
 
 @app.on_message(

@@ -222,7 +222,7 @@ async def _handle_play(message: Message, video: bool = False):
     msg_chat_id = message.chat.id  # group — always used for sending messages
     user = message.from_user
     user_name = _format_user_html(user)
-    user_id = user.id
+    user_id = user.id if user else msg_chat_id
 
     if await _check_maintenance(message):
         return
@@ -233,10 +233,11 @@ async def _handle_play(message: Message, video: bool = False):
     _ = get_string(lang)
 
     # ── Channel play detection ──────────────────────────────────────────────────
-    # /cplay and /cvplay (plus prefixless play/vplay/cplay/cvplay)
+    # /play, ,play, , play, play and v/c variants
     raw_text = (message.text or message.caption or "").strip()
-    raw_first = raw_text.split(None, 1)[0].lower() if raw_text else ""
-    cmd = (message.command[0].lower().lstrip("/!.") if getattr(message, "command", None) else raw_first.lstrip("/!."))
+    clean_raw = re.sub(r"^,\s+", "", raw_text)
+    raw_first = clean_raw.split(None, 1)[0].lower() if clean_raw else ""
+    cmd = (message.command[0].lower().lstrip("/!.,") if getattr(message, "command", None) else raw_first.lstrip("/!.,"))
     cmd_base = cmd.split("@", 1)[0]
     is_channel_cmd = cmd_base.startswith("c")  # cplay / cvplay
     vc_chat_id = msg_chat_id              # default: same as group
@@ -383,7 +384,7 @@ async def _handle_play(message: Message, video: bool = False):
         return
 
     # ── YouTube URL or search query ────────────────────────────────────────────
-    parts = raw_text.split(None, 1)
+    parts = clean_raw.split(None, 1)
     query = url if url else (parts[1].strip() if len(parts) > 1 else None)
 
     if not query:
@@ -597,9 +598,9 @@ async def _handle_play(message: Message, video: bool = False):
         _start_progress_timer(vc_chat_id)
 
 
-# ── PLAY COMMAND (with or without / prefix) ───────────────────────────────────
+# ── PLAY COMMAND (with or without / or , prefix) ─────────────────────────────
 @app.on_message(
-    filters.command(["play", "cplay"], prefixes=["/", ".", "!"])
+    filters.command(["play", "cplay"], prefixes=["/", ".", "!", ","])
     & filters.group
     & ~BANNED_USERS
 )
@@ -608,7 +609,7 @@ async def play_cmd(_, message: Message):
 
 
 @app.on_message(
-    filters.regex(r"^(?:c?play)\s+\S+", flags=re.IGNORECASE)
+    filters.regex(r"^(?:,\s*)?(?:c?play)\s+\S+", flags=re.IGNORECASE)
     & filters.text
     & filters.group
     & ~filters.via_bot
@@ -618,9 +619,9 @@ async def play_prefixless_cmd(_, message: Message):
     await _handle_play(message, video=False)
 
 
-# ── VPLAY COMMAND (with or without / prefix) ──────────────────────────────────
+# ── VPLAY COMMAND (with or without / or , prefix) ────────────────────────────
 @app.on_message(
-    filters.command(["vplay", "cvplay"], prefixes=["/", ".", "!"])
+    filters.command(["vplay", "cvplay"], prefixes=["/", ".", "!", ","])
     & filters.group
     & ~BANNED_USERS
 )
@@ -629,7 +630,7 @@ async def vplay_cmd(_, message: Message):
 
 
 @app.on_message(
-    filters.regex(r"^(?:c?vplay)\s+\S+", flags=re.IGNORECASE)
+    filters.regex(r"^(?:,\s*)?(?:c?vplay)\s+\S+", flags=re.IGNORECASE)
     & filters.text
     & filters.group
     & ~filters.via_bot

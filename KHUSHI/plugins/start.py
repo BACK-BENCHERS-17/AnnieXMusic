@@ -56,26 +56,31 @@ from config import BANNED_USERS, HELP_IMG_URL, HELP_VID_URL, LOGGER_ID, START_IM
 from strings import get_string, helpers
 
 _DOT = '<emoji id="5972072533833289156">🔹</emoji>'
-_ZAP = '<emoji id="5042334757040423886">⚡️</emoji>'
+_ZAP = '<emoji id="6095843123252957701">⚡️</emoji>'
 _FIRE = '<emoji id="5039644681583985437">🔥</emoji>'
 _SPARKLE = '<emoji id="5039827436737397847">✨</emoji>'
-_STAR = '<emoji id="5039827436737397847">🌟</emoji>'
-_MUSIC = '<emoji id="5994566609002303309">🎵</emoji>'
+_STAR = _DOT
+_MUSIC = '<emoji id="5463107823946717464">🎵</emoji>'
+_VIDEO = '<emoji id="5375464961822695044">🎬</emoji>'
+_TIME = '<emoji id="5123230779593196220">⏰</emoji>'
+_CPU = '<emoji id="5215186239853964761">🖥</emoji>'
+_RAM = '<emoji id="5834767463081840315">🔵</emoji>'
+_DISK = '<emoji id="5040036030414062506">💬</emoji>'
 _GIFT = '<emoji id="5409029744693897259">🎁</emoji>'
 _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 _BRAND = helpers.BILLI_BRAND
 _BILLI_LOGO = helpers.BILLI_LOGO
-_HEART = '<emoji id="5902433418699870159">❤️</emoji>'
+_HEART = '<emoji id="4956222745814762495">❤️‍🔥</emoji>'
 
 START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
     "┆◍ ʜᴇʏ :- {mention}\n"
     f"┆{_MUSIC} ɪ ᴀᴍ :- {_BILLI_LOGO}\n"
     "└──────────────────────•</blockquote>\n\n"
-    f"{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    f"{_SPARKLE} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
-    f"{_STAR} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ɢʀᴇᴀᴛ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
-    f"{_SPARKLE} ᴇɴᴊᴏʏ sᴍᴏᴏᴛʜ, ʟᴀɢ-ғʀᴇᴇ ᴍᴜsɪᴄ.\n"
+    f"{_DOT} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"{_DOT} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
+    f"{_DOT} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ʜɪ-ꜰɪ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
+    f"{_DOT} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>,play</code> ᴏʀ <code>play</code>.\n"
     f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
     "<blockquote>┌────────────────────────•\n"
     "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
@@ -90,14 +95,14 @@ GROUP_START_TEXT = (
     "</blockquote>\n"
     "<blockquote>"
     f"┌── ˹ <b><u>ꜱʏꜱᴛᴇᴍ · ꜱᴛᴀᴛᴜꜱ</u></b> ˼ ──●\n"
-    f"┆{_STAR} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    f"┆{_HEART} ᴜᴘᴛɪᴍᴇ : <code>{{uptime}}</code>\n"
-    f"┆{_HEART} ꜱᴛᴏʀᴀɢᴇ : <code>{{disk}}</code>\n"
-    f"┆{_HEART} ᴄᴘᴜ ʟᴏᴀᴅ : <code>{{cpu}}</code>\n"
-    f"┆{_HEART} ʀᴀᴍ ᴜꜱᴀɢᴇ : <code>{{ram}}</code>\n"
+    f"┆{_DOT} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"┆{_TIME} ᴜᴘᴛɪᴍᴇ : <code>{{uptime}}</code>\n"
+    f"┆{_DISK} ꜱᴛᴏʀᴀɢᴇ : <code>{{disk}}</code>\n"
+    f"┆{_CPU} ᴄᴘᴜ ʟᴏᴀᴅ : <code>{{cpu}}</code>\n"
+    f"┆{_RAM} ʀᴀᴍ ᴜꜱᴀɢᴇ : <code>{{ram}}</code>\n"
     "┆\n"
-    f"┆{_MUSIC} <code>/play [ꜱᴏɴɢ]</code> · <code>/vplay [ᴠɪᴅᴇᴏ]</code>\n"
-    f"┆{_ZAP} <code>/skip</code> · <code>/queue</code> · <code>/reco</code>\n"
+    f"┆{_MUSIC} <code>/play</code> · <code>,play</code> · <code>play [ꜱᴏɴɢ]</code>\n"
+    f"┆{_VIDEO} <code>/vplay</code> · <code>/skip</code> · <code>/queue</code> · <code>/reco</code>\n"
     "└───────────────●"
     "</blockquote>\n"
     "<blockquote>"
@@ -401,7 +406,7 @@ async def khushi_start_private(client, message: Message):
         pass
 
 
-@app.on_message(filters.command(["start"]) & filters.group & ~BANNED_USERS)
+@app.on_message(filters.command(["start"], prefixes=["/", "!", ".", ","]) & filters.group & ~BANNED_USERS)
 async def khushi_start_group(client, message: Message):
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = await _start_caption(mention, group=True)

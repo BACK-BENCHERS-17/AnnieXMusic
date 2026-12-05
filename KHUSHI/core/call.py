@@ -697,22 +697,16 @@ def _extract_artist(title: str) -> tuple:
 
 
 async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -> list:
-    """Fetch n real related music tracks based on the last played song."""
+    """Fetch n real related music tracks based on the last played song (Spotify-radio style)."""
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
     try:
         seen = {last_vidid} if last_vidid else set()
+        seen_stems: list[str] = []
+        seed_stem = _song_norm_key(last_title)
+        if seed_stem:
+            seen_stems.append(seed_stem)
         results = []
-        clean_title, artist = _extract_artist(last_title)
-        seed_prefix = clean_title.lower()[:14]
-
-        queries = []
-        if artist:
-            queries.append(f"{artist} hit song audio")
-            queries.append(f"{artist} new song")
-        if clean_title:
-            queries.append(f"{clean_title} {artist} song".strip())
-            queries.append(f"bollywood romantic hit song" if any(w in clean_title.lower() for w in _HINDI_KEYWORDS) else f"{clean_title} official audio")
 
         try:
             from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
@@ -725,46 +719,75 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
         except Exception:
             VideosSearch = None
 
-        for q in queries:
-            if len(results) >= n:
-                break
-            found_items = []
-            if _cf and _cf.is_configured:
-                try:
-                    found_items = await asyncio.wait_for(_cf.search(q, limit=10), timeout=6)
-                except Exception:
-                    found_items = []
-            if not found_items and VideosSearch is not None:
-                try:
-                    res = await asyncio.wait_for(VideosSearch(q, limit=10).next(), timeout=6)
-                    found_items = res.get("result") or []
-                except Exception:
-                    found_items = []
-
+        def _collect_items(found_items: list):
             for item in found_items:
                 vid = item.get("id", "") or item.get("vid_id", "")
                 raw_title = item.get("title", "")
                 dur_str = item.get("duration") or ""
-                if not vid or vid in seen or not raw_title or not dur_str:
+                dur_sec_val = item.get("duration_sec")
+                if not vid or vid in seen or not raw_title or (not dur_str and not dur_sec_val):
                     continue
                 tl = raw_title.lower()
                 if any(kw in tl for kw in _RECO_SKIP_KW):
                     continue
-                if seed_prefix and len(seed_prefix) >= 5 and seed_prefix in tl:
+                if _is_same_song(raw_title, seen_stems):
                     continue
                 try:
-                    dur_s = int(_tts(dur_str) or 0)
+                    dur_s = int(dur_sec_val) if dur_sec_val else int(_tts(str(dur_str)) or 0)
                 except Exception:
                     dur_s = 0
-                if dur_s and not (90 <= dur_s <= 480):
+                if dur_s and not (60 <= dur_s <= 600):
                     continue
                 seen.add(vid)
+                item_stem = _song_norm_key(raw_title)
+                if item_stem:
+                    seen_stems.append(item_stem)
                 display = _clean_song_title(raw_title)
                 results.append((vid, display[:45]))
-                if len(results) >= n:
+
+        # Primary: true YouTube Music Radio / Mix via Cloudflare Worker /api/related
+        if _cf and _cf.is_configured:
+            try:
+                rel_items = await asyncio.wait_for(
+                    _cf.related(last_vidid or last_title, seed_query=last_title, limit=max(16, n * 4)),
+                    timeout=7,
+                )
+                if rel_items:
+                    _collect_items(rel_items)
+            except Exception:
+                pass
+
+        if len(results) < n:
+            clean_title, artist = _extract_artist(last_title)
+            queries = []
+            if artist:
+                queries.append(f"{artist} hit song audio")
+                queries.append(f"{artist} best songs")
+            if not queries:
+                queries.append("bollywood hit songs audio" if any(w in (clean_title or "").lower() for w in _HINDI_KEYWORDS) else "popular music hits audio")
+
+            for q in queries:
+                if len(results) >= n * 2:
                     break
+                found_items = []
+                if _cf and _cf.is_configured:
+                    try:
+                        found_items = await asyncio.wait_for(_cf.search(q, limit=10), timeout=6)
+                    except Exception:
+                        found_items = []
+                if not found_items and VideosSearch is not None:
+                    try:
+                        res = await asyncio.wait_for(VideosSearch(q, limit=10).next(), timeout=6)
+                        found_items = res.get("result") or []
+                    except Exception:
+                        found_items = []
+                _collect_items(found_items)
 
         if results:
+            if len(results) > n:
+                top_pool = list(results[:max(n * 2, 10)])
+                random.shuffle(top_pool)
+                return top_pool[:n]
             return results[:n]
     except Exception as e:
         LOGGER(__name__).warning(f"[Reco] YouTube fetch failed: {e}")
@@ -2045,15 +2068,6 @@ class Call:
                             )
 
                         clean_seed, artist_seed = _extract_artist(last_title)
-                        query_pool: list[str] = []
-                        if clean_seed and artist_seed:
-                            query_pool.append(f"songs like {clean_seed} by {artist_seed}")
-                        if clean_seed:
-                            query_pool.append(f"songs similar to {clean_seed}")
-                        if artist_seed:
-                            query_pool.append(f"{artist_seed} popular songs audio")
-                        if not query_pool and last_title:
-                            query_pool.append(f"{last_title} songs")
 
                         try:
                             from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient as _CFYT
@@ -2062,20 +2076,41 @@ class Call:
                             _cf_ap = None
 
                         all_candidates: list = []
-                        for _query in query_pool[:3]:
+                        # Primary: YouTube Music / Watch Radio Mix (true Spotify-style next tracks)
+                        if _cf_ap and _cf_ap.is_configured:
                             try:
-                                if _cf_ap and _cf_ap.is_configured:
-                                    _cf_res = await asyncio.wait_for(_cf_ap.search(_query, limit=12), timeout=6)
-                                    if _cf_res:
-                                        all_candidates.extend(_cf_res)
-                                        continue
+                                _rel_res = await asyncio.wait_for(
+                                    _cf_ap.related(last_vidid or last_title, seed_query=last_title, limit=20),
+                                    timeout=7,
+                                )
+                                if _rel_res:
+                                    all_candidates.extend(_rel_res)
                             except Exception:
                                 pass
-                            try:
-                                _res = await asyncio.wait_for(VideosSearch(_query, limit=12).next(), timeout=7)
-                                all_candidates.extend(_res.get("result") or [])
-                            except Exception:
-                                pass
+
+                        # Fallback only if Mix returned fewer than 5 diverse tracks (avoid "songs like <title>" cover traps)
+                        if len(all_candidates) < 5:
+                            query_pool: list[str] = []
+                            if artist_seed:
+                                query_pool.append(f"{artist_seed} popular songs audio")
+                                query_pool.append(f"{artist_seed} best hits")
+                            else:
+                                is_hindi = any(w in (clean_seed or "").lower() for w in _HINDI_KEYWORDS)
+                                query_pool.append("trending hindi songs audio" if is_hindi else "trending global music hits audio")
+                            for _query in query_pool[:2]:
+                                try:
+                                    if _cf_ap and _cf_ap.is_configured:
+                                        _cf_res = await asyncio.wait_for(_cf_ap.search(_query, limit=12), timeout=6)
+                                        if _cf_res:
+                                            all_candidates.extend(_cf_res)
+                                            continue
+                                except Exception:
+                                    pass
+                                try:
+                                    _res = await asyncio.wait_for(VideosSearch(_query, limit=12).next(), timeout=7)
+                                    all_candidates.extend(_res.get("result") or [])
+                                except Exception:
+                                    pass
 
                         # Deduplicate candidates by both video ID AND normalized song stem
                         seen_ids: set = set()
@@ -2103,6 +2138,12 @@ class Call:
                                 dur_s = 0
                             if _is_single_song(ititle, dur_s):
                                 valid_candidates.append(item)
+
+                        # Shuffle top diverse picks slightly so consecutive sessions don't repeat identical order
+                        if len(valid_candidates) > 1:
+                            _head = valid_candidates[:8]
+                            random.shuffle(_head)
+                            valid_candidates = _head + valid_candidates[8:]
 
                         if not transition_is_current():
                             return

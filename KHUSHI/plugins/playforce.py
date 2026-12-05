@@ -53,7 +53,7 @@ def _err(text: str) -> str:
 
 @app.on_message(
     filters.command(["playforce", "pf", "fplay", "forcep"],
-                    prefixes=["/", "!", "."])
+                    prefixes=["/", "!", ".", ","])
     & filters.group
     & ~BANNED_USERS
 )
