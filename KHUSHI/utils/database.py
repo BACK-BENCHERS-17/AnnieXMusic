@@ -226,18 +226,22 @@ async def is_autoend() -> bool:
     chat_id = 1234
     user = await autoenddb.find_one({"chat_id": chat_id})
     if not user:
-        return False
-    return True
+        return True
+    return bool(user.get("enabled", True))
 
 
 async def autoend_on():
     chat_id = 1234
-    await autoenddb.insert_one({"chat_id": chat_id})
+    await autoenddb.update_one(
+        {"chat_id": chat_id}, {"$set": {"enabled": True}}, upsert=True
+    )
 
 
 async def autoend_off():
     chat_id = 1234
-    await autoenddb.delete_one({"chat_id": chat_id})
+    await autoenddb.update_one(
+        {"chat_id": chat_id}, {"$set": {"enabled": False}}, upsert=True
+    )
 
 
 async def get_loop(chat_id: int) -> int:

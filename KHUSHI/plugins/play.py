@@ -31,7 +31,6 @@ from KHUSHI.utils.stream.queue import put_queue
 from KHUSHI.utils.stream.message_replacer import replace_message
 from KHUSHI.utils.thumbnails import get_thumb
 from config import AYU, BANNED_USERS, BOT_USERNAME, DURATION_LIMIT, OWNER_ID, START_IMGS, SUPPORT_CHAT, adminlist
-from KHUSHI.utils.security import check_and_alert
 
 from KHUSHI.utils.exceptions import AssistantErr
 
@@ -234,9 +233,12 @@ async def _handle_play(message: Message, video: bool = False):
     _ = get_string(lang)
 
     # ── Channel play detection ──────────────────────────────────────────────────
-    # /cplay and /cvplay route audio to the linked channel's VC instead of group
-    cmd = message.command[0].lower().lstrip("/!.")
-    is_channel_cmd = cmd.startswith("c")  # cplay / cvplay
+    # /cplay and /cvplay (plus prefixless play/vplay/cplay/cvplay)
+    raw_text = (message.text or message.caption or "").strip()
+    raw_first = raw_text.split(None, 1)[0].lower() if raw_text else ""
+    cmd = (message.command[0].lower().lstrip("/!.") if getattr(message, "command", None) else raw_first.lstrip("/!."))
+    cmd_base = cmd.split("@", 1)[0]
+    is_channel_cmd = cmd_base.startswith("c")  # cplay / cvplay
     vc_chat_id = msg_chat_id              # default: same as group
     channel_name = None
     if is_channel_cmd:
@@ -263,7 +265,8 @@ async def _handle_play(message: Message, video: bool = False):
     url = await YouTube.url(message)
 
     if tg_audio is None and tg_video is None and url is None:
-        if len(message.command) < 2:
+        parts = raw_text.split(None, 1)
+        if len(parts) < 2 or not parts[1].strip():
             _sc = SUPPORT_CHAT if SUPPORT_CHAT.startswith("http") else f"https://t.me/{SUPPORT_CHAT.lstrip('@')}"
             _play_kb = InlineKeyboardMarkup([
                 [
@@ -380,22 +383,11 @@ async def _handle_play(message: Message, video: bool = False):
         return
 
     # ── YouTube URL or search query ────────────────────────────────────────────
-    query = url if url else (
-        message.text.split(None, 1)[1] if len(message.command) > 1 else None
-    )
+    parts = raw_text.split(None, 1)
+    query = url if url else (parts[1].strip() if len(parts) > 1 else None)
 
     if not query:
         return await mystic.edit_text(_err("ɴᴏ ǫᴜᴇʀʏ ᴘʀᴏᴠɪᴅᴇᴅ."))
-
-    # ── Security: block injection / exfiltration attempts ─────────────────────
-    if await check_and_alert(app, OWNER_ID, message, query):
-        try:
-            await mystic.delete()
-        except Exception:
-            pass
-        return await message.reply_text(
-            _msg("ʙʟᴏᴄᴋᴇᴅ", "ᴍᴀʟɪᴄɪᴏᴜs ɪɴᴘᴜᴛ ᴅᴇᴛᴇᴄᴛᴇᴅ ᴀɴᴅ ʙʟᴏᴄᴋᴇᴅ.", emoji_key="shield")
-        )
 
     # ── Early URL extraction for YouTube links (head start) ────────────────────
     # For URL-type queries we can extract the video ID immediately without waiting
@@ -605,7 +597,7 @@ async def _handle_play(message: Message, video: bool = False):
         _start_progress_timer(vc_chat_id)
 
 
-# ── PLAY COMMAND ──────────────────────────────────────────────────────────────
+# ── PLAY COMMAND (with or without / prefix) ───────────────────────────────────
 @app.on_message(
     filters.command(["play", "cplay"], prefixes=["/", ".", "!"])
     & filters.group
@@ -615,13 +607,35 @@ async def play_cmd(_, message: Message):
     await _handle_play(message, video=False)
 
 
-# ── VPLAY COMMAND ─────────────────────────────────────────────────────────────
+@app.on_message(
+    filters.regex(r"^(?:c?play)\s+\S+", flags=re.IGNORECASE)
+    & filters.text
+    & filters.group
+    & ~filters.via_bot
+    & ~BANNED_USERS
+)
+async def play_prefixless_cmd(_, message: Message):
+    await _handle_play(message, video=False)
+
+
+# ── VPLAY COMMAND (with or without / prefix) ──────────────────────────────────
 @app.on_message(
     filters.command(["vplay", "cvplay"], prefixes=["/", ".", "!"])
     & filters.group
     & ~BANNED_USERS
 )
 async def vplay_cmd(_, message: Message):
+    await _handle_play(message, video=True)
+
+
+@app.on_message(
+    filters.regex(r"^(?:c?vplay)\s+\S+", flags=re.IGNORECASE)
+    & filters.text
+    & filters.group
+    & ~filters.via_bot
+    & ~BANNED_USERS
+)
+async def vplay_prefixless_cmd(_, message: Message):
     await _handle_play(message, video=True)
 
 

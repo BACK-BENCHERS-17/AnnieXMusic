@@ -10,7 +10,7 @@ from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
 from KHUSHI.utils.database import get_served_chats, get_served_users
-from config import OWNER_ID, adminlist
+from config import OWNER_FILTER, OWNER_ID, OWNER_IDS, adminlist
 from pyrogram.enums import ChatMembersFilter
 from KHUSHI.utils.database import get_active_chats, get_authuser_names
 from KHUSHI.utils.formatters import alpha_to_int
@@ -140,10 +140,10 @@ async def _do_broadcast(message: Message):
 
 
 @app.on_message(
-    filters.command(["broadcast", "bc"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID)
+    filters.command(["broadcast", "bc"], prefixes=["/", "!", "."]) & OWNER_FILTER
 )
 async def broadcast_cmd(_, message: Message):
-    if not message.from_user or message.from_user.id != OWNER_ID:
+    if not message.from_user or message.from_user.id not in OWNER_IDS:
         return
     await _do_broadcast(message)
 

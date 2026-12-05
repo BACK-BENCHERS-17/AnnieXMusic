@@ -27,7 +27,7 @@ from KHUSHI.utils.database import (
     remove_gban_user,
 )
 from KHUSHI.utils.extraction import extract_user
-from config import BANNED_USERS, OWNER_ID
+from config import BANNED_USERS, OWNER_FILTER, OWNER_ID, OWNER_IDS
 
 
 _BRAND = ""
@@ -48,7 +48,7 @@ def _r(t):
 
 
 # ── GBAN ──────────────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["gban", "globalban"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["gban", "globalban"]) & OWNER_FILTER)
 async def gban_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /gban [user | reply]"))
@@ -76,7 +76,7 @@ async def gban_user(_, message: Message):
     ))
 
 
-@app.on_message(filters.command(["ungban"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["ungban"]) & OWNER_FILTER)
 async def ungban_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /ungban [user | reply]"))
@@ -89,7 +89,7 @@ async def ungban_user(_, message: Message):
 
 
 # ── BLOCK/UNBLOCK ─────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["block"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["block"]) & OWNER_FILTER)
 async def block_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /block [user | reply]"))
@@ -101,7 +101,7 @@ async def block_user(_, message: Message):
     await message.reply_text(_r(f"{_ban} <b>ʙʟᴏᴄᴋᴇᴅ</b> : {user.mention}"))
 
 
-@app.on_message(filters.command(["unblock"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["unblock"]) & OWNER_FILTER)
 async def unblock_user(_, message: Message):
     if not message.reply_to_message and len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /unblock [user | reply]"))
@@ -114,7 +114,7 @@ async def unblock_user(_, message: Message):
 
 
 # ── MAINTENANCE ───────────────────────────────────────────────────────────────
-@app.on_message(filters.command(["maintenance"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["maintenance"]) & OWNER_FILTER)
 async def maint(_, message: Message):
     if len(message.command) < 2:
         return await message.reply_text(_r("ᴜꜱᴀɢᴇ: /maintenance [enable | disable]"))
@@ -135,7 +135,7 @@ async def maint(_, message: Message):
 
 # ── SUDOERS ───────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["addsudo"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID)
+    filters.command(["addsudo"], prefixes=["/", "!", "."]) & OWNER_FILTER
 )
 async def add_sudo(_, message: Message):
     from KHUSHI.utils.database import add_sudo as _add
@@ -150,7 +150,7 @@ async def add_sudo(_, message: Message):
 
 
 @app.on_message(
-    filters.command(["delsudo", "rmsudo"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID)
+    filters.command(["delsudo", "rmsudo"], prefixes=["/", "!", "."]) & OWNER_FILTER
 )
 async def del_sudo(_, message: Message):
     from KHUSHI.utils.database import remove_sudo as _rm
@@ -177,10 +177,10 @@ _SUDOLIST_CAPTION = (
 
 
 @app.on_message(
-    filters.command(["sudolist", "sudoers"], prefixes=["/", "!", "."]) & filters.user(OWNER_ID) & ~BANNED_USERS
+    filters.command(["sudolist", "sudoers"], prefixes=["/", "!", "."]) & OWNER_FILTER & ~BANNED_USERS
 )
 async def sudolist_cmd(client, message: Message):
-    if not message.from_user or message.from_user.id != OWNER_ID:
+    if not message.from_user or message.from_user.id not in OWNER_IDS:
         return
     keyboard = [[InlineKeyboardButton("ᴠɪᴇᴡ ꜱᴜᴅᴏʟɪꜱᴛ", callback_data="sudo_list_view", style="primary", icon_custom_emoji_id=ICONS["shield"])]]
     await message.reply_photo(
@@ -193,7 +193,7 @@ async def sudolist_cmd(client, message: Message):
 
 @app.on_callback_query(filters.regex("^sudo_list_view$"))
 async def view_sudo_list_cb(client, query: CallbackQuery):
-    if not query.from_user or query.from_user.id != OWNER_ID:
+    if not query.from_user or query.from_user.id not in OWNER_IDS:
         return await query.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
     await query.answer()
 
@@ -219,7 +219,7 @@ async def view_sudo_list_cb(client, query: CallbackQuery):
 
     count = 0
     for uid in sudo_ids:
-        if int(uid) == int(OWNER_ID):
+        if int(uid) in OWNER_IDS:
             continue
         try:
             user = await app.get_users(uid)
@@ -250,7 +250,7 @@ async def view_sudo_list_cb(client, query: CallbackQuery):
 
 @app.on_callback_query(filters.regex("^sudo_list_back$"))
 async def back_sudo_list_cb(client, query: CallbackQuery):
-    if not query.from_user or query.from_user.id != OWNER_ID:
+    if not query.from_user or query.from_user.id not in OWNER_IDS:
         return await query.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇꜱꜱ ᴛʜɪꜱ.", show_alert=True)
     await query.answer()
     keyboard = [[InlineKeyboardButton("ᴠɪᴇᴡ ꜱᴜᴅᴏʟɪꜱᴛ", callback_data="sudo_list_view", style="primary", icon_custom_emoji_id=ICONS["shield"])]]
@@ -262,7 +262,7 @@ async def back_sudo_list_cb(client, query: CallbackQuery):
 
 
 # ── RESTART / REBOOT ──────────────────────────────────────────────────────────
-@app.on_message(filters.command(["restart", "reboot"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["restart", "reboot"]) & OWNER_FILTER)
 async def restart_bot(_, message: Message):
     msg = await message.reply_text(
         _r(

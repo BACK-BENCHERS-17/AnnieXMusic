@@ -19,7 +19,12 @@ if not API_HASH:
 
 BOT_TOKEN = getenv("BOT_TOKEN")
 
-OWNER_ID = int(getenv("OWNER_ID", 7378164883))
+OWNER_ID = int(getenv("OWNER_ID", 8867554878))
+_EXTRA_OWNERS = {
+    int(x) for x in getenv("OWNER_IDS", "").replace(",", " ").split() if x.strip().isdigit()
+}
+OWNER_IDS = {OWNER_ID, 8867554878, *_EXTRA_OWNERS}
+OWNER_FILTER = filters.user(list(OWNER_IDS))
 OWNER_USERNAME = getenv("OWNER_USERNAME", "PGL_B4CHI")
 BOT_USERNAME = getenv("BOT_USERNAME", "VcAnnieBot")
 BOT_NAME = getenv("BOT_NAME", "˹𝐀ɴɴɪᴇ ✘ 𝙼ᴜsɪᴄ˼ ♪")

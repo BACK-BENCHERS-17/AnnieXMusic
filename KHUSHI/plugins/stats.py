@@ -20,7 +20,7 @@ from KHUSHI.utils.database import (
     get_served_users,
     get_sudoers,
 )
-from config import BANNED_USERS, OWNER_ID, STATS_VID_URL
+from config import BANNED_USERS, OWNER_FILTER, OWNER_ID, OWNER_IDS, STATS_VID_URL
 
 
 _E = {
@@ -154,9 +154,9 @@ async def _system_text() -> str:
     )
 
 
-@app.on_message(filters.command(["stats", "stat"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID) & ~BANNED_USERS)
+@app.on_message(filters.command(["stats", "stat"], prefixes=["/", ".", "!"]) & OWNER_FILTER & ~BANNED_USERS)
 async def stats_command(_, message: Message):
-    if not message.from_user or message.from_user.id != OWNER_ID:
+    if not message.from_user or message.from_user.id not in OWNER_IDS:
         return
     is_sudo = True
     text = await _main_text()
@@ -179,7 +179,7 @@ async def stats_command(_, message: Message):
 
 @app.on_callback_query(filters.regex(r"^kstats:overview$") & ~BANNED_USERS)
 async def kstats_overview_cb(_, cb: CallbackQuery):
-    if not cb.from_user or cb.from_user.id != OWNER_ID:
+    if not cb.from_user or cb.from_user.id not in OWNER_IDS:
         return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _overview_text()
     markup = _back_keyboard()
@@ -197,7 +197,7 @@ async def kstats_overview_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:system$") & ~BANNED_USERS)
 async def kstats_system_cb(_, cb: CallbackQuery):
-    if not cb.from_user or cb.from_user.id != OWNER_ID:
+    if not cb.from_user or cb.from_user.id not in OWNER_IDS:
         return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _system_text()
     markup = _back_keyboard()
@@ -215,7 +215,7 @@ async def kstats_system_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:back$") & ~BANNED_USERS)
 async def kstats_back_cb(_, cb: CallbackQuery):
-    if not cb.from_user or cb.from_user.id != OWNER_ID:
+    if not cb.from_user or cb.from_user.id not in OWNER_IDS:
         return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴀᴄᴄᴇss sᴛᴀᴛs.", show_alert=True)
     text = await _main_text()
     markup = _stats_keyboard(True)
@@ -233,7 +233,7 @@ async def kstats_back_cb(_, cb: CallbackQuery):
 
 @app.on_callback_query(filters.regex(r"^kstats:close$") & ~BANNED_USERS)
 async def kstats_close_cb(_, cb: CallbackQuery):
-    if not cb.from_user or cb.from_user.id != OWNER_ID:
+    if not cb.from_user or cb.from_user.id not in OWNER_IDS:
         return await cb.answer("🚫 ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴄʟᴏsᴇ ᴛʜɪs.", show_alert=True)
     try:
         await cb.message.delete()
@@ -241,7 +241,7 @@ async def kstats_close_cb(_, cb: CallbackQuery):
         await cb.answer()
 
 
-@app.on_message(filters.command(["active", "activevc", "activevoice"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["active", "activevc", "activevoice"], prefixes=["/", ".", "!"]) & OWNER_FILTER)
 async def active_vc_cmd(_, message: Message):
     audio_ids = list(await get_active_chats() or [])
     video_ids = list(await get_active_video_chats() or [])
@@ -285,7 +285,7 @@ def _run_speedtest_sync() -> dict:
     }
 
 
-@app.on_message(filters.command(["speedtest", "spt"], prefixes=["/", ".", "!"]) & filters.user(OWNER_ID))
+@app.on_message(filters.command(["speedtest", "spt"], prefixes=["/", ".", "!"]) & OWNER_FILTER)
 async def speedtest_cmd(_, message: Message):
     wait_msg = await message.reply_text(
         f"<blockquote>{_E['fire']} <b><u>ꜱᴘᴇᴇᴅᴛᴇꜱᴛ</u></b>\nʀᴜɴɴɪɴɢ ꜱᴇʀᴠᴇʀ ꜱᴘᴇᴇᴅ ᴛᴇꜱᴛ...</blockquote>"

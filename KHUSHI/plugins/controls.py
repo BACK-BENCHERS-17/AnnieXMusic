@@ -36,7 +36,7 @@ from KHUSHI.utils.decorators import KhushiAdminCheck as AdminRightsCheck
 from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from KHUSHI.utils.stream.autoclear import auto_clean
 from strings import get_string, helpers
-from config import BANNED_USERS
+from config import BANNED_USERS, next_play_video
 
 
 _EM = {
@@ -173,12 +173,18 @@ async def kskip(_, message: Message, lang, chat_id):
 
     popped = None
     try:
-        popped = check.pop(0)
-        if popped:
-            if popped.get("mystic") and not check and not await is_autoplay(chat_id):
-                from KHUSHI.core.call import _finalize_mystic
-                await _finalize_mystic(chat_id, popped.get("mystic"), completed=False)
-            await auto_clean(popped)
+        skip_count = 1
+        if len(message.command) >= 2 and message.command[1].isdigit():
+            skip_count = max(1, min(int(message.command[1]), len(check)))
+        for _ in range(skip_count):
+            if not check:
+                break
+            popped = check.pop(0)
+            if popped:
+                if popped.get("mystic") and not check and not await is_autoplay(chat_id):
+                    from KHUSHI.core.call import _finalize_mystic
+                    await _finalize_mystic(chat_id, popped.get("mystic"), completed=False)
+                await auto_clean(popped)
         if not check:
             await message.reply_text(
                 _reply(f"{_EM['star']} <b>ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ</b> — ꜱᴛᴏᴘᴘɪɴɢ.\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
@@ -374,9 +380,149 @@ async def k247(_, message: Message, lang, chat_id):
         )
 
 
+# ── Read-Only Inline Callbacks (Progress, Queue, QueueRefresh) ────────────────
+@app.on_callback_query(
+    filters.regex(r"^ADMIN (Progress|Queue|QueueRefresh)\|")
+    & ~BANNED_USERS
+)
+async def viewer_control_cb(client, query: CallbackQuery):
+    from KHUSHI.utils.draft_stream import send_bot_api_message
+    from KHUSHI.utils.raw_send import send_msg_invert_preview
+
+    data = query.data
+    parts = data.split("|", 1)
+    action = parts[0].replace("ADMIN ", "").strip()
+    try:
+        chat_id = int(parts[1])
+    except (IndexError, ValueError):
+        return await query.answer("ɪɴᴠᴀʟɪᴅ ᴅᴀᴛᴀ", show_alert=True)
+
+    try:
+        language = await get_lang(query.message.chat.id)
+        _ = get_string(language)
+    except Exception:
+        _ = get_string("en")
+
+    if action == "Progress":
+        check = db.get(chat_id)
+        if not check:
+            return await query.answer("ɴᴏᴛʜɪɴɢ ᴘʟᴀʏɪɴɢ", show_alert=True)
+        now = check[0]
+        title = str(now.get("title", "Unknown"))[:36]
+        played = int(now.get("played", 0) or 0)
+        dur = now.get("dur", "0:00")
+        ap_on = await is_autoplay(chat_id)
+        up_next = max(0, len(check) - 1)
+        await query.answer(
+            f"{title}\n{seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
+            show_alert=False,
+        )
+        return
+
+    from KHUSHI.plugins.queue import build_queue_text
+    from KHUSHI.utils.inline.queue import queue_panel_markup
+    from KHUSHI.utils.stream.message_replacer import replace_message
+
+    check = db.get(chat_id)
+    if not check:
+        return await query.answer("ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ", show_alert=True)
+
+    text, has_next = build_queue_text(chat_id)
+    markup = queue_panel_markup(_, chat_id, has_next=has_next)
+    pv_url = next_play_video()
+
+    async def send_queue_panel():
+        try:
+            sent = await send_bot_api_message(
+                query.message.chat.id,
+                text,
+                markup=markup,
+                preview_url=pv_url or None,
+                show_above_text=True,
+            )
+            if sent and sent.get("message_id"):
+                try:
+                    msg_obj = await asyncio.wait_for(
+                        app.get_messages(query.message.chat.id, sent["message_id"]),
+                        timeout=2.0,
+                    )
+                    if msg_obj:
+                        return msg_obj
+                except Exception:
+                    pass
+
+                class _QueueBtnStub:
+                    def __init__(self, cid: int, mid: int) -> None:
+                        self.id = mid
+                        self._cid = cid
+
+                    async def delete(self) -> None:
+                        try:
+                            await app.delete_messages(self._cid, self.id)
+                        except Exception:
+                            pass
+
+                return _QueueBtnStub(query.message.chat.id, sent["message_id"])
+        except Exception:
+            pass
+
+        if pv_url:
+            res = await send_msg_invert_preview(
+                app,
+                query.message.chat.id,
+                f'<a href="{pv_url}">\u200c</a>{text}',
+                markup,
+            )
+            if res:
+                return res
+        return await query.message.reply_text(
+            text, reply_markup=markup, disable_web_page_preview=True
+        )
+
+    if action == "QueueRefresh":
+        await query.answer("ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
+        edited = False
+        try:
+            from KHUSHI.plugins.start import _raw_edit
+            edited = await _raw_edit(
+                app,
+                query.message.chat.id,
+                query.message.id,
+                text,
+                markup,
+                media_url=pv_url,
+            )
+        except Exception:
+            edited = False
+        if not edited:
+            try:
+                await query.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+            except MessageNotModified:
+                pass
+            except Exception:
+                await replace_message(
+                    query.message.chat.id,
+                    "queue",
+                    send_queue_panel,
+                    text,
+                    reply_markup=markup,
+                    disable_web_page_preview=True,
+                )
+    else:
+        await query.answer("📋 ᴏᴘᴇɴɪɴɢ ǫᴜᴇᴜᴇ…", show_alert=False)
+        await replace_message(
+            query.message.chat.id,
+            "queue",
+            send_queue_panel,
+            text,
+            reply_markup=markup,
+            disable_web_page_preview=True,
+        )
+
+
 # ── ADMIN Inline Button Callbacks ─────────────────────────────────────────────
 @app.on_callback_query(
-    filters.regex(r"^ADMIN (Resume|Pause|Replay|Skip|Stop|Autoplay|Mute|Unmute|Progress|Queue|QueueRefresh|Shuffle)\|")
+    filters.regex(r"^ADMIN (Resume|Pause|Replay|Skip|Stop|Autoplay|Mute|Unmute|Shuffle)\|")
     & ~BANNED_USERS
 )
 @ActualAdminCB
@@ -404,86 +550,6 @@ async def admin_control_cb(client, query: CallbackQuery, _):
             await query.answer("ᴘᴀᴜꜱᴇᴅ", show_alert=False)
         except Exception as e:
             await query.answer(f"Pause failed: {type(e).__name__}", show_alert=True)
-
-    elif action == "Progress":
-        check = db.get(chat_id)
-        if not check:
-            return await query.answer("ɴᴏᴛʜɪɴɢ ᴘʟᴀʏɪɴɢ", show_alert=True)
-        now = check[0]
-        title = str(now.get("title", "Unknown"))[:36]
-        played = int(now.get("played", 0) or 0)
-        dur = now.get("dur", "0:00")
-        ap_on = await is_autoplay(chat_id)
-        up_next = max(0, len(check) - 1)
-        await query.answer(
-            f"{title}\n{seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
-            show_alert=False,
-        )
-
-    elif action in ("Queue", "QueueRefresh"):
-        from KHUSHI.plugins.queue import build_queue_text
-        from KHUSHI.utils.inline.queue import queue_panel_markup
-        from KHUSHI.utils.stream.message_replacer import replace_message
-
-        check = db.get(chat_id)
-        if not check:
-            return await query.answer("ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ", show_alert=True)
-
-        text, has_next = build_queue_text(chat_id)
-        markup = queue_panel_markup(_, chat_id, has_next=has_next)
-
-        async def send_queue_panel():
-            res = await send_msg_invert_preview(
-                app,
-                query.message.chat.id,
-                f'<a href="{next_play_video()}">\u200c</a>{text}',
-                markup,
-            )
-            if res:
-                return res
-            return await query.message.reply_text(
-                text, reply_markup=markup, disable_web_page_preview=True
-            )
-
-        if action == "QueueRefresh":
-            await query.answer("ǫᴜᴇᴜᴇ ʀᴇꜰʀᴇꜱʜᴇᴅ", show_alert=False)
-            edited = False
-            try:
-                from KHUSHI.plugins.start import _raw_edit
-                edited = await _raw_edit(
-                    app,
-                    query.message.chat.id,
-                    query.message.id,
-                    text,
-                    markup,
-                    media_url=next_play_video(),
-                )
-            except Exception:
-                edited = False
-            if not edited:
-                try:
-                    await query.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
-                except MessageNotModified:
-                    pass
-                except Exception:
-                    await replace_message(
-                        query.message.chat.id,
-                        "queue",
-                        send_queue_panel,
-                        text,
-                        reply_markup=markup,
-                        disable_web_page_preview=True,
-                    )
-        else:
-            await query.answer()
-            await replace_message(
-                query.message.chat.id,
-                "queue",
-                send_queue_panel,
-                text,
-                reply_markup=markup,
-                disable_web_page_preview=True,
-            )
 
     elif action == "Shuffle":
         check = db.get(chat_id)

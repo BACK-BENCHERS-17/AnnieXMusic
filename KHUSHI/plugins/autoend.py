@@ -4,7 +4,7 @@ from pyrogram import filters
 from pyrogram.types import Message
 
 from KHUSHI import app
-from config import OWNER_ID
+from config import OWNER_FILTER
 from KHUSHI.utils.database import autoend_off, autoend_on
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from pyrogram.types import InlineKeyboardMarkup
@@ -17,7 +17,7 @@ def _close_btn():
     ]])
 
 
-@app.on_message(filters.command("autoend") & filters.user(OWNER_ID))
+@app.on_message(filters.command("autoend") & OWNER_FILTER)
 async def autoend_cmd(_, message: Message):
     usage = (
         f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"

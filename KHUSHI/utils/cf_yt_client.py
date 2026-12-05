@@ -137,20 +137,19 @@ class CloudflareYouTubeClient:
         proxy_url = data.get("proxy_stream_url")
         direct_url = data.get("stream_url")
         if prefer_proxy and proxy_url:
-            if media_type == "video" and direct_url and not str(direct_url).endswith(".m3u8"):
-                # Verify proxy URL returns >=200/206 before returning it; otherwise use direct stream_url
+            if direct_url and not str(direct_url).endswith(".m3u8"):
                 try:
                     sess = await _get_shared_session()
                     async with sess.get(
                         proxy_url,
                         headers={"Range": "bytes=0-0"},
-                        timeout=aiohttp.ClientTimeout(total=4.0),
+                        timeout=aiohttp.ClientTimeout(total=3.0),
                     ) as probe:
                         if probe.status in (200, 206):
                             return proxy_url
                 except Exception:
                     pass
-                return direct_url
+                return direct_url if "googlevideo.com" not in str(direct_url) else None
             return proxy_url
         return direct_url or proxy_url
 

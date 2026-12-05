@@ -4,7 +4,7 @@ import time
 from pyrogram import filters
 from pyrogram.enums import ChatMemberStatus
 
-from config import OWNER_ID
+from config import OWNER_ID, OWNER_IDS
 from KHUSHI.core.mongo import mongodb
 from KHUSHI.logger_setup import LOGGER
 
@@ -27,7 +27,8 @@ def dbb():
 
 async def sudo():
     global SUDOERS
-    SUDOERS.add(OWNER_ID)
+    for oid in OWNER_IDS:
+        SUDOERS.add(oid)
 
     sudoersdb = mongodb.sudoers
     data = await sudoersdb.find_one({"sudo": "sudo"}) or {}

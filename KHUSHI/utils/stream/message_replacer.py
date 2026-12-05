@@ -31,16 +31,17 @@ async def replace_message(
                     chat_id,
                     delete_error,
                 )
-                try:
-                    await previous.edit_text(text, **edit_kwargs)
-                    return previous
-                except Exception as edit_error:
-                    _LOGGER.warning(
-                        "Could not edit previous %s message in chat %s: %s",
-                        scope,
-                        chat_id,
-                        edit_error,
-                    )
+                if hasattr(previous, "edit_text"):
+                    try:
+                        await previous.edit_text(text, **edit_kwargs)
+                        return previous
+                    except Exception as edit_error:
+                        _LOGGER.warning(
+                            "Could not edit previous %s message in chat %s: %s",
+                            scope,
+                            chat_id,
+                            edit_error,
+                        )
             _messages.pop(key, None)
 
         message = await send()
