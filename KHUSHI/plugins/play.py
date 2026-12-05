@@ -168,9 +168,10 @@ async def _send_stream_msg(
     try:
         return await replace_message(
             chat_id,
-            "queue",
+            "queue_notice",
             _send_queue_with_preview,
             branded_caption,
+            auto_delete_sec=25,
             reply_markup=reply_markup,
             parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,

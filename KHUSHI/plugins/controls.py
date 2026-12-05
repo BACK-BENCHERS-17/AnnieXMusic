@@ -70,6 +70,39 @@ def _reply(text):
     return f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n<blockquote>{text}</blockquote>"
 
 
+async def _send_clean_status(
+    message: Message,
+    text: str,
+    *,
+    reply_markup=None,
+    auto_delete_sec: int = 18,
+    delete_command: bool = True,
+):
+    """Delete the invoking user command and replace any prior status notice in this group."""
+    from KHUSHI.utils.stream.message_replacer import replace_message
+
+    if delete_command:
+        try:
+            await message.delete()
+        except Exception:
+            pass
+    chat_id = message.chat.id
+    return await replace_message(
+        chat_id,
+        "status",
+        lambda: app.send_message(
+            chat_id,
+            text=text,
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        ),
+        text,
+        auto_delete_sec=auto_delete_sec,
+        reply_markup=reply_markup,
+        disable_web_page_preview=True,
+    )
+
+
 # ── PAUSE ─────────────────────────────────────────────────────────────────────
 @app.on_message(
     filters.command(["pause", "cpause"], prefixes=["/", ".", "!", ","]) & filters.group & ~BANNED_USERS
@@ -77,10 +110,11 @@ def _reply(text):
 @AdminRightsCheck
 async def kpause(_, message: Message, lang, chat_id):
     if not await is_music_playing(chat_id):
-        return await message.reply_text(_reply(f"{_EM['play']} ɴᴏᴛʜɪɴɢ ɪꜱ ᴘʟᴀʏɪɴɢ ʀɪɢʜᴛ ɴᴏᴡ."))
+        return await _send_clean_status(message, _reply(f"{_EM['play']} ɴᴏᴛʜɪɴɢ ɪꜱ ᴘʟᴀʏɪɴɢ ʀɪɢʜᴛ ɴᴏᴡ."))
     await music_off(chat_id)
     await JARVIS.pause_stream(chat_id)
-    await message.reply_text(
+    await _send_clean_status(
+        message,
         _reply(f"{_EM['zap']} <b>ᴘᴀᴜꜱᴇᴅ</b>\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
         reply_markup=_close(),
     )
@@ -93,10 +127,11 @@ async def kpause(_, message: Message, lang, chat_id):
 @AdminRightsCheck
 async def kresume(_, message: Message, lang, chat_id):
     if await is_music_playing(chat_id):
-        return await message.reply_text(_reply(f"{_EM['play']} ᴀʟʀᴇᴀᴅʏ ᴘʟᴀʏɪɴɢ."))
+        return await _send_clean_status(message, _reply(f"{_EM['play']} ᴀʟʀᴇᴀᴅʏ ᴘʟᴀʏɪɴɢ."))
     await music_on(chat_id)
     await JARVIS.resume_stream(chat_id)
-    await message.reply_text(
+    await _send_clean_status(
+        message,
         _reply(f"{_EM['fire']} <b>ʀᴇꜱᴜᴍᴇᴅ</b>\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
         reply_markup=_close(),
     )
@@ -155,7 +190,8 @@ async def kreload(client, message: Message):
 async def kstop(_, message: Message, lang, chat_id):
     await JARVIS.stop_stream(chat_id)
     await set_loop(chat_id, 0)
-    await message.reply_text(
+    await _send_clean_status(
+        message,
         _reply(f"{_EM['zap']} <b>ꜱᴛᴏᴘᴘᴇᴅ & ǫᴜᴇᴜᴇ ᴄʟᴇᴀʀᴇᴅ</b>\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
         reply_markup=_close(),
     )
@@ -171,9 +207,15 @@ async def _perform_skip(
     cb_query: CallbackQuery | None = None,
 ) -> None:
     """Unified, race-free skip handler for /skip commands and Skip inline buttons."""
-    from KHUSHI.core.call import _cancel_progress_timer, _finalize_mystic, record_recent_play
+    from KHUSHI.core.call import _cancel_progress_timer, _cleanup_chat_ui, record_recent_play
     from KHUSHI.utils.inline import stream_markup, stream_markup_timer
     from KHUSHI.utils.thumbnails import get_thumb
+
+    if reply_target:
+        try:
+            await reply_target.delete()
+        except Exception:
+            pass
 
     _cancel_progress_timer(chat_id)
     check = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
@@ -181,7 +223,11 @@ async def _perform_skip(
     if not check:
         if cb_query:
             return await cb_query.answer("ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ", show_alert=True)
-        return await reply_target.reply_text(_reply(f"{_EM['warn']} ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ."))
+        return await _send_clean_status(
+            reply_target,
+            _reply(f"{_EM['warn']} ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ."),
+            delete_command=False,
+        )
 
     await set_loop(chat_id, 0)
     skip_count = max(1, min(count, len(check)))
@@ -199,21 +245,17 @@ async def _perform_skip(
         await auto_clean(item)
 
     if not check:
+        if isinstance(popped, dict) and old_mystic:
+            popped["mystic"] = old_mystic
         ap_on = await is_autoplay(chat_id)
         if ap_on:
             if cb_query:
                 await cb_query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ · ʟᴏᴀᴅɪɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ…", show_alert=False)
-            await _finalize_mystic(chat_id, old_mystic, completed=False)
             return await JARVIS.stop_or_autoplay(chat_id, popped)
 
-        await _finalize_mystic(chat_id, old_mystic, completed=False)
         if cb_query:
-            await cb_query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ꜱᴛᴏᴘᴘɪɴɢ", show_alert=False)
-        else:
-            await reply_target.reply_text(
-                _reply(f"{_EM['star']} <b>ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ</b> — ꜱᴛᴏᴘᴘɪɴɢ.\n{_EM['dot']} ʙʏ : {actor_mention}"),
-                reply_markup=_close(),
-            )
+            await cb_query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ʟᴏᴀᴅɪɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ…", show_alert=False)
+        await _cleanup_chat_ui(chat_id, old_mystic, include_now_playing=True)
         return await JARVIS.stop_or_autoplay(chat_id, popped)
 
     # Try starting next_item cleanly; if a queued track fails to resolve, fall forward up to 3 tracks
@@ -347,16 +389,17 @@ async def kskip(_, message: Message, lang, chat_id):
 
 # ── LOOP ──────────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["loop", "cloop"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
+    filters.command(["loop", "cloop"], prefixes=["/", ".", "!", ","]) & filters.group & ~BANNED_USERS
 )
 @AdminRightsCheck
 async def kloop(_, message: Message, lang, chat_id):
     if len(message.command) != 2:
-        return await message.reply_text(_reply(f"{_EM['dot']} ᴜꜱᴀɢᴇ: /loop [1-10 | enable | disable]"))
+        return await _send_clean_status(message, _reply(f"{_EM['dot']} ᴜꜱᴀɢᴇ: /loop [1-10 | enable | disable]"))
     state = message.text.split(None, 1)[1].strip()
     if state.lower() == "disable":
         await set_loop(chat_id, 0)
-        return await message.reply_text(
+        return await _send_clean_status(
+            message,
             _reply(f"{_EM['zap']} <b>ʟᴏᴏᴘ ᴅɪꜱᴀʙʟᴇᴅ</b>\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
             reply_markup=_close(),
         )
@@ -366,29 +409,31 @@ async def kloop(_, message: Message, lang, chat_id):
         n = int(state)
         if 1 <= n <= 10:
             await set_loop(chat_id, n)
-            return await message.reply_text(
+            return await _send_clean_status(
+                message,
                 _reply(f"{_EM['fire']} <b>ʟᴏᴏᴘ ꜱᴇᴛ ᴛᴏ {n}×</b>\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
                 reply_markup=_close(),
             )
-    await message.reply_text(_reply(f"{_EM['dot']} ᴜꜱᴀɢᴇ: /loop [1-10 | enable | disable]"))
+    await _send_clean_status(message, _reply(f"{_EM['dot']} ᴜꜱᴀɢᴇ: /loop [1-10 | enable | disable]"))
 
 
 # ── SHUFFLE ───────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["shuffle", "cshuffle"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
+    filters.command(["shuffle", "cshuffle"], prefixes=["/", ".", "!", ","]) & filters.group & ~BANNED_USERS
 )
 @AdminRightsCheck
 async def kshuffle(_, message: Message, lang, chat_id):
     check = db.get(chat_id)
     if not check:
-        return await message.reply_text(_reply(f"{_EM['warn']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ."))
+        return await _send_clean_status(message, _reply(f"{_EM['warn']} ǫᴜᴇᴜᴇ ɪꜱ ᴇᴍᴘᴛʏ."))
     try:
         first = check.pop(0)
         random.shuffle(check)
         check.insert(0, first)
     except Exception:
-        return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱʜᴜꜰꜰʟᴇ."))
-    await message.reply_text(
+        return await _send_clean_status(message, _reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱʜᴜꜰꜰʟᴇ."))
+    await _send_clean_status(
+        message,
         _reply(f"{_EM['fire']} <b>ǫᴜᴇᴜᴇ ꜱʜᴜꜰꜰʟᴇᴅ</b> {_EM['shuffle']}\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
         reply_markup=_close(),
     )

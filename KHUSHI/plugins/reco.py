@@ -479,6 +479,11 @@ async def reco_cmd(client, message: Message):
         "shown": set(picks),
         "all_picks": list(picks),
     }
+    try:
+        from KHUSHI.utils.stream.message_replacer import register_message
+        await register_message(chat_id, "sugg", sent)
+    except Exception:
+        pass
 
     # Auto-delete after 120 seconds (also drops the session entry)
     async def _auto_del():

@@ -91,6 +91,35 @@ def _branded_status(text: str) -> str:
     return f"<blockquote>{_BRAND}</blockquote>\n<blockquote>{html.escape(str(text))}</blockquote>"
 
 
+async def _cleanup_chat_ui(chat_id: int, *extra_msgs, include_now_playing: bool = True) -> None:
+    """Delete previous bot UI messages (Now Playing, Suggestions, Queue notices, Status) in `chat_id`."""
+    from KHUSHI.utils.stream.message_replacer import clear_scope
+
+    targets = list(extra_msgs)
+    pending_sugg = _pending_sugg_msgs.pop(chat_id, None)
+    if pending_sugg:
+        targets.append(pending_sugg)
+    if include_now_playing:
+        cached_np = _now_playing_messages.pop(chat_id, None)
+        if cached_np:
+            targets.append(cached_np)
+
+    seen_ids = set()
+    for msg in targets:
+        if not msg:
+            continue
+        mid = getattr(msg, "id", None) or id(msg)
+        if mid in seen_ids:
+            continue
+        seen_ids.add(mid)
+        try:
+            await msg.delete()
+        except Exception:
+            pass
+
+    await clear_scope(chat_id, "queue_notice", "queue", "status", "sugg")
+
+
 async def _notify_now_playing(
     chat_id: int,
     caption: str,
@@ -98,7 +127,9 @@ async def _notify_now_playing(
     photo=None,
     previous_message=None,
 ) -> object:
-    """Delete the previous track card and send a rich Now Playing post via Bot API (with large video preview)."""
+    """Delete previous track/suggestion/queue cards and send a fresh Now Playing post via Bot API."""
+    from KHUSHI.utils.stream.message_replacer import clear_scope
+
     branded_caption = (
         f"{caption}\n<blockquote>{_BRAND}</blockquote>"
         if _BRAND and _BRAND not in caption
@@ -106,26 +137,8 @@ async def _notify_now_playing(
     )
     lock = _now_playing_locks.setdefault(chat_id, asyncio.Lock())
     async with lock:
-        cached = _now_playing_messages.get(chat_id)
-        pending_sugg = _pending_sugg_msgs.pop(chat_id, None)
-        old_messages = [cached, pending_sugg, previous_message]
-        deleted_ids = set()
-        for previous in old_messages:
-            if not previous:
-                continue
-            previous_id = getattr(previous, "id", None) or id(previous)
-            if previous_id in deleted_ids:
-                continue
-            deleted_ids.add(previous_id)
-            try:
-                await previous.delete()
-            except Exception as e:
-                LOGGER(__name__).warning(
-                    "[notify] previous Now Playing card could not be deleted for chat=%s: %s",
-                    chat_id,
-                    e,
-                )
-        _now_playing_messages.pop(chat_id, None)
+        await _cleanup_chat_ui(chat_id, previous_message, include_now_playing=True)
+        await clear_scope(chat_id, "queue_notice", "queue", "status", "sugg")
 
         vid_url = config.next_play_video()
         result = None
@@ -832,9 +845,16 @@ async def _send_end_suggestions(
     last_vidid: str,
     *,
     autoplay_delay_sec: int = 0,
+    previous_message=None,
 ):
-    """Send song suggestions based on the last 10 played songs (for both Autoplay ON delay and Queue Ended)."""
+    """Delete old player/queue cards, then send suggestions based on the last 10 played songs."""
     try:
+        from KHUSHI.utils.stream.message_replacer import register_message
+
+        await _cleanup_chat_ui(chat_id, previous_message, include_now_playing=True)
+        if notify_chat_id != chat_id:
+            await _cleanup_chat_ui(notify_chat_id, include_now_playing=True)
+
         try:
             language = await get_lang(chat_id)
             _ = get_string(language)
@@ -932,8 +952,14 @@ async def _send_end_suggestions(
                 )
             except Exception as _plain_err:
                 LOGGER(__name__).warning(f"[Suggestion] plain also failed: {_plain_err!r}")
-        if _sent_sugg and autoplay_delay_sec > 0:
+        if _sent_sugg:
             _pending_sugg_msgs[notify_chat_id] = _sent_sugg
+            await register_message(
+                notify_chat_id,
+                "sugg",
+                _sent_sugg,
+                auto_delete_sec=120 if autoplay_delay_sec == 0 else 0,
+            )
         return _sent_sugg
     except Exception as _sugg_err:
         LOGGER(__name__).warning(f"[Suggestion] Failed completely: {_sugg_err}")
@@ -1246,9 +1272,9 @@ class Call:
             return
         _stopping_calls.add(chat_id)
         try:
-            cur = db.get(chat_id)
-            old_mystic = cur[0].get("mystic") if cur else None
-            old_dur = cur[0].get("dur", "") if cur else ""
+            cur = db.get(chat_id) or []
+            old_mystic = cur[0].get("mystic") if cur and isinstance(cur[0], dict) else None
+            notify_cid = cur[0].get("chat_id", chat_id) if cur and isinstance(cur[0], dict) else chat_id
             _bump_stream_gen(chat_id)
             self.active_calls.discard(chat_id)
             await _clear_(chat_id)
@@ -1264,7 +1290,9 @@ class Call:
                     LOGGER(__name__).warning(
                         "[STOP] Assistant leave failed for chat=%s: %s", chat_id, e
                     )
-            await _finalize_mystic(chat_id, old_mystic, old_dur, completed=False)
+            await _cleanup_chat_ui(chat_id, old_mystic, include_now_playing=True)
+            if notify_cid != chat_id:
+                await _cleanup_chat_ui(notify_cid, include_now_playing=True)
         finally:
             _stopping_calls.discard(chat_id)
 
@@ -1288,11 +1316,20 @@ class Call:
                 return await self.play(assistant, chat_id)
         await self.stop_stream(chat_id)
         try:
-            last_title = (last_song or {}).get("title") if isinstance(last_song, dict) else None
-            from KHUSHI.plugins.reco import auto_reco_on_queue_end
-            await auto_reco_on_queue_end(chat_id, last_title)
+            last_title = (last_song or {}).get("title") if isinstance(last_song, dict) else ""
+            last_vidid = (last_song or {}).get("vidid") if isinstance(last_song, dict) else ""
+            notify_cid = (last_song or {}).get("chat_id", chat_id) if isinstance(last_song, dict) else chat_id
+            prev_msg = (last_song or {}).get("mystic") if isinstance(last_song, dict) else None
+            await _send_end_suggestions(
+                chat_id,
+                notify_cid,
+                last_title,
+                last_vidid,
+                autoplay_delay_sec=0,
+                previous_message=prev_msg,
+            )
         except Exception as _ar_err:
-            LOGGER(__name__).debug(f"[QueueEnd] auto_reco skipped: {_ar_err}")
+            LOGGER(__name__).debug(f"[QueueEnd] suggestions skipped: {_ar_err}")
 
     @capture_internal_err
     async def force_stop_stream(self, chat_id: int) -> None:
@@ -2249,16 +2286,6 @@ class Call:
                     _p_vid = popped.get("vidid", "")
                     _p_title = popped.get("title", "")
                     record_recent_play(chat_id, _p_vid, _p_title)
-                    if popped.get("mystic") and not check and not await is_autoplay(chat_id):
-                        asyncio.create_task(
-                            _finalize_mystic(
-                                chat_id,
-                                popped.get("mystic"),
-                                str(popped.get("dur", "")),
-                                completed=True,
-                                played=int(popped.get("played", 0) or 0),
-                            )
-                        )
             else:
                 loop = loop - 1
                 await set_loop(chat_id, loop)
@@ -2396,6 +2423,7 @@ class Call:
                                 last_title,
                                 last_vidid,
                                 autoplay_delay_sec=_AUTOPLAY_SUGGEST_DELAY_SEC,
+                                previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
                             )
                         )
 
@@ -2618,6 +2646,7 @@ class Call:
                     last_title,
                     last_vidid,
                     autoplay_delay_sec=0,
+                    previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
                 )
                 return
         except Exception as _pe:
@@ -3172,7 +3201,9 @@ class Call:
                                 )
                                 await self.stop_stream(cid)
                                 try:
-                                    await app.send_message(
+                                    from KHUSHI.utils.stream.message_replacer import register_message
+
+                                    _idle_msg = await app.send_message(
                                         notify_cid,
                                         text=_branded_status(
                                             "<blockquote>"
@@ -3185,6 +3216,7 @@ class Call:
                                         parse_mode=ParseMode.HTML,
                                         disable_web_page_preview=True,
                                     )
+                                    await register_message(notify_cid, "status", _idle_msg, auto_delete_sec=25)
                                 except Exception:
                                     pass
                         else:
