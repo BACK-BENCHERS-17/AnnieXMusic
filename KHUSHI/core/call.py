@@ -1031,23 +1031,24 @@ class Call:
         If autoplay is OFF → stop stream and post a fresh /reco suggestion.
         """
         from KHUSHI.utils.database import is_autoplay
-        if last_song and await is_autoplay(chat_id):
-            # Re-insert the last song so play() can pop it and use it for autoplay search
-            if not db.get(chat_id):
-                db[chat_id] = [last_song]
-            assistant = await group_assistant(self, chat_id)
-            await self.play(assistant, chat_id)
-        else:
-            await self.stop_stream(chat_id)
-            # Post a song-recommendation panel so the user has next-song
-            # options without having to type /reco. Wrapped in try/except
-            # so any failure here can never break stream cleanup above.
-            try:
-                last_title = (last_song or {}).get("title") if isinstance(last_song, dict) else None
-                from KHUSHI.plugins.reco import auto_reco_on_queue_end
-                await auto_reco_on_queue_end(chat_id, last_title)
-            except Exception as _ar_err:
-                LOGGER(__name__).debug(f"[QueueEnd] auto_reco skipped: {_ar_err}")
+        if await is_autoplay(chat_id):
+            if db.get(chat_id):
+                assistant = await group_assistant(self, chat_id)
+                return await self.play(assistant, chat_id)
+            if last_song:
+                await set_loop(chat_id, 0)
+                seed_item = dict(last_song)
+                seed_item["_ap_seed"] = True
+                db[chat_id] = [seed_item]
+                assistant = await group_assistant(self, chat_id)
+                return await self.play(assistant, chat_id)
+        await self.stop_stream(chat_id)
+        try:
+            last_title = (last_song or {}).get("title") if isinstance(last_song, dict) else None
+            from KHUSHI.plugins.reco import auto_reco_on_queue_end
+            await auto_reco_on_queue_end(chat_id, last_title)
+        except Exception as _ar_err:
+            LOGGER(__name__).debug(f"[QueueEnd] auto_reco skipped: {_ar_err}")
 
     @capture_internal_err
     async def force_stop_stream(self, chat_id: int) -> None:
@@ -1082,6 +1083,7 @@ class Call:
         if chat_id not in self.active_calls:
             raise AssistantErr("There is no active voice-chat stream to skip.")
         skip_gen = _chat_stream_gen.get(chat_id, 0)
+        _cancel_progress_timer(chat_id)
         assistant = await group_assistant(self, chat_id)
         if link and link.startswith("live_"):
             vidid = link[5:]
@@ -1096,6 +1098,8 @@ class Call:
             resolved = await fast_get_stream(vidid, video=bool(video))
             if resolved:
                 link = resolved
+                if db.get(chat_id) and db[chat_id][0].get("vidid") == vidid:
+                    db[chat_id][0]["file"] = resolved
             else:
                 raise AssistantErr(f"Could not resolve stream for vid={vidid}. Try /play again.")
         elif link and not link.startswith(("http://", "https://")) and not os.path.exists(link):
@@ -2145,7 +2149,10 @@ class Call:
                             random.shuffle(_head)
                             valid_candidates = _head + valid_candidates[8:]
 
-                        if not transition_is_current():
+                        def autoplay_yielded_to_user() -> bool:
+                            return any(not x.get("_ap_seed") for x in (db.get(chat_id) or []))
+
+                        if not transition_is_current() or autoplay_yielded_to_user():
                             return
 
                         from KHUSHI.utils.downloader import (
@@ -2156,7 +2163,7 @@ class Call:
                         )
 
                         for chosen in valid_candidates[:5]:
-                            if not transition_is_current():
+                            if not transition_is_current() or autoplay_yielded_to_user():
                                 return
                             ap_vidid = chosen.get("id")
                             ap_title = chosen.get("title", "Unknown")
@@ -2204,7 +2211,7 @@ class Call:
                                         pass
                                     continue
 
-                            if not transition_is_current():
+                            if not transition_is_current() or autoplay_yielded_to_user():
                                 return
 
                             try:
@@ -2212,7 +2219,7 @@ class Call:
                             except Exception:
                                 ap_sec = 0
 
-                            db[chat_id] = [{
+                            ap_entry = {
                                 "title":      ap_title,
                                 "dur":        ap_dur,
                                 "streamtype": "audio",
@@ -2223,7 +2230,7 @@ class Call:
                                 "vidid":      ap_vidid,
                                 "seconds":    ap_sec,
                                 "played":     0,
-                            }]
+                            }
                             ap_stream = dynamic_media_stream(
                                 path=ap_file, video=False
                             )
@@ -2233,7 +2240,7 @@ class Call:
                                 await self._call_with_reconnect(
                                     client, chat_id, "play", chat_id, ap_stream
                                 )
-                                ap_played = transition_is_current()
+                                ap_played = transition_is_current() and not autoplay_yielded_to_user()
                             except Exception as _play_err:
                                 LOGGER(__name__).warning(
                                     "[AUTOPLAY] Audio stream start failed for %s: %s",
@@ -2244,6 +2251,10 @@ class Call:
 
                             if not ap_played:
                                 continue
+
+                            # Preserve any user-queued songs added concurrently after this check
+                            user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
+                            db[chat_id] = [ap_entry] + user_tail
 
                             # Record chosen ID + normalized title to guarantee zero repeats
                             if ap_vidid not in _hist:

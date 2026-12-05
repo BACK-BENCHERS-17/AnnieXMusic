@@ -213,6 +213,102 @@ async def _check_playtype(message: Message, chat_id: int) -> bool:
     return False
 
 
+async def _deliver_or_queue_track(
+    *,
+    vc_chat_id: int,
+    msg_chat_id: int,
+    stream_target: str,
+    stored_file: str,
+    title: str,
+    duration_min: str,
+    user_name: str,
+    vidid: str,
+    user_id: int,
+    streamtype: str,
+    video: bool,
+    thumbnail,
+    _,
+    caption: str,
+    reply_markup: InlineKeyboardMarkup,
+    fail_reply=None,
+) -> None:
+    """Queue a track if a real song is playing, preempt Autoplay/empty-VC smoothly, or join VC fresh."""
+    from KHUSHI.core.call import _bump_stream_gen, _cancel_progress_timer
+
+    _fail = fail_reply or (lambda txt: app.send_message(chat_id=msg_chat_id, text=txt))
+    _in_call = await is_active_chat(vc_chat_id) and vc_chat_id in JARVIS.active_calls
+    _real_queue = [x for x in (db.get(vc_chat_id) or []) if not x.get("_ap_seed")]
+
+    if _in_call and _real_queue:
+        db[vc_chat_id] = _real_queue
+        await put_queue(
+            vc_chat_id, msg_chat_id, stored_file, title, duration_min,
+            user_name, vidid, user_id, streamtype,
+        )
+        position = max(1, len(db.get(vc_chat_id) or []) - 1)
+        btn = aq_markup(_, vc_chat_id)
+        await _send_stream_msg(
+            msg_chat_id,
+            _["queue_4"].format(position, title[:27], duration_min, user_name),
+            InlineKeyboardMarkup(btn),
+            queue_notice=True,
+        )
+        return
+
+    old_mystic = None
+    for _old in (db.get(vc_chat_id) or []):
+        if isinstance(_old, dict) and _old.get("mystic"):
+            old_mystic = _old.get("mystic")
+            break
+
+    if _in_call:
+        # VC is still open (e.g. Autoplay lookup or stream end transition) with no user tracks queued.
+        _cancel_progress_timer(vc_chat_id)
+        _bump_stream_gen(vc_chat_id)
+        db[vc_chat_id] = []
+        await put_queue(
+            vc_chat_id, msg_chat_id, stored_file, title, duration_min,
+            user_name, vidid, user_id, streamtype,
+        )
+        try:
+            await JARVIS.skip_stream(vc_chat_id, stream_target, video=video, image=thumbnail)
+            run = await _notify_now_playing(
+                msg_chat_id, caption, reply_markup, photo=thumbnail, previous_message=old_mystic
+            )
+            if db.get(vc_chat_id):
+                db[vc_chat_id][0]["mystic"] = run
+                db[vc_chat_id][0]["markup"] = "stream"
+            _start_progress_timer(vc_chat_id)
+            return
+        except Exception:
+            # If the VC silently closed in the background, fall through to fresh join_call
+            db[vc_chat_id] = []
+            JARVIS.active_calls.discard(vc_chat_id)
+
+    db[vc_chat_id] = []
+    try:
+        await JARVIS.join_call(
+            vc_chat_id, msg_chat_id, stream_target, video=video, image=thumbnail
+        )
+    except AssistantErr as ae:
+        db.pop(vc_chat_id, None)
+        return await _fail(str(ae))
+    except Exception as je:
+        db.pop(vc_chat_id, None)
+        return await _fail(
+            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {je}</blockquote>"
+        )
+    await put_queue(
+        vc_chat_id, msg_chat_id, stored_file, title, duration_min,
+        user_name, vidid, user_id, streamtype,
+    )
+    run = await _send_stream_msg(msg_chat_id, caption, reply_markup, thumbnail=thumbnail)
+    if db.get(vc_chat_id):
+        db[vc_chat_id][0]["mystic"] = run
+        db[vc_chat_id][0]["markup"] = "stream"
+    _start_progress_timer(vc_chat_id)
+
+
 async def _handle_play(message: Message, video: bool = False):
     try:
         await message.delete()
@@ -331,56 +427,40 @@ async def _handle_play(message: Message, video: bool = False):
         except Exception:
             pass
 
-        if await is_active_chat(vc_chat_id):
-            await put_queue(
-                vc_chat_id, msg_chat_id, file_path, title, duration,
-                user_name, "telegram", user_id, streamtype,
-            )
-            position = len(db.get(vc_chat_id)) - 1
-            btn = aq_markup(_, vc_chat_id)
-            await _send_stream_msg(
-                msg_chat_id,
-                _["queue_4"].format(position, title[:27], duration, user_name),
-                InlineKeyboardMarkup(btn),
-                queue_notice=True,
-            )
-        else:
-            db[vc_chat_id] = []
-            try:
-                await JARVIS.join_call(vc_chat_id, msg_chat_id, file_path, video=is_video_type)
-            except AssistantErr as ae:
-                db.pop(vc_chat_id, None)
-                return await message.reply_text(str(ae))
-            except Exception as je:
-                db.pop(vc_chat_id, None)
-                return await message.reply_text(
-                    f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}</blockquote>"
-                )
-            await put_queue(
-                vc_chat_id, msg_chat_id, file_path, title, duration,
-                user_name, "telegram", user_id, streamtype,
-            )
-            button = stream_markup_timer(_, vc_chat_id, "0:00", duration, autoplay_on=await is_autoplay(vc_chat_id))
-            _tg_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
-            _tg_user = _safe_requester_html(user_name)
-            _tg_type = "ᴠɪᴅᴇᴏ" if is_video_type else "ᴀᴜᴅɪᴏ"
-            _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
-            caption = (
-                f"<blockquote>"
-                f'┌── ˹ {_tg_type_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-                f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_tg_title_short}</b>\n'
-                f'┆\n'
-                f'┆{_tg_type_icon} <b>ᴛʏᴘᴇ :</b>  <code>{_tg_type}</code>\n'
-                f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration}</code>\n'
-                f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_tg_user}\n'
-                f"└───────────────●"
-                f"</blockquote>"
-            )
-            run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button))
-            if db.get(vc_chat_id):
-                db[vc_chat_id][0]["mystic"] = run
-                db[vc_chat_id][0]["markup"] = "stream"
-            _start_progress_timer(vc_chat_id)
+        button = stream_markup_timer(_, vc_chat_id, "0:00", duration, autoplay_on=await is_autoplay(vc_chat_id))
+        _tg_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
+        _tg_user = _safe_requester_html(user_name)
+        _tg_type = "ᴠɪᴅᴇᴏ" if is_video_type else "ᴀᴜᴅɪᴏ"
+        _tg_type_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video_type else '<emoji id="5994566609002303309">🎵</emoji>'
+        caption = (
+            f"<blockquote>"
+            f'┌── ˹ {_tg_type_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+            f'┆<emoji id="5039827436737397847">✨</emoji> <b>{_tg_title_short}</b>\n'
+            f'┆\n'
+            f'┆{_tg_type_icon} <b>ᴛʏᴘᴇ :</b>  <code>{_tg_type}</code>\n'
+            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration}</code>\n'
+            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_tg_user}\n'
+            f"└───────────────●"
+            f"</blockquote>"
+        )
+        await _deliver_or_queue_track(
+            vc_chat_id=vc_chat_id,
+            msg_chat_id=msg_chat_id,
+            stream_target=file_path,
+            stored_file=file_path,
+            title=title,
+            duration_min=duration,
+            user_name=user_name,
+            vidid="telegram",
+            user_id=user_id,
+            streamtype=streamtype,
+            video=is_video_type,
+            thumbnail=None,
+            _=_,
+            caption=caption,
+            reply_markup=InlineKeyboardMarkup(button),
+            fail_reply=message.reply_text,
+        )
         return
 
     # ── YouTube URL or search query ────────────────────────────────────────────
@@ -424,58 +504,42 @@ async def _handle_play(message: Message, video: bool = False):
                 except Exception:
                     pass
 
-                if await is_active_chat(vc_chat_id):
-                    await put_queue(
-                        vc_chat_id, msg_chat_id, f"live_{vidid}", title, "Live",
-                        user_name, vidid, user_id, "video" if video else "audio",
+                n, link = await YouTube.video(query)
+                if n == 0 or not link:
+                    return await message.reply_text(
+                        f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴄᴀɴɴᴏᴛ ꜰᴇᴛᴄʜ ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ.</blockquote>"
                     )
-                    position = len(db.get(vc_chat_id)) - 1
-                    btn = aq_markup(_, vc_chat_id)
-                    await _send_stream_msg(
-                        msg_chat_id,
-                        _["queue_4"].format(position, title[:27], "Live", user_name),
-                        InlineKeyboardMarkup(btn),
-                        queue_notice=True,
-                    )
-                else:
-                    db[vc_chat_id] = []
-                    n, link = await YouTube.video(query)
-                    if n == 0 or not link:
-                        return await message.reply_text(
-                            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴄᴀɴɴᴏᴛ ꜰᴇᴛᴄʜ ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ.</blockquote>"
-                        )
-                    try:
-                        await JARVIS.join_call(vc_chat_id, msg_chat_id, link, video=video)
-                    except AssistantErr as ae:
-                        db.pop(vc_chat_id, None)
-                        return await message.reply_text(str(ae))
-                    except Exception as je:
-                        db.pop(vc_chat_id, None)
-                        return await message.reply_text(
-                            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}</blockquote>"
-                        )
-                    await put_queue(
-                        vc_chat_id, msg_chat_id, f"live_{vidid}", title, "Live",
-                        user_name, vidid, user_id, "video" if video else "audio",
-                    )
-                    button = stream_markup(_, vc_chat_id)
-                    _live_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
-                    _live_user = _safe_requester_html(user_name)
-                    caption = (
-                        f"<blockquote>"
-                        f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> <b><u>ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ</u></b> ˼ ──●\n'
-                        f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_live_title_short}</a></b>\n'
-                        f'┆\n'
-                        f'┆<emoji id="5994566609002303309">📻</emoji> <b>ᴛʏᴘᴇ :</b>  <code>ʟɪᴠᴇ</code>\n'
-                        f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_live_user}\n'
-                        f"└───────────────●"
-                        f"</blockquote>"
-                    )
-                    run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
-                    if db.get(vc_chat_id):
-                        db[vc_chat_id][0]["mystic"] = run
-                        db[vc_chat_id][0]["markup"] = "stream"
-                    _start_progress_timer(vc_chat_id)
+                button = stream_markup(_, vc_chat_id)
+                _live_title_short = html.escape(title[:35] + "..." if len(title) > 35 else title)
+                _live_user = _safe_requester_html(user_name)
+                caption = (
+                    f"<blockquote>"
+                    f'┌── ˹ <emoji id="5039937555403899813">▶️</emoji> <b><u>ʟɪᴠᴇ ꜱᴛʀᴇᴀᴍ</u></b> ˼ ──●\n'
+                    f'┆<emoji id="5972072533833289156">🔹</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_live_title_short}</a></b>\n'
+                    f'┆\n'
+                    f'┆<emoji id="5463107823946717464">📻</emoji> <b>ᴛʏᴘᴇ :</b>  <code>ʟɪᴠᴇ</code>\n'
+                    f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_live_user}\n'
+                    f"└───────────────●"
+                    f"</blockquote>"
+                )
+                await _deliver_or_queue_track(
+                    vc_chat_id=vc_chat_id,
+                    msg_chat_id=msg_chat_id,
+                    stream_target=link,
+                    stored_file=f"live_{vidid}",
+                    title=title,
+                    duration_min="Live",
+                    user_name=user_name,
+                    vidid=vidid,
+                    user_id=user_id,
+                    streamtype="video" if video else "audio",
+                    video=video,
+                    thumbnail=thumbnail,
+                    _=_,
+                    caption=caption,
+                    reply_markup=InlineKeyboardMarkup(button),
+                    fail_reply=message.reply_text,
+                )
                 return
         except Exception:
             pass
@@ -542,60 +606,40 @@ async def _handle_play(message: Message, video: bool = False):
     title_t = title.title()
 
     # ── Queue or Play ──────────────────────────────────────────────────────────
-    if await is_active_chat(vc_chat_id) and vc_chat_id in JARVIS.active_calls:
-        await put_queue(
-            vc_chat_id, msg_chat_id, stored_file, title_t, duration_min,
-            user_name, vidid, user_id, streamtype,
-        )
-        position = len(db.get(vc_chat_id)) - 1
-        btn = aq_markup(_, vc_chat_id)
-        await _send_stream_msg(
-            msg_chat_id,
-            _["queue_4"].format(position, title_t[:27], duration_min, user_name),
-            InlineKeyboardMarkup(btn),
-            queue_notice=True,
-        )
-    else:
-        db[vc_chat_id] = []
-        try:
-            await JARVIS.join_call(
-                vc_chat_id, msg_chat_id, file_path, video=video, image=thumbnail
-            )
-        except AssistantErr as ae:
-            db.pop(vc_chat_id, None)
-            return await app.send_message(chat_id=msg_chat_id, text=str(ae))
-        except Exception as je:
-            db.pop(vc_chat_id, None)
-            return await app.send_message(
-                chat_id=msg_chat_id,
-                text=f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {je}</blockquote>",
-            )
-        await put_queue(
-            vc_chat_id, msg_chat_id, stored_file, title_t, duration_min,
-            user_name, vidid, user_id, streamtype,
-        )
-        button = stream_markup_timer(_, vc_chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(vc_chat_id))
-        _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
-        _req_user = _safe_requester_html(user_name)
-        _yt_kind = "ᴠɪᴅᴇᴏ" if video else "ᴀᴜᴅɪᴏ"
-        _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5463107823946717464">🎵</emoji>'
-        caption = (
-            f"<blockquote>"
-            f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-            f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
-            f"└───────────────●"
-            f"</blockquote>\n"
-            f"<blockquote>"
-            f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
-            f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
-            f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}'
-            f"</blockquote>"
-        )
-        run = await _send_stream_msg(msg_chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
-        if db.get(vc_chat_id):
-            db[vc_chat_id][0]["mystic"] = run
-            db[vc_chat_id][0]["markup"] = "stream"
-        _start_progress_timer(vc_chat_id)
+    button = stream_markup_timer(_, vc_chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(vc_chat_id))
+    _title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
+    _req_user = _safe_requester_html(user_name)
+    _yt_kind = "ᴠɪᴅᴇᴏ" if video else "ᴀᴜᴅɪᴏ"
+    _yt_icon = '<emoji id="5375464961822695044">🎬</emoji>' if video else '<emoji id="5463107823946717464">🎵</emoji>'
+    caption = (
+        f"<blockquote>"
+        f'┌── ˹ {_yt_icon} <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href=\'https://t.me/{app.username}?start=info_{vidid}\'>{_title_short}</a></b>\n'
+        f"└───────────────●"
+        f"</blockquote>\n"
+        f"<blockquote>"
+        f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{_yt_kind}</code>\n'
+        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+        f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_req_user}'
+        f"</blockquote>"
+    )
+    await _deliver_or_queue_track(
+        vc_chat_id=vc_chat_id,
+        msg_chat_id=msg_chat_id,
+        stream_target=file_path,
+        stored_file=stored_file,
+        title=title_t,
+        duration_min=duration_min,
+        user_name=user_name,
+        vidid=vidid,
+        user_id=user_id,
+        streamtype=streamtype,
+        video=video,
+        thumbnail=thumbnail,
+        _=_,
+        caption=caption,
+        reply_markup=InlineKeyboardMarkup(button),
+    )
 
 
 # ── PLAY COMMAND (with or without / or , prefix) ─────────────────────────────
@@ -909,53 +953,36 @@ async def related_play_cb(client, query):
     title_t = title.title()
 
     # ── Queue or Play ─────────────────────────────────────────────────────────
-    if await is_active_chat(chat_id) and chat_id in JARVIS.active_calls:
-        await put_queue(
-            chat_id, chat_id, stored_file, title_t, duration_min,
-            user_name, vidid, user_id, "audio",
-        )
-        position = len(db.get(chat_id)) - 1
-        btn = aq_markup(_, chat_id)
-        await client.send_message(
-            chat_id=chat_id,
-            text=_["queue_4"].format(position, title_t[:27], duration_min, user_name),
-            reply_markup=InlineKeyboardMarkup(btn),
-        )
-    else:
-        db[chat_id] = []
-        try:
-            await JARVIS.join_call(chat_id, chat_id, file_path, video=False, image=thumbnail)
-        except AssistantErr as ae:
-            db.pop(chat_id, None)
-            return await client.send_message(chat_id, str(ae))
-        except Exception as je:
-            db.pop(chat_id, None)
-            return await client.send_message(
-                chat_id,
-                f"<blockquote>❌ ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}</blockquote>",
-            )
-        await put_queue(
-            chat_id, chat_id, stored_file, title_t, duration_min,
-            user_name, vidid, user_id, "audio",
-        )
-        button = stream_markup_timer(_, chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(chat_id))
-        _cb_title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
-        _cb_user = _safe_requester_html(user_name)
-        caption = (
-            f"<blockquote>"
-            f'┌── ˹ <emoji id="5994566609002303309">🎵</emoji> <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-            f'┆<emoji id="5039827436737397847">✨</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_cb_title_short}</a></b>\n'
-            f'┆\n'
-            f'┆<emoji id="5123230779593196220">⏰</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
-            f'┆<emoji id="6030722571412967168">🎤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_cb_user}\n'
-            f"└───────────────●"
-            f"</blockquote>"
-        )
-        run = await _send_stream_msg(chat_id, caption, InlineKeyboardMarkup(button), thumbnail=thumbnail)
-        if db.get(chat_id):
-            db[chat_id][0]["mystic"] = run
-            db[chat_id][0]["markup"] = "stream"
-        _start_progress_timer(chat_id)
+    button = stream_markup_timer(_, chat_id, "0:00", duration_min, autoplay_on=await is_autoplay(chat_id))
+    _cb_title_short = html.escape(title_t[:35] + "..." if len(title_t) > 35 else title_t)
+    _cb_user = _safe_requester_html(user_name)
+    caption = (
+        f"<blockquote>"
+        f'┌── ˹ <emoji id="5463107823946717464">🎵</emoji> <b><u>ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
+        f'┆<emoji id="5972072533833289156">🔹</emoji> <b><a href=\'https://www.youtube.com/watch?v={vidid}\'>{_cb_title_short}</a></b>\n'
+        f'┆\n'
+        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{duration_min}</code>\n'
+        f'┆<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {_cb_user}\n'
+        f"└───────────────●"
+        f"</blockquote>"
+    )
+    await _deliver_or_queue_track(
+        vc_chat_id=chat_id,
+        msg_chat_id=chat_id,
+        stream_target=file_path,
+        stored_file=stored_file,
+        title=title_t,
+        duration_min=duration_min,
+        user_name=user_name,
+        vidid=vidid,
+        user_id=user_id,
+        streamtype="audio",
+        video=False,
+        thumbnail=thumbnail,
+        _=_,
+        caption=caption,
+        reply_markup=InlineKeyboardMarkup(button),
+    )
 
 
 # ── CLOSE CALLBACK ────────────────────────────────────────────────────────────

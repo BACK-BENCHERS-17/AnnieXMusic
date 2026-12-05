@@ -72,7 +72,7 @@ def _reply(text):
 
 # ── PAUSE ─────────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["pause", "cpause"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
+    filters.command(["pause", "cpause"], prefixes=["/", ".", "!", ","]) & filters.group & ~BANNED_USERS
 )
 @AdminRightsCheck
 async def kpause(_, message: Message, lang, chat_id):
@@ -88,7 +88,7 @@ async def kpause(_, message: Message, lang, chat_id):
 
 # ── RESUME ────────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["resume", "cresume"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
+    filters.command(["resume", "cresume"], prefixes=["/", ".", "!", ","]) & filters.group & ~BANNED_USERS
 )
 @AdminRightsCheck
 async def kresume(_, message: Message, lang, chat_id):
@@ -149,7 +149,7 @@ async def kreload(client, message: Message):
 
 # ── STOP ──────────────────────────────────────────────────────────────────────
 @app.on_message(
-    filters.command(["stop", "end", "cstop", "cend"], prefixes=["/", "!", "."]) & filters.group & ~BANNED_USERS
+    filters.command(["stop", "end", "cstop", "cend"], prefixes=["/", "!", ".", ","]) & filters.group & ~BANNED_USERS
 )
 @AdminRightsCheck
 async def kstop(_, message: Message, lang, chat_id):
@@ -161,51 +161,111 @@ async def kstop(_, message: Message, lang, chat_id):
     )
 
 
-# ── SKIP ──────────────────────────────────────────────────────────────────────
-@app.on_message(
-    filters.command(["skip", "next", "cskip", "cnext"], prefixes=["/", "!", "."]) & filters.group & ~BANNED_USERS
-)
-@AdminRightsCheck
-async def kskip(_, message: Message, lang, chat_id):
-    check = db.get(chat_id)
-    if not check:
-        return await message.reply_text(_reply(f"{_EM['warn']} ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ."))
+async def _perform_skip(
+    chat_id: int,
+    *,
+    count: int = 1,
+    actor_mention: str,
+    lang: str,
+    reply_target: Message | None = None,
+    cb_query: CallbackQuery | None = None,
+) -> None:
+    """Unified, race-free skip handler for /skip commands and Skip inline buttons."""
+    from KHUSHI.core.call import _cancel_progress_timer, _finalize_mystic
+    from KHUSHI.utils.inline import stream_markup, stream_markup_timer
+    from KHUSHI.utils.thumbnails import get_thumb
 
+    _cancel_progress_timer(chat_id)
+    check = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
+    db[chat_id] = check
+    if not check:
+        if cb_query:
+            return await cb_query.answer("ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ", show_alert=True)
+        return await reply_target.reply_text(_reply(f"{_EM['warn']} ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ."))
+
+    await set_loop(chat_id, 0)
+    skip_count = max(1, min(count, len(check)))
+    old_mystic = check[0].get("mystic") if isinstance(check[0], dict) else None
     popped = None
-    try:
-        skip_count = 1
-        if len(message.command) >= 2 and message.command[1].isdigit():
-            skip_count = max(1, min(int(message.command[1]), len(check)))
-        for _ in range(skip_count):
-            if not check:
-                break
-            popped = check.pop(0)
-            if popped:
-                if popped.get("mystic") and not check and not await is_autoplay(chat_id):
-                    from KHUSHI.core.call import _finalize_mystic
-                    await _finalize_mystic(chat_id, popped.get("mystic"), completed=False)
-                await auto_clean(popped)
+    for _i in range(skip_count):
         if not check:
-            await message.reply_text(
-                _reply(f"{_EM['star']} <b>ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ</b> — ꜱᴛᴏᴘᴘɪɴɢ.\n{_EM['dot']} ʙʏ : {message.from_user.mention}"),
+            break
+        item = check.pop(0)
+        popped = item
+        if isinstance(item, dict) and item.get("mystic") and not old_mystic:
+            old_mystic = item.get("mystic")
+        await auto_clean(item)
+
+    if not check:
+        ap_on = await is_autoplay(chat_id)
+        if ap_on:
+            if cb_query:
+                await cb_query.answer("⏭ ꜱᴋɪᴘᴘɪɴɢ · ʟᴏᴀᴅɪɴɢ ᴀᴜᴛᴏᴘʟᴀʏ…", show_alert=False)
+            status_msg = None
+            try:
+                status_text = _reply(
+                    f"{_EM['zap']} <b>ꜱᴋɪᴘᴘᴇᴅ</b>\n"
+                    f"{_EM['dot']} ꜰɪɴᴅɪɴɢ ɴᴇxᴛ ᴀᴜᴛᴏᴘʟᴀʏ ᴛʀᴀᴄᴋ…\n"
+                    f"{_EM['dot']} ʙʏ : {actor_mention}"
+                )
+                if reply_target:
+                    status_msg = await reply_target.reply_text(status_text, reply_markup=_close())
+                elif cb_query and cb_query.message:
+                    status_msg = await app.send_message(cb_query.message.chat.id, status_text, reply_markup=_close())
+            except Exception:
+                status_msg = None
+            await _finalize_mystic(chat_id, old_mystic, completed=False)
+            if isinstance(popped, dict) and status_msg:
+                popped["mystic"] = status_msg
+            return await JARVIS.stop_or_autoplay(chat_id, popped)
+
+        await _finalize_mystic(chat_id, old_mystic, completed=False)
+        if cb_query:
+            await cb_query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ꜱᴛᴏᴘᴘɪɴɢ", show_alert=False)
+        else:
+            await reply_target.reply_text(
+                _reply(f"{_EM['star']} <b>ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ</b> — ꜱᴛᴏᴘᴘɪɴɢ.\n{_EM['dot']} ʙʏ : {actor_mention}"),
                 reply_markup=_close(),
             )
-            return await JARVIS.stop_or_autoplay(chat_id, popped)
-    except Exception:
-        return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ."))
+        return await JARVIS.stop_or_autoplay(chat_id, popped)
 
-    title_raw = str(check[0].get("title", "Unknown")).title()
-    is_video = str(check[0].get("streamtype", "audio")).lower() == "video"
-    try:
-        await JARVIS.skip_stream(chat_id, check[0]["file"], video=is_video)
-        check[0]["played"] = 0
-    except Exception as e:
-        return await message.reply_text(_reply(f"{_EM['cross']} ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ: <code>{type(e).__name__}</code>"))
-
-    try:
-        from KHUSHI.utils.inline import stream_markup, stream_markup_timer
-
+    # Try starting next_item cleanly; if a queued track fails to resolve, fall forward up to 3 tracks
+    switched = False
+    last_err = None
+    for _attempt in range(3):
+        if not check:
+            break
         next_item = check[0]
+        is_video = str(next_item.get("streamtype", "audio")).lower() == "video"
+        try:
+            await JARVIS.skip_stream(chat_id, next_item["file"], video=is_video)
+            next_item["played"] = 0
+            switched = True
+            break
+        except Exception as e:
+            last_err = e
+            broken = check.pop(0)
+            await auto_clean(broken)
+
+    if not switched:
+        msg_err = f"ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ: {type(last_err).__name__}" if last_err else "ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ"
+        if cb_query:
+            return await cb_query.answer(msg_err, show_alert=True)
+        return await reply_target.reply_text(_reply(f"{_EM['cross']} <code>{html.escape(msg_err)}</code>"))
+
+    if cb_query:
+        await cb_query.answer("ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
+
+    next_item = check[0]
+    _ = lang if isinstance(lang, dict) else get_string(lang)
+    is_video = str(next_item.get("streamtype", "audio")).lower() == "video"
+    title_raw = str(next_item.get("title", "Unknown")).title()
+    target_chat_id = (
+        reply_target.chat.id
+        if reply_target
+        else (cb_query.message.chat.id if cb_query and cb_query.message else chat_id)
+    )
+    try:
         next_title = html.escape(title_raw[:35] + ("..." if len(title_raw) > 35 else ""))
         next_dur = str(next_item.get("dur", "0:00") or "0:00")
         next_vid = next_item.get("vidid", "")
@@ -213,14 +273,16 @@ async def kskip(_, message: Message, lang, chat_id):
         next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
         next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5463107823946717464">🎵</emoji>'
         ap_on = await is_autoplay(chat_id)
-        if ":" in next_dur:
-            btn = stream_markup_timer(lang, chat_id, "0:00", next_dur, autoplay_on=ap_on)
-        else:
-            btn = stream_markup(lang, chat_id, autoplay_on=ap_on)
-        if next_vid and next_vid not in ("telegram", "soundcloud"):
-            _title_html = f'<a href="https://t.me/{app.username}?start=info_{next_vid}">{next_title}</a>'
-        else:
-            _title_html = next_title
+        btn = (
+            stream_markup_timer(_, chat_id, "0:00", next_dur, autoplay_on=ap_on)
+            if ":" in next_dur
+            else stream_markup(_, chat_id, autoplay_on=ap_on)
+        )
+        _title_html = (
+            f'<a href="https://t.me/{app.username}?start=info_{next_vid}">{next_title}</a>'
+            if next_vid and next_vid not in ("telegram", "soundcloud")
+            else next_title
+        )
         cap = (
             f"<blockquote>"
             f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
@@ -231,27 +293,69 @@ async def kskip(_, message: Message, lang, chat_id):
             f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
             f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
             f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-            f'<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {message.from_user.mention}'
+            f'<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {actor_mention}'
             f"</blockquote>"
         )
+        thumb = None
+        if next_vid and next_vid not in ("telegram", "soundcloud"):
+            try:
+                thumb = await get_thumb(next_vid)
+            except Exception:
+                thumb = None
         run = await _notify_now_playing(
-            message.chat.id,
+            target_chat_id,
             cap,
             InlineKeyboardMarkup(btn),
-            previous_message=popped.get("mystic") if popped else None,
+            photo=thumb,
+            previous_message=old_mystic,
         )
         if run:
             next_item["mystic"] = run
             next_item["markup"] = "stream"
+        if (
+            cb_query
+            and cb_query.message
+            and (not old_mystic or getattr(cb_query.message, "id", None) != getattr(old_mystic, "id", None))
+        ):
+            try:
+                await cb_query.message.delete()
+            except Exception:
+                pass
     except Exception:
-        await message.reply_text(
-            _reply(
-                f"{_EM['fire']} <b><u>ꜱᴋɪᴘᴘᴇᴅ</u></b>\n"
-                f"{_EM['dot']} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ :</b> {html.escape(title_raw)}\n"
-                f"{_EM['dot']} <b>ʙʏ :</b> {message.from_user.mention}"
-            ),
-            reply_markup=_close(),
-        )
+        if reply_target:
+            await reply_target.reply_text(
+                _reply(
+                    f"{_EM['fire']} <b><u>ꜱᴋɪᴘᴘᴇᴅ</u></b>\n"
+                    f"{_EM['dot']} <b>ɴᴏᴡ ᴘʟᴀʏɪɴɢ :</b> {html.escape(title_raw)}\n"
+                    f"{_EM['dot']} <b>ʙʏ :</b> {actor_mention}"
+                ),
+                reply_markup=_close(),
+            )
+
+
+# ── SKIP ──────────────────────────────────────────────────────────────────────
+@app.on_message(
+    filters.command(["skip", "next", "cskip", "cnext"], prefixes=["/", "!", ".", ","]) & filters.group & ~BANNED_USERS
+)
+@AdminRightsCheck
+async def kskip(_, message: Message, lang, chat_id):
+    skip_count = 1
+    if len(message.command) >= 2:
+        arg = message.command[1].strip()
+        if not arg.isdigit() or int(arg) < 1:
+            return await message.reply_text(
+                _reply(f"{_EM['warn']} ᴜsᴀɢᴇ: <code>/skip</code> ᴏʀ <code>/skip [1-N]</code>"),
+                reply_markup=_close(),
+            )
+        skip_count = int(arg)
+    actor = message.from_user.mention if message.from_user else "Admin"
+    await _perform_skip(
+        chat_id,
+        count=skip_count,
+        actor_mention=actor,
+        lang=lang,
+        reply_target=message,
+    )
 
 
 # ── LOOP ──────────────────────────────────────────────────────────────────────
@@ -582,90 +686,14 @@ async def admin_control_cb(client, query: CallbackQuery, _):
                 pass
 
     elif action == "Skip":
-        check = db.get(chat_id)
-        if not check:
-            return await query.answer("ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ", show_alert=True)
-        popped = None
-        try:
-            popped = check.pop(0)
-            if popped:
-                await auto_clean(popped)
-        except Exception:
-            return await query.answer("ᴄᴀɴɴᴏᴛ ꜱᴋɪᴘ", show_alert=True)
-        if not check:
-            await query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ꜱᴛᴏᴘᴘɪɴɢ", show_alert=False)
-            return await JARVIS.stop_or_autoplay(chat_id, popped)
-
-        next_item = check[0]
-        is_video = str(next_item.get("streamtype", "audio")).lower() == "video"
-        try:
-            await JARVIS.skip_stream(chat_id, next_item["file"], video=is_video)
-            next_item["played"] = 0
-        except Exception as e:
-            return await query.answer(f"Skip failed: {type(e).__name__}", show_alert=True)
-
-        await query.answer("ꜱᴋɪᴘᴘᴇᴅ", show_alert=False)
-        try:
-            from KHUSHI.utils.inline import stream_markup, stream_markup_timer
-
-            raw_title = str(next_item.get("title", "Unknown")).title()
-            next_title = html.escape(raw_title[:35] + ("..." if len(raw_title) > 35 else ""))
-            next_dur = str(next_item.get("dur", "0:00") or "0:00")
-            next_vid = next_item.get("vidid", "")
-            next_by = _safe_requester_html(next_item.get("by", "User"))
-            skip_by = query.from_user.mention if query.from_user else "Admin"
-            next_kind = "ᴠɪᴅᴇᴏ" if is_video else "ᴀᴜᴅɪᴏ"
-            next_icon = '<emoji id="5375464961822695044">🎬</emoji>' if is_video else '<emoji id="5463107823946717464">🎵</emoji>'
-            ap_on = await is_autoplay(chat_id)
-            if ":" in next_dur:
-                btn = stream_markup_timer(_, chat_id, "0:00", next_dur, autoplay_on=ap_on)
-            else:
-                btn = stream_markup(_, chat_id, autoplay_on=ap_on)
-
-            if next_vid and next_vid not in ("telegram", "soundcloud"):
-                _title_html = f'<a href="https://t.me/{app.username}?start=info_{next_vid}">{next_title}</a>'
-            else:
-                _title_html = next_title
-
-            new_cap = (
-                f"<blockquote>"
-                f'┌── ˹ {next_icon} <b><u>ꜱᴋɪᴘᴘᴇᴅ · ɴᴏᴡ ᴘʟᴀʏɪɴɢ</u></b> ˼ ──●\n'
-                f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b>{_title_html}</b>\n'
-                f"└───────────────●"
-                f"</blockquote>\n"
-                f"<blockquote>"
-                f'<emoji id="6095843123252957701">⚡️</emoji> <b>ᴍᴏᴅᴇ :</b>  <code>{next_kind}</code>\n'
-                f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{html.escape(next_dur)}</code>\n'
-                f'<emoji id="5884366771913233289">👤</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  {next_by}\n'
-                f'<emoji id="6021792097454002931">🪄</emoji> <b>ꜱᴋɪᴘᴘᴇᴅ ʙʏ :</b>  {skip_by}'
-                f"</blockquote>"
-            )
-            markup_obj = InlineKeyboardMarkup(btn)
-            old_mystic = popped.get("mystic") if popped else None
-            fresh_msg = await _notify_now_playing(
-                query.message.chat.id,
-                new_cap,
-                markup_obj,
-                previous_message=old_mystic,
-            )
-            if fresh_msg:
-                next_item["mystic"] = fresh_msg
-                next_item["markup"] = "stream"
-
-            if (
-                query.message
-                and (
-                    not old_mystic
-                    or getattr(query.message, "id", None)
-                    != getattr(old_mystic, "id", None)
-                )
-            ):
-                try:
-                    await query.message.delete()
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        skip_by = query.from_user.mention if query.from_user else "Admin"
+        await _perform_skip(
+            chat_id,
+            count=1,
+            actor_mention=skip_by,
+            lang=_,
+            cb_query=query,
+        )
 
     elif action == "Stop":
         await JARVIS.stop_stream(chat_id)
