@@ -76,6 +76,7 @@ _INLINE_METRICS = {
     "last_tier": "none",
     "tier_errors": [],
 }
+_BEST_INLINE_TIER: Optional[str] = None
 
 
 def _utf16_len(s: str) -> int:
@@ -782,15 +783,19 @@ async def inline_query_handler(client, inline_query: InlineQuery):
         )
         return
 
-    _tier_plan = (
-        ("rich", True, True, False),
-        ("rich_preview_plain_kb", True, True, False),
+    global _BEST_INLINE_TIER
+    _base_plan = [
+        ("rich", True, False, False),
+        ("rich_preview_plain_kb", True, False, False),
+        ("rich_entities", True, False, False),
         ("rich_plain_kb", True, True, False),
-        ("rich_entities", True, True, False),
         ("rich_mtproto", False, False, True),
         ("minimal", True, True, True),
-    )
-    for tier, use_bot_api, allow_no_thumb, allow_mtproto in _tier_plan:
+    ]
+    if _BEST_INLINE_TIER:
+        _base_plan.sort(key=lambda entry: 0 if entry[0] == _BEST_INLINE_TIER else 1)
+
+    for tier, use_bot_api, allow_no_thumb, allow_mtproto in _base_plan:
         results = _compose_results(
             tracks,
             mode=mode,
@@ -808,6 +813,8 @@ async def inline_query_handler(client, inline_query: InlineQuery):
             allow_no_thumb_retry=allow_no_thumb,
             allow_mtproto=allow_mtproto,
         ):
+            if _INLINE_METRICS.get("last_tier") == tier:
+                _BEST_INLINE_TIER = tier
             break
 
 
