@@ -15,6 +15,7 @@ from pyrogram.types import (
 from youtubesearchpython.__future__ import VideosSearch
 
 import config
+from strings import helpers
 from KHUSHI import LOGGER, YouTube, app
 from KHUSHI.misc import BANNED_USERS
 from KHUSHI.platforms.Youtube import (
@@ -23,7 +24,8 @@ from KHUSHI.platforms.Youtube import (
     is_api_available,
     yt_api_search,
 )
-from KHUSHI.utils.draft_stream import answer_inline_query_bot_api, inline_kb_to_bot_api
+from KHUSHI.utils.draft_stream import _to_bot_api_html, answer_inline_query_bot_api, inline_kb_to_bot_api
+from KHUSHI.utils.inline import ICONS, InlineKeyboardButton as StyledBtn
 from KHUSHI.utils.inlinequery import INLINE_THUMB_URL
 
 _LOGGER = LOGGER(__name__)
@@ -118,15 +120,30 @@ def _safe_duration(item: Dict) -> str:
 def _to_bot_api_article(article: InlineQueryResultArticle, idx: int) -> dict:
     """Serialize an InlineQueryResultArticle into a Telegram Bot API JSON dict."""
     imc = article.input_message_content
-    content_obj: dict = {
-        "message_text": imc.message_text,
-    }
+    raw_text = str(imc.message_text)
     parse_mode = getattr(imc, "parse_mode", None)
-    if parse_mode == enums.ParseMode.HTML or str(parse_mode).upper().endswith("HTML"):
-        content_obj["parse_mode"] = "HTML"
-        content_obj["link_preview_options"] = {"is_disabled": True}
-
     raw_id = str(getattr(article, "id", None) or f"res_{idx}")[:64]
+
+    if parse_mode == enums.ParseMode.HTML or str(parse_mode).upper().endswith("HTML"):
+        is_rich_card = raw_id.startswith("card_")
+        thumb = getattr(article, "thumb_url", None)
+        content_obj: dict = {
+            "message_text": _to_bot_api_html(raw_text) if is_rich_card else raw_text,
+            "parse_mode": "HTML",
+            "link_preview_options": (
+                {
+                    "is_disabled": False,
+                    "url": str(thumb),
+                    "prefer_large_media": True,
+                    "show_above_text": True,
+                }
+                if (is_rich_card and thumb)
+                else {"is_disabled": True}
+            ),
+        }
+    else:
+        content_obj = {"message_text": raw_text}
+
     payload: dict = {
         "type": "article",
         "id": raw_id,
@@ -185,14 +202,13 @@ def _build_track_card(
     safe_duration = html.escape(duration)
     safe_link = html.escape(link, quote=True)
 
-    card_text = (
-        f"<blockquote>🔹 <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n"
-        f"🎵 <a href=\"{safe_link}\"><b>{safe_title}</b></a>\n"
-        f"📺 <b>ᴄʜᴀɴɴᴇʟ :</b> {safe_channel}\n"
-        f"⏳ <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code></blockquote>"
-    )
-
     if minimal:
+        card_text = (
+            f"<blockquote>🔹 <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n"
+            f"🎵 <a href=\"{safe_link}\"><b>{safe_title}</b></a>\n"
+            f"📺 <b>ᴄʜᴀɴɴᴇʟ :</b> {safe_channel}\n"
+            f"⏳ <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code></blockquote>"
+        )
         return InlineQueryResultArticle(
             id=f"cardm_{idx}_{vid[:20]}",
             title=title[:80],
@@ -205,19 +221,47 @@ def _build_track_card(
             ),
         )
 
+    rich_card_text = (
+        f"<blockquote>{helpers.BILLI_BRAND}</blockquote>\n"
+        f"<blockquote>"
+        f'┌── ˹ <emoji id="5463107823946717464">🎵</emoji> <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b> ˼ ──●\n'
+        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <a href="{safe_link}"><b>{safe_title}</b></a>\n'
+        f"┆\n"
+        f'┆<emoji id="5972072533833289156">🔹</emoji> <b>ᴄʜᴀɴɴᴇʟ :</b> {safe_channel}\n'
+        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code>\n'
+        f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b> <code>{html.escape(vid)}</code>\n'
+        f"└───────────────●"
+        f"</blockquote>\n"
+        f'<blockquote><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼</blockquote>'
+    )
+
     buttons = [
         [
-            InlineKeyboardButton("🎵 ʏᴏᴜᴛᴜʙᴇ", url=link),
-            InlineKeyboardButton(
-                "⬇ ɪɴꜰᴏ & ᴅᴏᴡɴʟᴏᴀᴅ",
-                url=f"https://t.me/{bot_username}?start=info_{vid}",
+            StyledBtn(
+                "ᴅᴏᴡɴʟᴏᴀᴅ",
+                url=f"https://t.me/{bot_username}?start=dl_{vid}",
+                style="primary",
+                icon_custom_emoji_id=ICONS["music"],
+            ),
+            StyledBtn(
+                "ʏᴏᴜᴛᴜʙᴇ",
+                url=link,
+                style="danger",
+                icon_custom_emoji_id=ICONS["video"],
             ),
         ],
         [
-            InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ᴀɢᴀɪɴ", switch_inline_query_current_chat=""),
-            InlineKeyboardButton(
-                "➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
+            StyledBtn(
+                "ꜱᴇᴀʀᴄʜ ᴀɢᴀɪɴ",
+                switch_inline_query_current_chat="",
+                style="default",
+                icon_custom_emoji_id=ICONS["sparkle"],
+            ),
+            StyledBtn(
+                "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                 url=f"https://t.me/{bot_username}?startgroup=true",
+                style="success",
+                icon_custom_emoji_id=ICONS["zap"],
             ),
         ],
     ]
@@ -228,9 +272,9 @@ def _build_track_card(
         description=f"⏳ {duration} • {channel}",
         thumb_url=thumb,
         input_message_content=InputTextMessageContent(
-            card_text,
+            rich_card_text,
             parse_mode=enums.ParseMode.HTML,
-            disable_web_page_preview=True,
+            disable_web_page_preview=False,
         ),
         reply_markup=InlineKeyboardMarkup(buttons),
     )
