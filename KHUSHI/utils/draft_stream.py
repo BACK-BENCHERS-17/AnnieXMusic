@@ -38,7 +38,7 @@ def new_draft_id() -> int:
 
 
 def _to_bot_api_html(text: str) -> str:
-    """Convert Pyrogram `<emoji id="...">` tags to Bot API `<tg-emoji>` and resolve owner links."""
+    """Convert Pyrogram emoji HTML tags to Bot API tg-emoji format and resolve owner links."""
     try:
         from KHUSHI.utils.owner_brand import apply_powered_by
         text = apply_powered_by(text)
@@ -480,6 +480,58 @@ async def answer_inline_query_bot_api(
         raise
     except Exception as e:
         _log.warning("[BotAPI] answerInlineQuery error: %s", e)
+        return False, str(e)
+
+
+async def edit_inline_bot_api_message(
+    inline_message_id: str,
+    html_text: str,
+    *,
+    markup=None,
+    bot_username: str = "BilliMusicRobot",
+    preview_url: Optional[str] = None,
+    show_above_text: bool = True,
+) -> tuple[bool, str]:
+    """Edit a sent inline message via Bot API `editMessageText(inline_message_id=...)`."""
+    if not BOT_TOKEN or not inline_message_id:
+        return False, "missing BOT_TOKEN or inline_message_id"
+    formatted = _to_bot_api_html(html_text)
+    uname = (bot_username or "BilliMusicRobot").lstrip("@")
+    if "tg://user?id=" in formatted:
+        formatted = re.sub(r"tg://user\?id=\d+", f"https://t.me/{uname}", formatted)
+    link_preview_opts = (
+        {
+            "is_disabled": False,
+            "url": str(preview_url),
+            "prefer_large_media": True,
+            "show_above_text": bool(show_above_text),
+        }
+        if preview_url
+        else {"is_disabled": True}
+    )
+    payload: dict = {
+        "inline_message_id": str(inline_message_id),
+        "text": formatted,
+        "parse_mode": "HTML",
+        "link_preview_options": link_preview_opts,
+    }
+    kb = inline_kb_to_bot_api(markup)
+    if kb:
+        payload["reply_markup"] = kb
+    try:
+        res = await _get_client().post(f"{_BOT_API_ROOT}/editMessageText", json=payload)
+        data = res.json()
+        if res.status_code == 200 and data.get("ok"):
+            return True, ""
+        desc = str(data.get("description") or res.text[:200])
+        if "message is not modified" in desc.lower():
+            return True, ""
+        _log.debug("[BotAPI] editMessageText(inline) failed (%s): %s", res.status_code, desc[:160])
+        return False, desc
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _log.debug("[BotAPI] editMessageText(inline) error: %s", e)
         return False, str(e)
 
 
