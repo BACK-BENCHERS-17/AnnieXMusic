@@ -120,7 +120,7 @@ async def _set_menu_button():
 
 
 async def _set_bot_settings():
-    """Apply Bot API 10.5 (Nov 22, 2026) bot settings and inspect BotFullInfo."""
+    """Apply bot settings and verify inline query support via getMe."""
     try:
         from KHUSHI.utils.draft_stream import get_bot_full_info, set_my_settings
 
@@ -132,11 +132,25 @@ async def _set_bot_settings():
         )
         info = await get_bot_full_info()
         if info:
+            inline_enabled = info.get("supports_inline_queries")
             LOGGER("KHUSHI").info(
-                f"Bot API 10.5 settings={'OK' if ok else 'SKIP'} | "
+                f"Bot settings={'OK' if ok else 'SKIP'} | "
+                f"inline_mode={inline_enabled} | "
                 f"usernames={info.get('active_usernames')} | "
                 f"topic_sidebar={info.get('has_topic_sidebar')}"
             )
+            if inline_enabled is False:
+                uname = getattr(app, "username", None) or info.get("username") or "your_bot"
+                warn_msg = (
+                    f"⚠️ Inline Mode is DISABLED on @BotFather for @{uname}!\n"
+                    f"Open @BotFather -> /setinline -> Select @{uname} -> Enter placeholder."
+                )
+                LOGGER("KHUSHI").warning(warn_msg)
+                if config.LOGGER_ID:
+                    try:
+                        await app.send_message(config.LOGGER_ID, warn_msg)
+                    except Exception:
+                        pass
     except Exception as e:
         LOGGER("KHUSHI").debug(f"setMySettings skipped: {e}")
 
