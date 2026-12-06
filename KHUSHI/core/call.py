@@ -1,7 +1,11 @@
 import asyncio
 import gc
 import html
+import json
 import os
+import re
+import shlex
+import subprocess
 from datetime import datetime, timedelta
 from typing import Union
 
@@ -35,6 +39,205 @@ if not hasattr(pyrogram_errors, "GroupcallForbidden"):
 from pytgcalls import PyTgCalls
 from pytgcalls.exceptions import NoActiveGroupCall, MTProtoClientNotConnected
 from pytgcalls.types import AudioQuality, ChatUpdate, MediaStream, StreamEnded, Update, VideoQuality
+
+
+_FFMPEG_SUPPORTED_CACHE: dict[str, set[str]] = {}
+_FFMPEG_SUPPORTED_LOCKS: dict[str, asyncio.Lock] = {}
+_FFMPEG_SAFEGUARDS_INSTALLED = False
+
+
+def _install_pytgcalls_ffmpeg_safeguards() -> None:
+    """Eliminate py-tgcalls 2.2.11 ffmpeg -h spam and zombie ffprobe Timeouts on Python 3.12."""
+    global _FFMPEG_SAFEGUARDS_INSTALLED
+    if _FFMPEG_SAFEGUARDS_INSTALLED:
+        return
+    try:
+        from pytgcalls import ffmpeg as _ptg_ffmpeg
+        from pytgcalls.types.stream import media_stream as _ptg_media_stream
+        from pytgcalls.exceptions import (
+            ImageSourceFound,
+            InvalidVideoProportion,
+            LiveStreamFound,
+            NoAudioSourceFound,
+            NoVideoSourceFound,
+        )
+        from pytgcalls.types.raw import AudioParameters, VideoParameters
+        from ntgcalls import FFmpegError
+    except Exception:
+        return
+
+    async def _safe_cleanup_commands(
+        commands: list[str],
+        process_name: str | None = None,
+        blacklist: list[str] | None = None,
+    ) -> list[str]:
+        if not commands:
+            return []
+        binary = commands[0] if not process_name else process_name
+        supported = _FFMPEG_SUPPORTED_CACHE.get(binary)
+        if supported is None:
+            lock = _FFMPEG_SUPPORTED_LOCKS.setdefault(binary, asyncio.Lock())
+            async with lock:
+                supported = _FFMPEG_SUPPORTED_CACHE.get(binary)
+                if supported is None:
+                    proc_res = None
+                    try:
+                        proc_res = await asyncio.create_subprocess_exec(
+                            binary,
+                            "-h",
+                            "full",
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                        )
+                        stdout, _ = await asyncio.wait_for(proc_res.communicate(), timeout=35)
+                        result = stdout.decode("utf-8", errors="replace")
+                        parsed = set(re.findall(r"(?m)^ *(-\w+).*?\s+", result))
+                        parsed.add("-i")
+                        _FFMPEG_SUPPORTED_CACHE[binary] = parsed
+                        supported = parsed
+                    except FileNotFoundError:
+                        raise FFmpegError(f"{commands[0]} not installed")
+                    except (asyncio.TimeoutError, TimeoutError, subprocess.TimeoutExpired, json.JSONDecodeError) as err:
+                        if proc_res is not None:
+                            try:
+                                proc_res.kill()
+                                await proc_res.wait()
+                            except Exception:
+                                pass
+                        raise TimeoutError(f"{binary} -h full timed out") from err
+                    except BaseException:
+                        if proc_res is not None:
+                            try:
+                                proc_res.kill()
+                            except Exception:
+                                pass
+                        raise
+
+        new_commands: list[str] = []
+        ignore_next = False
+        for v in commands:
+            if len(v) > 0:
+                if v[0] == "-":
+                    ignore_next = v not in supported or (blacklist is not None and v in blacklist)
+                if not ignore_next:
+                    new_commands.append(v)
+                elif v[0] != "-":
+                    ignore_next = False
+        return new_commands
+
+    async def _safe_check_stream(
+        ffmpeg_parameters: str | None,
+        path: str,
+        stream_parameters: Union[AudioParameters, VideoParameters],
+        before_commands: list[str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        probe_timeout = 35
+        cmd = await _safe_cleanup_commands(
+            _ptg_ffmpeg.build_command(
+                "ffprobe",
+                ffmpeg_parameters,
+                path,
+                stream_parameters,
+                before_commands,
+                headers,
+                False,
+            )
+        )
+        ffprobe = None
+        try:
+            ffprobe = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            raise FFmpegError("ffprobe not installed")
+
+        try:
+            stdout, stderr = await asyncio.wait_for(ffprobe.communicate(), timeout=probe_timeout)
+            result = json.loads(stdout.decode("utf-8", errors="replace")) or {}
+            stream_list = result.get("streams", [])
+            format_content = result.get("format", [])
+            if "No such file" in stderr.decode("utf-8", errors="replace"):
+                raise FileNotFoundError()
+        except (asyncio.TimeoutError, TimeoutError, subprocess.TimeoutExpired) as err:
+            if ffprobe is not None:
+                try:
+                    ffprobe.kill()
+                    await ffprobe.wait()
+                except Exception:
+                    pass
+            raise TimeoutError(f"ffprobe timed out after {probe_timeout}s") from err
+        except json.JSONDecodeError:
+            if ffprobe is not None:
+                try:
+                    ffprobe.kill()
+                    await ffprobe.wait()
+                except Exception:
+                    pass
+            raise
+        except BaseException:
+            if ffprobe is not None:
+                try:
+                    ffprobe.kill()
+                except Exception:
+                    pass
+            raise
+
+        have_video = False
+        is_image = True
+        have_audio = False
+        have_valid_video = False
+        original_width, original_height = 0, 0
+
+        for stream in stream_list:
+            codec_type = stream.get("codec_type", "")
+            codec_name = stream.get("codec_name", "")
+            if codec_type == "video":
+                is_image &= codec_name in ("png", "jpeg", "jpg", "mjpeg")
+                have_video = True
+                original_width = int(stream.get("width", 0))
+                original_height = int(stream.get("height", 0))
+                if original_height and original_width:
+                    have_valid_video = True
+            elif codec_type == "audio":
+                have_audio = True
+
+        if isinstance(stream_parameters, VideoParameters):
+            if not have_video:
+                raise NoVideoSourceFound(path)
+            if not have_valid_video:
+                raise InvalidVideoProportion("Video proportion not found")
+
+            ratio = float(original_width) / original_height
+            new_w = min(original_width, stream_parameters.width)
+            new_h = int(new_w / ratio)
+            if new_h > stream_parameters.height and stream_parameters.adjust_by_height:
+                new_h = stream_parameters.height
+                new_w = int(new_h * ratio)
+            new_w = new_w - 1 if new_w % 2 else new_w
+            new_h = new_h - 1 if new_h % 2 else new_h
+            stream_parameters.height = new_h
+            stream_parameters.width = new_w
+            if is_image:
+                stream_parameters.frame_rate = 10
+                raise ImageSourceFound(path)
+
+        if isinstance(stream_parameters, AudioParameters) and not have_audio:
+            raise NoAudioSourceFound(path)
+
+        if "duration" not in format_content:
+            raise LiveStreamFound(path)
+
+    _ptg_ffmpeg.cleanup_commands = _safe_cleanup_commands
+    _ptg_ffmpeg.check_stream = _safe_check_stream
+    _ptg_media_stream.cleanup_commands = _safe_cleanup_commands
+    _ptg_media_stream.check_stream = _safe_check_stream
+    _FFMPEG_SAFEGUARDS_INSTALLED = True
+
+
+_install_pytgcalls_ffmpeg_safeguards()
 
 import config
 from strings import get_string, helpers
@@ -250,25 +453,15 @@ def _is_cdn_url(path: str) -> bool:
 
 
 _CDN_AUDIO_FFMPEG_FLAGS = (
-    "-reconnect 1 "
-    "-reconnect_streamed 1 "
-    "-reconnect_at_eof 1 "
-    "-reconnect_on_network_error 1 "
-    "-reconnect_delay_max 2 "
-    "-rw_timeout 8000000 "
+    "-rw_timeout 6000000 "
     "-thread_queue_size 256 "
     "-threads 1 "
     "-fflags +genpts "
-    "-analyzeduration 350000 "
-    "-probesize 500000"
+    "-analyzeduration 300000 "
+    "-probesize 300000"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS = (
-    "-reconnect 1 "
-    "-reconnect_streamed 1 "
-    "-reconnect_at_eof 1 "
-    "-reconnect_on_network_error 1 "
-    "-reconnect_delay_max 2 "
     "-rw_timeout 8000000 "
     "-thread_queue_size 512 "
     "-threads 2 "
@@ -276,6 +469,92 @@ _CDN_VIDEO_FFMPEG_FLAGS = (
     "-analyzeduration 1200000 "
     "-probesize 2000000"
 )
+
+
+def _extract_id_from_url(url: str) -> str | None:
+    try:
+        from urllib.parse import parse_qs, urlparse
+        qs = parse_qs(urlparse(url).query)
+        cand = (qs.get("id") or qs.get("v") or [None])[0]
+        if cand and re.fullmatch(r"[A-Za-z0-9_-]{11}", cand):
+            return cand
+    except Exception:
+        pass
+    return None
+
+
+async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, timeout_sec: float = 12.0) -> str:
+    """Download non-live remote audio URL to local disk when fast so ffprobe/ffmpeg avoid network timeouts."""
+    if not link or not link.startswith(("http://", "https://")):
+        return link
+    low = link.lower()
+    if ".m3u8" in low or "playlist.m3u8" in low:
+        return link
+
+    try:
+        from KHUSHI.core.dir import DOWNLOAD_DIR
+        from KHUSHI.utils.downloader import file_exists
+        import aiohttp
+
+        vid = vid_hint if (vid_hint and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(vid_hint))) else _extract_id_from_url(link)
+        if vid:
+            existing = file_exists(vid)
+            if existing and os.path.isfile(existing) and os.path.getsize(existing) > 8192:
+                return existing
+
+        stem = vid or f"cdn_{abs(hash(link))}"
+        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+        headers = _get_cdn_headers() if "googlevideo.com" in link else {"User-Agent": "Mozilla/5.0"}
+        max_bytes = 35 * 1024 * 1024
+
+        timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=5.0)
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.get(link, headers=headers, allow_redirects=True) as resp:
+                if resp.status not in (200, 206):
+                    return link
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
+                    return link
+                ext = "m4a"
+                if "webm" in ctype:
+                    ext = "webm"
+                elif "mpeg" in ctype or "mp3" in ctype:
+                    ext = "mp3"
+                elif "ogg" in ctype or "opus" in ctype:
+                    ext = "ogg"
+                elif "mp4" in ctype or "aac" in ctype:
+                    ext = "m4a"
+
+                dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
+                tmp_path = f"{dest_path}.part"
+                total = 0
+                try:
+                    with open(tmp_path, "wb") as fp:
+                        async for chunk in resp.content.iter_chunked(65536):
+                            if not chunk:
+                                continue
+                            total += len(chunk)
+                            if total > max_bytes:
+                                return link
+                            fp.write(chunk)
+                    if total > 8192 and os.path.isfile(tmp_path):
+                        os.replace(tmp_path, dest_path)
+                        if vid:
+                            try:
+                                from KHUSHI.utils.url_cache import put_file_path as _pfp
+                                asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
+                            except Exception:
+                                pass
+                        return dest_path
+                finally:
+                    if os.path.exists(tmp_path):
+                        try:
+                            os.remove(tmp_path)
+                        except OSError:
+                            pass
+    except Exception as _mat_err:
+        LOGGER(__name__).debug("[PLAY] Remote audio local cache skipped: %s", _mat_err)
+    return link
 
 
 def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = None) -> MediaStream:
@@ -339,6 +618,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
 # ── Per-chat progress-bar timer tasks ────────────────────────────────────────
 _timer_tasks: dict[int, "asyncio.Task"] = {}
 _play_locks: dict[int, "asyncio.Lock"] = {}
+_joining_locks: dict[int, "asyncio.Lock"] = {}
 _chat_stream_gen: dict[int, int] = {}
 _joining_calls: set[int] = set()
 _stopping_calls: set[int] = set()
@@ -1414,12 +1694,16 @@ class Call:
             if n == 0 or not live_url:
                 raise AssistantErr(f"Could not resolve live stream for vid={vidid}. Try /play again.")
             link = live_url
+        if not video and link and link.startswith("http"):
+            link = await _materialize_remote_audio(link)
         # "vid_VIDEOID" is a queue placeholder — resolve to a real path/URL before streaming
         elif link and link.startswith("vid_"):
             vidid = link[4:]
             from KHUSHI.utils.downloader import fast_get_stream
             resolved = await fast_get_stream(vidid, video=bool(video))
             if resolved:
+                if not video and str(resolved).startswith("http"):
+                    resolved = await _materialize_remote_audio(resolved, vid_hint=vidid)
                 link = resolved
                 if db.get(chat_id) and db[chat_id][0].get("vidid") == vidid:
                     db[chat_id][0]["file"] = resolved
@@ -1682,15 +1966,33 @@ class Call:
         video: Union[bool, str] = None,
         image: Union[bool, str] = None,
     ) -> None:
-        if chat_id in _joining_calls:
-            raise AssistantErr("The assistant is already joining this voice chat.")
-        _joining_calls.add(chat_id)
+        join_lock = _joining_locks.setdefault(chat_id, asyncio.Lock())
+        waited = join_lock.locked()
         try:
-            await self._join_call(
-                chat_id, original_chat_id, link, video=video, image=image
-            )
+            await asyncio.wait_for(join_lock.acquire(), timeout=18.0)
+        except asyncio.TimeoutError:
+            raise AssistantErr("The assistant is already joining this voice chat.")
+
+        try:
+            if waited and chat_id in self.active_calls and await is_active_chat(chat_id):
+                await self.skip_stream(chat_id, link, video=video, image=image)
+                return
+            _joining_calls.add(chat_id)
+            try:
+                await asyncio.wait_for(
+                    self._join_call(
+                        chat_id, original_chat_id, link, video=video, image=image
+                    ),
+                    timeout=55.0,
+                )
+            except asyncio.TimeoutError as te:
+                raise AssistantErr(
+                    "ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: Voice chat join timed out. Please try again."
+                ) from te
+            finally:
+                _joining_calls.discard(chat_id)
         finally:
-            _joining_calls.discard(chat_id)
+            join_lock.release()
 
     async def _join_call(
         self,
@@ -1705,8 +2007,15 @@ class Call:
         lang = await get_lang(chat_id)
         _ = get_string(lang)
 
-        # Log what we're streaming for debugging
+        # For non-live remote audio URLs, materialize to a quick local cache file when fast
+        # so ffprobe/ffmpeg inside pytgcalls never hit HTTP check_stream TimeoutErrors.
         is_url = link.startswith("http")
+        if is_url and not video:
+            _mat = await _materialize_remote_audio(link)
+            if _mat != link:
+                link = _mat
+                is_url = False
+
         if is_url:
             LOGGER(__name__).info(
                 f"[PLAY] chat={chat_id} | CDN URL stream | video={bool(video)}"
@@ -2253,9 +2562,43 @@ class Call:
                         "ɪꜰ ᴀssɪsᴛᴀɴᴛ ɪs ᴀʟʀᴇᴀᴅʏ ɪɴ ɢʀᴏᴜᴘ, ʀᴇᴍᴏᴠᴇ ᴀɴᴅ ʀᴇ-ᴀᴅᴅ ɪᴛ."
                         "</blockquote>"
                     )
-            except Exception as e:
+            except (asyncio.TimeoutError, TimeoutError) as te:
                 LOGGER(__name__).warning(
-                    f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {type(e).__name__}: {e}"
+                    f"[PLAY] TimeoutError attempt {attempt+1}/3 | chat={chat_id} | err={te or 'ffprobe/play timed out'}"
+                )
+                if attempt < 2:
+                    try:
+                        await assistant.leave_call(chat_id)
+                    except Exception:
+                        pass
+                    if link and str(link).startswith("http") and not video:
+                        _vid_t = _extract_id_from_url(link)
+                        if _vid_t:
+                            from KHUSHI.utils.downloader import download_audio_concurrent, invalidate_cached_stream
+                            await invalidate_cached_stream(_vid_t)
+                            try:
+                                _local_dl = await asyncio.wait_for(download_audio_concurrent(_vid_t), timeout=20.0)
+                                if _local_dl and os.path.isfile(_local_dl) and os.path.getsize(_local_dl) > 8192:
+                                    link = _local_dl
+                            except Exception:
+                                pass
+                        else:
+                            link = await _materialize_remote_audio(link, timeout_sec=18.0)
+                        if os.path.exists(link) and link.endswith(".webm"):
+                            from KHUSHI.utils.downloader import _convert_webm_to_m4a, extract_video_id
+                            converted = await _convert_webm_to_m4a(link, extract_video_id(link))
+                            if converted:
+                                link = converted
+                        stream = dynamic_media_stream(path=link, video=bool(video))
+                    await asyncio.sleep(1.5)
+                    continue
+                raise AssistantErr(
+                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {te or 'FFmpeg/FFprobe stream check timed out'}"
+                )
+            except Exception as e:
+                _err_msg = str(e).strip() or type(e).__name__
+                LOGGER(__name__).warning(
+                    f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {type(e).__name__}: {_err_msg}"
                 )
                 if attempt < 2:
                     # Retry unknown errors — often peer-resolution or transient Telegram issues
@@ -2263,12 +2606,12 @@ class Call:
                         await assistant.leave_call(chat_id)
                     except Exception:
                         pass
-                    wait_sec = 3 if attempt == 0 else 5
+                    wait_sec = 2 if attempt == 0 else 4
                     LOGGER(__name__).info(f"[PLAY] Retrying in {wait_sec}s for chat={chat_id}")
                     await asyncio.sleep(wait_sec)
                     continue
                 raise AssistantErr(
-                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {e}"
+                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {_err_msg}"
                 )
         if _chat_stream_gen.get(chat_id, 0) != join_gen:
             return

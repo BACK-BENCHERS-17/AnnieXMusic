@@ -71,31 +71,34 @@ _CROSS = '<emoji id="5040042498634810056">❌</emoji>'
 _BRAND = helpers.BILLI_BRAND
 _BILLI_LOGO = helpers.BILLI_LOGO
 _HEART = '<emoji id="4956222745814762495">❤️‍🔥</emoji>'
+_CROWN = '<emoji id="5039727497143387500">👑</emoji>'
+_PING = '<emoji id="5269563867305879894">🏓</emoji>'
+_VC = '<emoji id="6093587384954262033">📞</emoji>'
 
 START_TEXT = (
-    "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
-    "┆◍ ʜᴇʏ :- {mention}\n"
+    f"<blockquote>┌── ˹ {_ZAP} <b><u>ɪɴғᴏʀᴍᴀᴛɪᴏɴ</u></b> ˼ ──●\n"
+    f"┆{_HEART} ʜᴇʏ :- {{mention}}\n"
     f"┆{_MUSIC} ɪ ᴀᴍ :- {_BILLI_LOGO}\n"
-    "└──────────────────────•</blockquote>\n\n"
-    f"{_DOT} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
-    f"{_DOT} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
-    f"{_DOT} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ʜɪ-ꜰɪ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
-    f"{_DOT} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>,play</code> ᴏʀ <code>play</code>.\n"
+    "└──────────────────────●</blockquote>\n\n"
+    f"{_VC} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"{_PING} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
+    f"{_SPARKLE} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ʜɪ-ꜰɪ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
+    f"{_FIRE} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>,play</code> ᴏʀ <code>play</code>.\n"
     f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
-    "<blockquote>┌────────────────────────•\n"
-    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
-    "└────────────────────────•</blockquote>"
+    "<blockquote>┌────────────────────────●\n"
+    f"┆{_CROWN} ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
+    "└────────────────────────●</blockquote>"
 )
 
 GROUP_START_TEXT = (
     "<blockquote>"
     f"┌── ˹ {_BRAND} ˼ ──●\n"
-    "┆◍ ʜᴇʏ :- {mention}\n"
+    f"┆{_HEART} ʜᴇʏ :- {{mention}}\n"
     "└───────────────●"
     "</blockquote>\n"
     "<blockquote>"
-    f"┌── ˹ <b><u>ꜱʏꜱᴛᴇᴍ · ꜱᴛᴀᴛᴜꜱ</u></b> ˼ ──●\n"
-    f"┆{_DOT} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
+    f"┌── ˹ {_ZAP} <b><u>ꜱʏꜱᴛᴇᴍ · ꜱᴛᴀᴛᴜꜱ</u></b> ˼ ──●\n"
+    f"┆{_VC} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
     f"┆{_TIME} ᴜᴘᴛɪᴍᴇ : <code>{{uptime}}</code>\n"
     f"┆{_DISK} ꜱᴛᴏʀᴀɢᴇ : <code>{{disk}}</code>\n"
     f"┆{_CPU} ᴄᴘᴜ ʟᴏᴀᴅ : <code>{{cpu}}</code>\n"
@@ -106,7 +109,7 @@ GROUP_START_TEXT = (
     "└───────────────●"
     "</blockquote>\n"
     "<blockquote>"
-    '◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼'
+    f'{_CROWN} ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼'
     "</blockquote>"
 )
 
@@ -422,6 +425,7 @@ async def khushi_start_private(client, message: Message):
 
 @app.on_message(filters.command(["start"], prefixes=["/", "!", ".", ","]) & filters.group & ~BANNED_USERS)
 async def khushi_start_group(client, message: Message):
+    await react_to_command(message, emoji="🍓")
     mention = message.from_user.mention if message.from_user else "ʏᴏᴜ"
     caption = await _start_caption(mention, group=True)
     markup = _group_start_kb()

@@ -214,6 +214,9 @@ async def _check_playtype(message: Message, chat_id: int) -> bool:
     return False
 
 
+_deliver_locks: dict[int, asyncio.Lock] = {}
+
+
 async def _deliver_or_queue_track(
     *,
     vc_chat_id: int,
@@ -237,6 +240,48 @@ async def _deliver_or_queue_track(
     from KHUSHI.core.call import _bump_stream_gen, _cancel_progress_timer, record_recent_play
 
     _fail = fail_reply or (lambda txt: app.send_message(chat_id=msg_chat_id, text=txt))
+    async with _deliver_locks.setdefault(vc_chat_id, asyncio.Lock()):
+        await _deliver_or_queue_track_locked(
+            vc_chat_id=vc_chat_id,
+            msg_chat_id=msg_chat_id,
+            stream_target=stream_target,
+            stored_file=stored_file,
+            title=title,
+            duration_min=duration_min,
+            user_name=user_name,
+            vidid=vidid,
+            user_id=user_id,
+            streamtype=streamtype,
+            video=video,
+            thumbnail=thumbnail,
+            _=_,
+            caption=caption,
+            reply_markup=reply_markup,
+            _fail=_fail,
+        )
+
+
+async def _deliver_or_queue_track_locked(
+    *,
+    vc_chat_id: int,
+    msg_chat_id: int,
+    stream_target: str,
+    stored_file: str,
+    title: str,
+    duration_min: str,
+    user_name: str,
+    vidid: str,
+    user_id: int,
+    streamtype: str,
+    video: bool,
+    thumbnail,
+    _,
+    caption: str,
+    reply_markup: InlineKeyboardMarkup,
+    _fail,
+) -> None:
+    from KHUSHI.core.call import _bump_stream_gen, _cancel_progress_timer, record_recent_play
+
     _in_call = await is_active_chat(vc_chat_id) and vc_chat_id in JARVIS.active_calls
     _real_queue = [x for x in (db.get(vc_chat_id) or []) if not x.get("_ap_seed")]
 
