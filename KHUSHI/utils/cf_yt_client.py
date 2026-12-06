@@ -160,7 +160,7 @@ class CloudflareYouTubeClient:
                     async with sess.get(
                         proxy_url,
                         headers={"Range": "bytes=0-0"},
-                        timeout=aiohttp.ClientTimeout(total=3.0),
+                        timeout=aiohttp.ClientTimeout(total=1.8),
                     ) as probe:
                         if probe.status in (200, 206):
                             return proxy_url
@@ -207,14 +207,44 @@ class CloudflareYouTubeClient:
         dest_path = out_dir / _safe_filename(stem, ext)
         tmp_path = dest_path.with_suffix(dest_path.suffix + ".tmp")
 
-        dl_timeout = aiohttp.ClientTimeout(total=300.0, sock_connect=15.0)
+        dl_timeout = aiohttp.ClientTimeout(total=180.0, sock_connect=10.0)
         session = await _get_shared_session()
-        async with session.get(download_url, timeout=dl_timeout) as resp:
-            if resp.status >= 400:
-                raise RuntimeError(f"Download failed with HTTP {resp.status}")
-            with tmp_path.open("wb") as fp:
-                async for chunk in resp.content.iter_chunked(65536):
-                    if chunk:
-                        fp.write(chunk)
-        os.replace(tmp_path, dest_path)
+        total = 0
+        expected_total = 0
+        try:
+            for attempt in range(3):
+                hdrs = {"Range": f"bytes={total}-"} if total > 0 else {}
+                async with session.get(download_url, headers=hdrs, timeout=dl_timeout) as resp:
+                    if resp.status >= 400:
+                        if attempt == 0:
+                            raise RuntimeError(f"Download failed with HTTP {resp.status}")
+                        break
+                    if attempt == 0:
+                        try:
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+                    elif resp.status == 200 and total > 0:
+                        total = 0
+                        try:
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
+                    with tmp_path.open(mode) as fp:
+                        async for chunk in resp.content.iter_chunked(131072):
+                            if chunk:
+                                fp.write(chunk)
+                                total += len(chunk)
+                if expected_total <= 0 or total >= expected_total:
+                    break
+            if expected_total > 0 and total < expected_total:
+                raise RuntimeError(f"Incomplete Worker download ({total}/{expected_total}B)")
+            os.replace(tmp_path, dest_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
         return str(dest_path)

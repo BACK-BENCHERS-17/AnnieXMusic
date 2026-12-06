@@ -268,11 +268,11 @@ def _to_bot_api_article(
 def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArticle]:
     """Build fresh quick-control inline items + card discovery tips using the bot's live PFP."""
     live_pfp = get_live_bot_pfp_url()
-    uname = (bot_username or getattr(app, "username", None) or "Bot").lstrip("@")
+    uname = (bot_username or getattr(app, "username", None) or "BilliMusicRobot").lstrip("@")
     results: List[InlineQueryResultArticle] = [
         InlineQueryResultArticle(
             id="guide_card",
-            title="🃏 Cᴀʀᴅ: @ʙᴏᴛ card [song name]",
+            title=f"🃏 Cᴀʀᴅ: @{uname} card [song]",
             description="Sᴇɴᴅ ᴀ ʀɪᴄʜ sᴏɴɢ ᴄᴀʀᴅ (ᴏʀ ᴜsᴇ /card [song] ɪɴ ᴄʜᴀᴛ)",
             thumb_url=live_pfp or None,
             input_message_content=InputTextMessageContent(
@@ -483,7 +483,7 @@ def _build_track_card(
                 "ꜱᴇᴀʀᴄʜ ᴄᴀʀᴅ",
                 switch_inline_query_current_chat="card ",
                 style="default",
-                icon_custom_emoji_id=ICONS["sparkle"],
+                icon_custom_emoji_id=ICONS["queue"],
             ),
             StyledBtn(
                 "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
@@ -725,7 +725,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     _INLINE_METRICS["queries"] += 1
     raw_text = (inline_query.query or "").strip()
     chat_type = getattr(inline_query, "chat_type", None)
-    bot_username = getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "KhushiMusicBot"
+    bot_username = getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot"
     _LOGGER.info(
         "[INLINE] Received query=%r chat_type=%s user=%s",
         raw_text[:60],
@@ -800,7 +800,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
 @capture_internal_err
 async def card_command(client, message: Message):
     """Send a rich track info card directly in group or PM (supports full premium emojis)."""
-    bot_username = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "KhushiMusicBot").lstrip("@")
+    bot_username = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
     query = ""
     if len(message.command) > 1:
         query = message.text.split(None, 1)[1].strip()
@@ -869,7 +869,7 @@ async def card_command(client, message: Message):
                 "ɪɴʟɪɴᴇ ᴄᴀʀᴅ",
                 switch_inline_query_current_chat="card ",
                 style="default",
-                icon_custom_emoji_id=ICONS["sparkle"],
+                icon_custom_emoji_id=ICONS["queue"],
             ),
             StyledBtn(
                 "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",

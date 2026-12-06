@@ -218,9 +218,28 @@ async def _perform_skip(
             pass
 
     _cancel_progress_timer(chat_id)
-    check = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
+    raw_q = list(db.get(chat_id) or [])
+    ap_seeds = [x for x in raw_q if isinstance(x, dict) and x.get("_ap_seed")]
+    check = [x for x in raw_q if not (isinstance(x, dict) and x.get("_ap_seed"))]
     db[chat_id] = check
     if not check:
+        if ap_seeds or chat_id in JARVIS.active_calls:
+            seed_last = ap_seeds[-1] if ap_seeds else None
+            if cb_query:
+                await cb_query.answer("⏭ ᴄʟᴇᴀʀɪɴɢ ᴀɴᴅ ʟᴇᴀᴠɪɴɢ ᴠᴄ…", show_alert=False)
+            await _cleanup_chat_ui(chat_id, include_now_playing=True)
+            await JARVIS.stop_stream(chat_id)
+            if seed_last:
+                from KHUSHI.core.call import _send_end_suggestions
+                await _send_end_suggestions(
+                    chat_id,
+                    seed_last.get("chat_id", chat_id),
+                    seed_last.get("title", ""),
+                    seed_last.get("vidid", ""),
+                    autoplay_delay_sec=0,
+                    previous_message=seed_last.get("mystic"),
+                )
+            return
         if cb_query:
             return await cb_query.answer("ɴᴏᴛʜɪɴɢ ɪɴ ǫᴜᴇᴜᴇ", show_alert=True)
         return await _send_clean_status(
@@ -250,13 +269,13 @@ async def _perform_skip(
         ap_on = await is_autoplay(chat_id)
         if ap_on:
             if cb_query:
-                await cb_query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ · ʟᴏᴀᴅɪɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ…", show_alert=False)
-            return await JARVIS.stop_or_autoplay(chat_id, popped)
+                await cb_query.answer("⏭ ꜱᴋɪᴘᴘᴇᴅ · ʟᴏᴀᴅɪɴɢ ɴᴇxᴛ ᴛʀᴀᴄᴋ…", show_alert=False)
+            return await JARVIS.stop_or_autoplay(chat_id, popped, from_skip=True)
 
         if cb_query:
             await cb_query.answer("ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ — ʟᴏᴀᴅɪɴɢ ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ…", show_alert=False)
         await _cleanup_chat_ui(chat_id, old_mystic, include_now_playing=True)
-        return await JARVIS.stop_or_autoplay(chat_id, popped)
+        return await JARVIS.stop_or_autoplay(chat_id, popped, from_skip=True)
 
     # Try starting next_item cleanly; if a queued track fails to resolve, fall forward up to 3 tracks
     switched = False

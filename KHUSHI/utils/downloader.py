@@ -263,25 +263,59 @@ async def _convert_webm_to_m4a(src: str, vid: str) -> Optional[str]:
 
 
 async def download_from_cdn_url(vid: str, stream_url: str, ext: str, headers: dict = None) -> Optional[str]:
-    """Download audio from a CDN URL to a local file using matching client headers."""
+    """Download complete audio from a CDN URL to local disk with Content-Length & Range-resume guard."""
     out_path = f"{_DOWNLOAD_DIR}/{vid}.{ext}"
-    if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 8192:
         return out_path
     tmp_path = out_path + ".tmp"
     try:
         if headers is None:
             headers = get_cdn_headers()
         timeout = aiohttp.ClientTimeout(total=90, connect=10)
+        total = 0
+        expected_total = 0
         async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.get(stream_url, headers=headers) as resp:
-                if resp.status not in (200, 206):
-                    LOGGER(__name__).warning(f"[CDN] Bad status {resp.status} for {vid}")
-                    return None
-                async with aiofiles.open(tmp_path, "wb") as f:
-                    async for chunk in resp.content.iter_chunked(CHUNK_SIZE):
-                        if chunk:
-                            await f.write(chunk)
-        if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 1024:
+            for attempt in range(3):
+                req_headers = dict(headers)
+                if total > 0:
+                    req_headers["Range"] = f"bytes={total}-"
+                async with sess.get(stream_url, headers=req_headers) as resp:
+                    if resp.status not in (200, 206):
+                        if attempt == 0:
+                            LOGGER(__name__).warning(f"[CDN] Bad status {resp.status} for {vid}")
+                            return None
+                        break
+                    if attempt == 0:
+                        try:
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+                    elif resp.status == 200 and total > 0:
+                        # Server ignored Range and restarted from byte 0
+                        total = 0
+                        try:
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
+                    async with aiofiles.open(tmp_path, mode) as f:
+                        async for chunk in resp.content.iter_chunked(CHUNK_SIZE):
+                            if chunk:
+                                await f.write(chunk)
+                                total += len(chunk)
+                if expected_total <= 0 or total >= expected_total:
+                    break
+                LOGGER(__name__).warning(
+                    f"[CDN] Truncated transfer for {vid} ({total}/{expected_total}B), resuming ({attempt + 1}/2)"
+                )
+
+        if expected_total > 0 and total < expected_total:
+            LOGGER(__name__).warning(
+                f"[CDN] Incomplete audio discarded for {vid} ({total}/{expected_total}B)"
+            )
+            return None
+
+        if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 4096:
             os.replace(tmp_path, out_path)
             if ext == "webm":
                 converted = await _convert_webm_to_m4a(out_path, vid)
@@ -290,10 +324,12 @@ async def download_from_cdn_url(vid: str, stream_url: str, ext: str, headers: di
             return out_path
     except Exception as e:
         LOGGER(__name__).warning(f"[CDN] Download failed for {vid}: {e}")
-        try:
-            os.remove(tmp_path)
-        except Exception:
-            pass
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
     return None
 
 

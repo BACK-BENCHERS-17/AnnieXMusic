@@ -453,15 +453,21 @@ def _is_cdn_url(path: str) -> bool:
 
 
 _CDN_AUDIO_FFMPEG_FLAGS = (
+    "-reconnect 1 "
+    "-reconnect_streamed 1 "
+    "-reconnect_delay_max 4 "
     "-rw_timeout 6000000 "
     "-thread_queue_size 256 "
     "-threads 1 "
     "-fflags +genpts "
-    "-analyzeduration 300000 "
-    "-probesize 300000"
+    "-analyzeduration 150000 "
+    "-probesize 150000"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS = (
+    "-reconnect 1 "
+    "-reconnect_streamed 1 "
+    "-reconnect_delay_max 4 "
     "-rw_timeout 8000000 "
     "-thread_queue_size 512 "
     "-threads 2 "
@@ -471,6 +477,9 @@ _CDN_VIDEO_FFMPEG_FLAGS = (
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS_LOW = (
+    "-reconnect 1 "
+    "-reconnect_streamed 1 "
+    "-reconnect_delay_max 4 "
     "-rw_timeout 8000000 "
     "-thread_queue_size 256 "
     "-threads 1 "
@@ -492,8 +501,8 @@ def _extract_id_from_url(url: str) -> str | None:
     return None
 
 
-async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, timeout_sec: float = 12.0) -> str:
-    """Download non-live remote audio URL to local disk when fast so ffprobe/ffmpeg avoid network timeouts."""
+async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, timeout_sec: float = 9.0) -> str:
+    """Download non-live remote audio URL completely to local disk with Content-Length & Range-resume guard."""
     if not link or not link.startswith(("http://", "https://")):
         return link
     low = link.lower()
@@ -516,51 +525,88 @@ async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, t
         headers = _get_cdn_headers() if "googlevideo.com" in link else {"User-Agent": "Mozilla/5.0"}
         max_bytes = 35 * 1024 * 1024
 
-        timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=5.0)
-        async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.get(link, headers=headers, allow_redirects=True) as resp:
-                if resp.status not in (200, 206):
-                    return link
-                ctype = (resp.headers.get("Content-Type") or "").lower()
-                if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
-                    return link
-                ext = "m4a"
-                if "webm" in ctype:
-                    ext = "webm"
-                elif "mpeg" in ctype or "mp3" in ctype:
-                    ext = "mp3"
-                elif "ogg" in ctype or "opus" in ctype:
-                    ext = "ogg"
-                elif "mp4" in ctype or "aac" in ctype:
-                    ext = "m4a"
+        timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=4.0)
+        dest_path = None
+        tmp_path = None
+        total = 0
+        expected_total = 0
 
-                dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
-                tmp_path = f"{dest_path}.part"
-                total = 0
-                try:
-                    with open(tmp_path, "wb") as fp:
-                        async for chunk in resp.content.iter_chunked(65536):
-                            if not chunk:
-                                continue
-                            total += len(chunk)
-                            if total > max_bytes:
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as sess:
+                for attempt in range(3):
+                    req_headers = dict(headers)
+                    if total > 0:
+                        req_headers["Range"] = f"bytes={total}-"
+                    async with sess.get(link, headers=req_headers, allow_redirects=True) as resp:
+                        if resp.status not in (200, 206):
+                            if attempt == 0:
                                 return link
-                            fp.write(chunk)
-                    if total > 8192 and os.path.isfile(tmp_path):
-                        os.replace(tmp_path, dest_path)
-                        if vid:
+                            break
+                        if attempt == 0:
+                            ctype = (resp.headers.get("Content-Type") or "").lower()
+                            if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
+                                return link
+                            ext = "m4a"
+                            if "webm" in ctype:
+                                ext = "webm"
+                            elif "mpeg" in ctype or "mp3" in ctype:
+                                ext = "mp3"
+                            elif "ogg" in ctype or "opus" in ctype:
+                                ext = "ogg"
+                            elif "mp4" in ctype or "aac" in ctype:
+                                ext = "m4a"
+                            dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
+                            tmp_path = f"{dest_path}.part"
                             try:
-                                from KHUSHI.utils.url_cache import put_file_path as _pfp
-                                asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
-                            except Exception:
-                                pass
-                        return dest_path
-                finally:
-                    if os.path.exists(tmp_path):
+                                expected_total = int(resp.headers.get("Content-Length") or 0)
+                            except (TypeError, ValueError):
+                                expected_total = 0
+                            if expected_total > max_bytes:
+                                return link
+                        elif resp.status == 200 and total > 0:
+                            total = 0
+                            try:
+                                expected_total = int(resp.headers.get("Content-Length") or 0)
+                            except (TypeError, ValueError):
+                                expected_total = 0
+
+                        mode = "ab" if (total > 0 and resp.status == 206) else "wb"
+                        with open(tmp_path, mode) as fp:
+                            async for chunk in resp.content.iter_chunked(131072):
+                                if not chunk:
+                                    continue
+                                total += len(chunk)
+                                if total > max_bytes:
+                                    return link
+                                fp.write(chunk)
+
+                    if expected_total <= 0 or total >= expected_total:
+                        break
+
+                # Never cache an incomplete half-downloaded song
+                if expected_total > 0 and total < expected_total:
+                    LOGGER(__name__).debug(
+                        "[PLAY] Remote audio incomplete (%s/%sB), keeping streaming URL",
+                        total,
+                        expected_total,
+                    )
+                    return link
+
+                if tmp_path and dest_path and total > 8192 and os.path.isfile(tmp_path):
+                    os.replace(tmp_path, dest_path)
+                    if vid:
                         try:
-                            os.remove(tmp_path)
-                        except OSError:
+                            from KHUSHI.utils.url_cache import put_file_path as _pfp
+                            asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
+                        except Exception:
                             pass
+                    return dest_path
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
     except Exception as _mat_err:
         LOGGER(__name__).debug("[PLAY] Remote audio local cache skipped: %s", _mat_err)
     return link
@@ -1678,6 +1724,23 @@ class Call:
         assistant = await group_assistant(self, chat_id)
         await self._call_with_reconnect(assistant, chat_id, "unmute", chat_id)
 
+    async def _force_leave_vc(self, assistant, chat_id: int) -> None:
+        """Reliably leave VC (falling back to close=True) so the assistant never remains ghosted."""
+        self.active_calls.discard(chat_id)
+        if not assistant:
+            return
+        try:
+            await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
+            return
+        except NoActiveGroupCall:
+            return
+        except Exception as leave_err:
+            LOGGER(__name__).debug("[VC] leave_call(%s) retry close=True: %s", chat_id, leave_err)
+        try:
+            await asyncio.wait_for(assistant.leave_call(chat_id, close=True), timeout=5)
+        except Exception:
+            pass
+
     @capture_internal_err
     async def stop_stream(self, chat_id: int) -> None:
         if chat_id in _stopping_calls:
@@ -1693,7 +1756,7 @@ class Call:
             async with _get_play_lock(chat_id):
                 try:
                     assistant = await group_assistant(self, chat_id)
-                    await asyncio.wait_for(assistant.leave_call(chat_id), timeout=8)
+                    await self._force_leave_vc(assistant, chat_id)
                 except AssistantErr:
                     LOGGER(__name__).debug(
                         "[STOP] No assistant available to leave chat=%s", chat_id
@@ -1709,23 +1772,24 @@ class Call:
             _stopping_calls.discard(chat_id)
 
     @capture_internal_err
-    async def stop_or_autoplay(self, chat_id: int, last_song: dict) -> None:
+    async def stop_or_autoplay(self, chat_id: int, last_song: dict, *, from_skip: bool = False) -> None:
         """Called after skip when queue is empty.
-        If autoplay is ON → trigger autoplay using last played song as context.
-        If autoplay is OFF → stop stream and post a fresh /reco suggestion.
+        If autoplay is ON → trigger autoplay immediately using last played song as context.
+        If autoplay is OFF (or no playable candidate) → leave VC and post suggestions.
         """
         from KHUSHI.utils.database import is_autoplay
         if await is_autoplay(chat_id):
             if db.get(chat_id):
                 assistant = await group_assistant(self, chat_id)
-                return await self.play(assistant, chat_id)
+                return await self.play(assistant, chat_id, from_skip=from_skip, allow_cold=True)
             if last_song:
                 await set_loop(chat_id, 0)
                 seed_item = dict(last_song)
                 seed_item["_ap_seed"] = True
+                seed_item["_ap_from_skip"] = bool(from_skip)
                 db[chat_id] = [seed_item]
                 assistant = await group_assistant(self, chat_id)
-                return await self.play(assistant, chat_id)
+                return await self.play(assistant, chat_id, from_skip=from_skip, allow_cold=True)
         await self.stop_stream(chat_id)
         try:
             last_title = (last_song or {}).get("title") if isinstance(last_song, dict) else ""
@@ -2786,14 +2850,16 @@ class Call:
 
 
     @capture_internal_err
-    async def play(self, client, chat_id: int) -> None:
+    async def play(self, client, chat_id: int, *, from_skip: bool = False, allow_cold: bool = False) -> None:
         async with _get_play_lock(chat_id):
-            await self._play_locked(client, chat_id)
+            await self._play_locked(client, chat_id, from_skip=from_skip, allow_cold=allow_cold)
 
-    async def _play_locked(self, client, chat_id: int) -> None:
+    async def _play_locked(self, client, chat_id: int, *, from_skip: bool = False, allow_cold: bool = False) -> None:
         play_gen = _chat_stream_gen.get(chat_id, 0)
         if chat_id not in self.active_calls:
-            return
+            if not allow_cold:
+                return
+            self.active_calls.add(chat_id)
 
         def transition_is_current() -> bool:
             return (
@@ -2804,12 +2870,8 @@ class Call:
         check = db.get(chat_id)
         if not check:
             _bump_stream_gen(chat_id)
-            self.active_calls.discard(chat_id)
             await _clear_(chat_id)
-            try:
-                await client.leave_call(chat_id)
-            except Exception:
-                pass
+            await self._force_leave_vc(client, chat_id)
             return
         popped = None
         loop = await get_loop(chat_id)
@@ -2976,6 +3038,9 @@ class Call:
                         if not transition_is_current() or autoplay_yielded_to_user():
                             return
 
+                        _from_skip = bool(from_skip or (isinstance(popped, dict) and popped.get("_ap_from_skip")))
+                        _ap_delay = 0 if _from_skip else _AUTOPLAY_SUGGEST_DELAY_SEC
+
                         # Build 4 suggestion buttons immediately from valid_candidates[1:] (leaving index 0 for Autoplay)
                         _pre_sugg: list[tuple[str, str]] = []
                         _sugg_pool = valid_candidates[1:] if len(valid_candidates) > 4 else valid_candidates[:]
@@ -2987,16 +3052,17 @@ class Call:
                             if len(_pre_sugg) >= 4:
                                 break
 
-                        # Await suggestion delivery FIRST so it's guaranteed visible on Telegram before countdown starts
-                        await _send_end_suggestions(
-                            chat_id,
-                            original_chat_id,
-                            last_title,
-                            last_vidid,
-                            autoplay_delay_sec=_AUTOPLAY_SUGGEST_DELAY_SEC,
-                            previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
-                            precomputed_sugg=_pre_sugg or None,
-                        )
+                        if _ap_delay > 0:
+                            # Show Up Next suggestions card only during natural end countdown (avoid blocking /skip!)
+                            await _send_end_suggestions(
+                                chat_id,
+                                original_chat_id,
+                                last_title,
+                                last_vidid,
+                                autoplay_delay_sec=_ap_delay,
+                                previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
+                                precomputed_sugg=_pre_sugg or None,
+                            )
                         _shown_at = _time.monotonic()
 
                         from KHUSHI.utils.downloader import (
@@ -3006,8 +3072,8 @@ class Call:
                             file_exists,
                         )
 
-                        async def _resolve_next_ap():
-                            for chosen in valid_candidates[:5]:
+                        async def _try_play_ap_candidates():
+                            for chosen in valid_candidates[:6]:
                                 if not transition_is_current() or autoplay_yielded_to_user():
                                     return None
                                 c_vid = chosen.get("id")
@@ -3021,10 +3087,14 @@ class Call:
                                             fast_get_stream(c_vid, video=False),
                                             timeout=15,
                                         )
+                                    if c_file and str(c_file).startswith(("http://", "https://")):
+                                        c_file = await _materialize_remote_audio(
+                                            str(c_file), vid_hint=c_vid, timeout_sec=9.0
+                                        )
                                     if not c_file:
                                         c_file = await asyncio.wait_for(
                                             download_audio_concurrent(c_vid),
-                                            timeout=45,
+                                            timeout=35,
                                         )
                                 except Exception as _derr:
                                     LOGGER(__name__).warning("[AUTOPLAY] Audio resolution failed for %s: %s", c_vid, _derr)
@@ -3032,7 +3102,7 @@ class Call:
                                 if not c_file:
                                     continue
                                 if not str(c_file).startswith(("http://", "https://")):
-                                    if c_file.lower().endswith(".webm"):
+                                    if str(c_file).lower().endswith(".webm"):
                                         converted = await _convert_webm_to_m4a(c_file, c_vid)
                                         if converted:
                                             c_file = converted
@@ -3042,30 +3112,36 @@ class Call:
                                         except OSError:
                                             pass
                                         continue
-                                return (c_vid, c_title, c_dur, c_file)
+
+                                # Ensure natural countdown completes before starting VC play when _ap_delay > 0
+                                if _ap_delay > 0:
+                                    remaining = _ap_delay - (_time.monotonic() - _shown_at)
+                                    while remaining > 0:
+                                        if not transition_is_current() or autoplay_yielded_to_user():
+                                            return None
+                                        await asyncio.sleep(min(0.4, remaining))
+                                        remaining = _ap_delay - (_time.monotonic() - _shown_at)
+
+                                if not transition_is_current() or autoplay_yielded_to_user():
+                                    return None
+
+                                ap_stream = dynamic_media_stream(path=c_file, video=False)
+                                try:
+                                    _stream_ended_ts[chat_id] = _time.monotonic()
+                                    await self._call_with_reconnect(client, chat_id, "play", chat_id, ap_stream)
+                                    if transition_is_current() and not autoplay_yielded_to_user():
+                                        return (c_vid, c_title, c_dur, c_file)
+                                except Exception as _play_err:
+                                    LOGGER(__name__).warning(
+                                        "[AUTOPLAY] Candidate play failed for %s (%s) — trying next",
+                                        c_vid,
+                                        _play_err,
+                                    )
                             return None
 
-                        _resolve_task = asyncio.create_task(_resolve_next_ap())
-
-                        # Keep suggestions visible for full _AUTOPLAY_SUGGEST_DELAY_SEC while pre-resolving track
-                        while True:
-                            elapsed_ap = _time.monotonic() - _shown_at
-                            if elapsed_ap >= _AUTOPLAY_SUGGEST_DELAY_SEC and _resolve_task.done():
-                                break
-                            if not transition_is_current() or autoplay_yielded_to_user():
-                                if not _resolve_task.done():
-                                    _resolve_task.cancel()
-                                return
-                            await asyncio.sleep(0.4)
-
-                        _resolved_ap = None
-                        try:
-                            _resolved_ap = await _resolve_task
-                        except Exception:
-                            _resolved_ap = None
-
-                        if _resolved_ap and transition_is_current() and not autoplay_yielded_to_user():
-                            ap_vidid, ap_title, ap_dur, ap_file = _resolved_ap
+                        _played_res = await _try_play_ap_candidates()
+                        if _played_res and transition_is_current() and not autoplay_yielded_to_user():
+                            ap_vidid, ap_title, ap_dur, ap_file = _played_res
                             ap_title_short = ap_title[:35] + "..." if len(ap_title) > 35 else ap_title
                             try:
                                 ap_sec = max(1, _tts(str(ap_dur)) - 3)
@@ -3084,97 +3160,71 @@ class Call:
                                 "seconds":    ap_sec,
                                 "played":     0,
                             }
-                            ap_stream = dynamic_media_stream(path=ap_file, video=False)
-                            ap_played = False
+                            self.active_calls.add(chat_id)
+                            await add_active_chat(chat_id)
+                            await music_on(chat_id)
+                            user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
+                            db[chat_id] = [ap_entry] + user_tail
+                            record_recent_play(chat_id, ap_vidid, ap_title)
+
+                            language = await get_lang(chat_id)
+                            _lang = get_string(language)
                             try:
-                                _stream_ended_ts[chat_id] = _time.monotonic()
-                                await self._call_with_reconnect(
-                                    client, chat_id, "play", chat_id, ap_stream
+                                import html as _html
+                                btn = stream_markup_timer(
+                                    _lang, chat_id,
+                                    "0:00", ap_dur,
+                                    autoplay_on=True,
                                 )
-                                ap_played = transition_is_current() and not autoplay_yielded_to_user()
-                            except Exception as _play_err:
-                                LOGGER(__name__).warning(
-                                    "[AUTOPLAY] Audio stream start failed for %s: %s",
-                                    ap_vidid,
-                                    _play_err,
+                                _ap_link = f"https://t.me/{app.username}?start=info_{ap_vidid}"
+                                _ap_caption = (
+                                    f"<blockquote>"
+                                    f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
+                                    f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
+                                    f"└───────────────●"
+                                    f"</blockquote>\n"
+                                    f"<blockquote>"
+                                    f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
+                                    f'<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ'
+                                    f"</blockquote>"
                                 )
-                                ap_played = False
-
-                            if ap_played:
-                                user_tail = [x for x in (db.get(chat_id) or []) if not x.get("_ap_seed")]
-                                db[chat_id] = [ap_entry] + user_tail
-                                record_recent_play(chat_id, ap_vidid, ap_title)
-
-                                language = await get_lang(chat_id)
-                                _lang = get_string(language)
+                                _ap_markup = InlineKeyboardMarkup(btn)
+                                LOGGER(__name__).info(f"[AUTOPLAY] Sending notification to chat={original_chat_id} song={ap_title_short}")
                                 try:
-                                    import html as _html
-                                    btn = stream_markup_timer(
-                                        _lang, chat_id,
-                                        "0:00", ap_dur,
-                                        autoplay_on=True,
-                                    )
-                                    _ap_link = f"https://t.me/{app.username}?start=info_{ap_vidid}"
-                                    _ap_caption = (
-                                        f"<blockquote>"
-                                        f'┌── ˹ <emoji id="6030657343744644592">🔁</emoji> <b><u>ᴀᴜᴛᴏᴘʟᴀʏ</u></b> ˼ ──●\n'
-                                        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <b><a href="{_ap_link}">{_html.escape(ap_title_short)}</a></b>\n'
-                                        f"└───────────────●"
-                                        f"</blockquote>\n"
-                                        f"<blockquote>"
-                                        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{_html.escape(str(ap_dur))}</code>\n'
-                                        f'<emoji id="5463107823946717464">🎵</emoji> <b>ʀᴇǫᴜᴇsᴛᴇᴅ :</b>  ᴀᴜᴛᴏᴘʟᴀʏ'
-                                        f"</blockquote>"
-                                    )
-                                    _ap_markup = InlineKeyboardMarkup(btn)
-                                    LOGGER(__name__).info(f"[AUTOPLAY] Sending notification to chat={original_chat_id} song={ap_title_short}")
-                                    try:
-                                        _ap_photo = await get_thumb(ap_vidid)
-                                    except Exception:
-                                        _ap_photo = None
-                                    ap_msg = await _notify_now_playing(
-                                        original_chat_id,
-                                        _ap_caption,
-                                        _ap_markup,
-                                        photo=_ap_photo,
-                                    )
-                                    if not transition_is_current():
-                                        if ap_msg:
-                                            try:
-                                                await ap_msg.delete()
-                                            except Exception:
-                                                pass
-                                        return
-                                    db[chat_id][0]["mystic"] = ap_msg
-                                    LOGGER(__name__).info(f"[AUTOPLAY] Notification sent OK for chat={original_chat_id}")
-                                except Exception as _ap_notif_err:
-                                    LOGGER(__name__).warning(f"[AUTOPLAY] Notification failed for chat={original_chat_id}: {_ap_notif_err}")
-                                _start_progress_timer(chat_id)
-                                return
+                                    _ap_photo = await get_thumb(ap_vidid)
+                                except Exception:
+                                    _ap_photo = None
+                                ap_msg = await _notify_now_playing(
+                                    original_chat_id,
+                                    _ap_caption,
+                                    _ap_markup,
+                                    photo=_ap_photo,
+                                    previous_message=(popped.get("mystic") if _from_skip and isinstance(popped, dict) else None),
+                                )
+                                if not transition_is_current():
+                                    if ap_msg:
+                                        try:
+                                            await ap_msg.delete()
+                                        except Exception:
+                                            pass
+                                    return
+                                db[chat_id][0]["mystic"] = ap_msg
+                                LOGGER(__name__).info(f"[AUTOPLAY] Notification sent OK for chat={original_chat_id}")
+                            except Exception as _ap_notif_err:
+                                LOGGER(__name__).warning(f"[AUTOPLAY] Notification failed for chat={original_chat_id}: {_ap_notif_err}")
+                            _start_progress_timer(chat_id)
+                            return
 
-                        if not transition_is_current() or autoplay_yielded_to_user():
+                        if autoplay_yielded_to_user():
                             return
 
                         LOGGER(__name__).warning("Autoplay: no playable candidate succeeded for chat=%s", chat_id)
-                        _bump_stream_gen(chat_id)
-                        self.active_calls.discard(chat_id)
-                        await _clear_(chat_id)
-                        try:
-                            await client.leave_call(chat_id)
-                        except Exception:
-                            pass
                     except Exception as ap_err:
                         LOGGER(__name__).warning(f"Autoplay error: {ap_err}")
-                # ── Normal end: clear and leave ────────────────────────────────
+                # ── Normal end (or Autoplay exhausted): clear, leave VC, and post Queue Ended suggestions ──
                 _bump_stream_gen(chat_id)
-                self.active_calls.discard(chat_id)
                 await _clear_(chat_id)
-                try:
-                    await asyncio.wait_for(client.leave_call(chat_id), timeout=8)
-                except NoActiveGroupCall:
-                    pass
-                except Exception:
-                    pass
+                await self._force_leave_vc(client, chat_id)
 
                 last_title = popped.get("title", "") if popped else ""
                 last_vidid = popped.get("vidid", "") if popped else ""
@@ -3190,19 +3240,12 @@ class Call:
                 return
         except Exception as _pe:
             LOGGER(__name__).error(f"[PLAY_LOOP] Error in chat={chat_id}: {_pe}")
-            # Always clean up active_calls regardless of whether leave_call succeeds.
-            # Without this, a failed leave_call leaves the chat stuck in active_calls,
-            # causing every subsequent /play to queue instead of joining fresh.
             _bump_stream_gen(chat_id)
-            self.active_calls.discard(chat_id)
             try:
                 await _clear_(chat_id)
             except Exception:
                 pass
-            try:
-                await client.leave_call(chat_id)
-            except Exception:
-                pass
+            await self._force_leave_vc(client, chat_id)
             return
         else:
             queued = check[0]["file"]
@@ -3477,6 +3520,15 @@ class Call:
                 _bump_stream_gen(chat_id)
 
             else:
+                if queued and str(queued).startswith("http"):
+                    _mat_next = (
+                        await _materialize_remote_video(queued, vid_hint=videoid)
+                        if video
+                        else await _materialize_remote_audio(queued, vid_hint=videoid)
+                    )
+                    if _mat_next and _mat_next != queued:
+                        queued = _mat_next
+                        db[chat_id][0]["file"] = _mat_next
                 stream = dynamic_media_stream(path=queued, video=video)
                 _played_ok = False
                 try:
@@ -3873,16 +3925,15 @@ class Call:
                             return
 
                         try:
-                            # Refresh and resume an HTTP stream after an unexpected mid-track drop.
+                            # Refresh and resume a stream (HTTP or truncated local cache) after an unexpected mid-track drop.
                             cur_q = db.get(chat_id)
                             if (
                                 cur_q
                                 and isinstance(cur_q[0], dict)
                                 and int(cur_q[0].get("_resume_attempts", 0) or 0) < 2
-                                and str(cur_q[0].get("file", "")).startswith("http")
                                 and cur_q[0].get("vidid") not in ("telegram", "soundcloud", None, "")
                                 and int(cur_q[0].get("seconds", 0) or 0) >= 40
-                                and 3 <= int(cur_q[0].get("played", 0) or 0) < int(cur_q[0].get("seconds", 0) or 0) - 25
+                                and 3 <= int(cur_q[0].get("played", 0) or 0) < int(cur_q[0].get("seconds", 0) or 0) - 20
                                 and await is_music_playing(chat_id)
                             ):
                                 _cur = cur_q[0]
@@ -3893,6 +3944,12 @@ class Call:
                                     f"[StreamEnded] Premature drop at {_drop_pos}s/{_cur.get('seconds')}s "
                                     f"for chat={chat_id} vid={_drop_vid} — attempting auto-resume"
                                 )
+                                _old_path = str(_cur.get("file", "") or "")
+                                if _old_path and not _old_path.startswith("http") and os.path.isfile(_old_path):
+                                    try:
+                                        os.remove(_old_path)
+                                    except OSError:
+                                        pass
                                 from KHUSHI.utils.downloader import fast_get_stream, invalidate_cached_stream
                                 for _attempt in range(
                                     int(_cur.get("_resume_attempts", 0) or 0), 2
@@ -3916,6 +3973,8 @@ class Call:
                                                 _drop_vid,
                                             )
                                             continue
+                                        if str(_fresh).startswith("http") and not _drop_is_vid:
+                                            _fresh = await _materialize_remote_audio(str(_fresh), vid_hint=_drop_vid, timeout_sec=10.0)
                                         _cur["file"] = _fresh
                                         _dur_s = str(
                                             _cur.get("dur")
