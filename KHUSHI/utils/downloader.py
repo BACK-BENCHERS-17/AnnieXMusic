@@ -3,6 +3,7 @@ import glob as _glob_mod
 import os
 import re
 import shutil
+import subprocess
 import time
 from typing import Dict, List, Optional, Tuple, Union
 from urllib.parse import urlparse, parse_qs
@@ -27,6 +28,62 @@ from KHUSHI.utils.internal_secret import get_secret
 from config import API_KEY, API_URL
 
 USE_API: bool = bool(API_URL and API_KEY)
+
+_AUDIO_ONLY_EXTS = frozenset({".m4a", ".mp3", ".ogg", ".opus", ".aac", ".wav", ".flac"})
+
+
+def is_valid_video_file(path: str, require_audio: bool = False) -> bool:
+    """Return True iff *path* is a non-trivial media file containing a video stream."""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) <= 4096:
+            return False
+    except OSError:
+        return False
+    ext = os.path.splitext(path)[1].lower()
+    if ext in _AUDIO_ONLY_EXTS:
+        return False
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return ext in (".mp4", ".mkv", ".mov")
+    try:
+        proc = subprocess.run(
+            [
+                ffprobe_bin,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if proc.returncode != 0:
+            return False
+        streams = {line.strip().lower() for line in (proc.stdout or "").splitlines() if line.strip()}
+        if "video" not in streams:
+            return False
+        if require_audio and "audio" not in streams:
+            return False
+        return True
+    except Exception:
+        return ext in (".mp4", ".mkv", ".mov")
+
+
+def find_valid_video_file(video_id: str, require_audio: bool = False) -> Optional[str]:
+    """Locate a cached local video file for *video_id* that genuinely has a video stream."""
+    if not video_id:
+        return None
+    for ext in ("mp4", "mkv", "mov", "webm"):
+        p = os.path.join(_DOWNLOAD_DIR, f"{video_id}.{ext}")
+        if is_valid_video_file(p, require_audio=require_audio):
+            return p
+    return None
 
 # ── In-process CDN URL cache ──────────────────────────────────────────────────
 # Stores (url, ext, expires_at) per video ID.
@@ -361,36 +418,48 @@ async def yt_dlp_download(
 
         async def run():
             formats = (
-                "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-                "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-                "bestvideo+bestaudio/best",
+                (
+                    "18/best[height<=480][ext=mp4]/best[height<=480]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best",
+                    "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+                    "best[height<=720]/best",
+                )
+                if IS_LOW_RESOURCE
+                else (
+                    "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                    "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                    "bestvideo+bestaudio/best",
+                )
             )
 
             def _video_file_exists(video_id: str) -> Optional[str]:
-                """Check for video files specifically (mp4 first) — never return audio-only m4a."""
-                for ext in ("mp4", "mkv", "webm", "mov"):
-                    p = f"{_DOWNLOAD_DIR}/{video_id}.{ext}"
-                    if os.path.exists(p) and os.path.getsize(p) > 0:
-                        return p
-                return None
+                """Check for genuine video files specifically — never return audio-only m4a/webm."""
+                return find_valid_video_file(video_id)
 
             def _do():
-                # Check if a video file already exists before re-downloading
+                # Check if a genuine video file already exists before re-downloading
                 existing = _video_file_exists(vid)
                 if existing:
                     LOGGER(__name__).info(f"[DL] Video cache hit: {existing}")
                     return existing
 
                 # Try SmartYTDL multi-client video race first (ios_producer, android_vr, etc.)
+                _smart_fmt = (
+                    "18/best[height<=480][ext=mp4]/best[height<=480]/bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best"
+                    if IS_LOW_RESOURCE
+                    else "18/best[height<=720][ext=mp4]/best[height<=720]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best"
+                )
                 try:
                     smart_vid = smart_download(
                         vid,
                         _DOWNLOAD_DIR,
-                        "18/best[height<=720][ext=mp4]/best[height<=720]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best",
+                        _smart_fmt,
                     )
-                    if smart_vid and _video_file_exists(vid):
-                        LOGGER(__name__).info(f"[DL] SmartYTDL video ok: {smart_vid}")
-                        return _video_file_exists(vid)
+                    verified_smart = _video_file_exists(vid) or (
+                        smart_vid if smart_vid and is_valid_video_file(smart_vid) else None
+                    )
+                    if verified_smart:
+                        LOGGER(__name__).info(f"[DL] SmartYTDL video ok: {verified_smart}")
+                        return verified_smart
                 except Exception as _sv_err:
                     LOGGER(__name__).debug(f"[DL] SmartYTDL video fallback error for {vid}: {_sv_err}")
 
@@ -842,68 +911,9 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             return url
 
         if video:
-            local_mp4 = os.path.join(_DOWNLOAD_DIR, f"{vid}.mp4")
-            if os.path.isfile(local_mp4) and os.path.getsize(local_mp4) > 32768:
-                return local_mp4
-            try:
-                from urllib.parse import quote as _q
-                sess = await _get_session()
-                # 1) Third-party MP4 API
-                try:
-                    async with sess.get(
-                        f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(f'https://www.youtube.com/watch?v={vid}')}",
-                        timeout=aiohttp.ClientTimeout(total=10),
-                        headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                    ) as _dr:
-                        if _dr.status == 200:
-                            _dj = await _dr.json(content_type=None)
-                            _dl_u = (_dj.get("result") or {}).get("download_url") or (_dj.get("result") or {}).get("url")
-                            if _dj.get("success") and _dl_u:
-                                tmp_mp4 = local_mp4 + ".tmp"
-                                try:
-                                    async with sess.get(_dl_u, headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=25)) as _vr:
-                                        if _vr.status in (200, 206):
-                                            with open(tmp_mp4, "wb") as _fp:
-                                                async for _chunk in _vr.content.iter_chunked(262144):
-                                                    if _chunk:
-                                                        _fp.write(_chunk)
-                                            if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
-                                                os.replace(tmp_mp4, local_mp4)
-                                                return local_mp4
-                                finally:
-                                    if os.path.exists(tmp_mp4):
-                                        try:
-                                            os.remove(tmp_mp4)
-                                        except Exception:
-                                            pass
-                except Exception:
-                    pass
-                # 2) Piped instances
-                for _inst in (
-                    "https://pipedapi.ducks.party",
-                    "https://pipedapi.kavin.rocks",
-                    "https://api.piped.private.coffee",
-                ):
-                    try:
-                        async with sess.get(
-                            f"{_inst}/streams/{vid}",
-                            timeout=aiohttp.ClientTimeout(total=6),
-                            headers={"User-Agent": "Mozilla/5.0"},
-                        ) as _r:
-                            if _r.status != 200:
-                                continue
-                            _pj = await _r.json(content_type=None)
-                            _vstreams = [
-                                v for v in (_pj.get("videoStreams") or [])
-                                if v.get("url") and v.get("videoOnly") is False
-                            ]
-                            if _vstreams:
-                                _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
-                                return _vstreams[0]["url"]
-                    except Exception:
-                        continue
-            except Exception:
-                pass
+            cached_vid = find_valid_video_file(vid)
+            if cached_vid:
+                return cached_vid
             link_full = f"https://www.youtube.com/watch?v={vid}"
             path = await yt_dlp_download(link_full, type="video")
             return path

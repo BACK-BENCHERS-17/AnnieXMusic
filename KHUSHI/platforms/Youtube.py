@@ -14,10 +14,16 @@ from youtubesearchpython.__future__ import VideosSearch
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.logger_setup import LOGGER
 from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
-from KHUSHI.utils.downloader import _cache_cdn_url, extract_video_id, fast_get_stream, yt_dlp_download
+from KHUSHI.utils.downloader import (
+    _cache_cdn_url,
+    extract_video_id,
+    fast_get_stream,
+    find_valid_video_file,
+    yt_dlp_download,
+)
 from KHUSHI.utils.errors import capture_internal_err
 from KHUSHI.utils.formatters import time_to_seconds
-from KHUSHI.utils.tuning import YTDLP_TIMEOUT, YOUTUBE_META_MAX, YOUTUBE_META_TTL
+from KHUSHI.utils.tuning import IS_LOW_RESOURCE, YTDLP_TIMEOUT, YOUTUBE_META_MAX, YOUTUBE_META_TTL
 from KHUSHI.utils.yt_api import is_api_available, yt_api_search, yt_api_video_details
 from KHUSHI.utils.ytdl_smart import _find_cookie_file
 
@@ -630,13 +636,12 @@ class YouTubeAPI:
                 raise ValueError("Unable to fetch live stream link")
             vid = extract_video_id(link)
             if vid:
-                for _vext in ("mp4", "mkv", "webm", "mov"):
-                    _local_v = os.path.join(DOWNLOAD_DIR, f"{vid}.{_vext}")
-                    if os.path.isfile(_local_v) and os.path.getsize(_local_v) > 32768:
-                        return _local_v, True
+                _local_v = find_valid_video_file(vid)
+                if _local_v:
+                    return _local_v, True
 
             async def _bg_cache_video_mp4(candidate_url: str, v_id: str) -> None:
-                if not candidate_url or not v_id:
+                if IS_LOW_RESOURCE or not candidate_url or not v_id:
                     return
                 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
                 out_mp4 = os.path.join(DOWNLOAD_DIR, f"{v_id}.mp4")
@@ -666,7 +671,7 @@ class YouTubeAPI:
 
             cached_vid = _video_url_cache.get(vid) if vid else None
             if cached_vid and time.time() < cached_vid[1]:
-                if vid:
+                if vid and not IS_LOW_RESOURCE:
                     asyncio.create_task(_bg_cache_video_mp4(cached_vid[0], vid))
                 return cached_vid[0], False
             if cf_client.is_configured:
@@ -675,60 +680,11 @@ class YouTubeAPI:
                     if stream_url:
                         if vid:
                             _video_url_cache[vid] = (stream_url, time.time() + 1800)
-                            asyncio.create_task(_bg_cache_video_mp4(stream_url, vid))
+                            if not IS_LOW_RESOURCE:
+                                asyncio.create_task(_bg_cache_video_mp4(stream_url, vid))
                         return stream_url, False
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
-            if vid:
-                try:
-                    import aiohttp as _aio
-                    from urllib.parse import quote as _q
-                    # 1) Third-party MP4 API (works even when YouTube blocks datacenter IPs)
-                    try:
-                        async with _aio.ClientSession(timeout=_aio.ClientTimeout(total=10)) as _s:
-                            async with _s.get(
-                                f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(f'https://www.youtube.com/watch?v={vid}')}",
-                                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                            ) as _dr:
-                                if _dr.status == 200:
-                                    _dj = await _dr.json(content_type=None)
-                                    _dl_u = (_dj.get("result") or {}).get("download_url") or (_dj.get("result") or {}).get("url")
-                                    if _dj.get("success") and _dl_u:
-                                        _video_url_cache[vid] = (_dl_u, time.time() + 1800)
-                                        asyncio.create_task(_bg_cache_video_mp4(_dl_u, vid))
-                                        return _dl_u, False
-                    except Exception:
-                        pass
-                    # 2) Piped public instances fallback
-                    for _inst in (
-                        "https://pipedapi.ducks.party",
-                        "https://pipedapi.kavin.rocks",
-                        "https://api.piped.private.coffee",
-                    ):
-                        try:
-                            async with _aio.ClientSession() as _s:
-                                async with _s.get(
-                                    f"{_inst}/streams/{vid}",
-                                    timeout=_aio.ClientTimeout(total=6),
-                                    headers={"User-Agent": "Mozilla/5.0"},
-                                ) as _r:
-                                    if _r.status != 200:
-                                        continue
-                                    _pj = await _r.json(content_type=None)
-                                    _vstreams = [
-                                        v for v in (_pj.get("videoStreams") or [])
-                                        if v.get("url") and v.get("videoOnly") is False
-                                    ]
-                                    if _vstreams:
-                                        _vstreams.sort(key=lambda x: abs(int(x.get("height") or 360) - 480))
-                                        _vurl = _vstreams[0]["url"]
-                                        _video_url_cache[vid] = (_vurl, time.time() + 1800)
-                                        asyncio.create_task(_bg_cache_video_mp4(_vurl, vid))
-                                        return _vurl, False
-                        except Exception:
-                            continue
-                except Exception:
-                    pass
             p = await yt_dlp_download(link, type="video")
             return (p, True) if p else (None, None)
 

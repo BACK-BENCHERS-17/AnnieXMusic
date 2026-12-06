@@ -839,11 +839,16 @@ def smart_download(vid: str, out_dir: str,
         _log.info(f"[SmartYTDL] Download won for {vid}: {winner_path}")
         return winner_path
 
-    # Invidious fallback
-    _log.warning(f"[SmartYTDL] All yt-dlp clients failed download for {vid} → Invidious")
-    p = _invidious_download(vid, out_dir)
-    if p:
-        return p
+    # Invidious fallback only yields audio-only streams; never return audio-only for video requests
+    _fmt_lower = (fmt or "").lower()
+    _wants_video = any(tok in _fmt_lower for tok in ("bestvideo", "height", "18/", "22/", "video")) or _fmt_lower.strip() == "18"
+    if not _wants_video:
+        _log.warning(f"[SmartYTDL] All yt-dlp clients failed download for {vid} → Invidious")
+        p = _invidious_download(vid, out_dir)
+        if p:
+            return p
+    else:
+        _log.info(f"[SmartYTDL] Skipping audio-only Invidious fallback for video format ({fmt})")
 
     _log.error(f"[SmartYTDL] ALL download methods failed for {vid}")
     return None

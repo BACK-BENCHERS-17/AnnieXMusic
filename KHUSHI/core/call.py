@@ -470,6 +470,15 @@ _CDN_VIDEO_FFMPEG_FLAGS = (
     "-probesize 2000000"
 )
 
+_CDN_VIDEO_FFMPEG_FLAGS_LOW = (
+    "-rw_timeout 8000000 "
+    "-thread_queue_size 256 "
+    "-threads 1 "
+    "-fflags +genpts "
+    "-analyzeduration 1200000 "
+    "-probesize 1500000"
+)
+
 
 def _extract_id_from_url(url: str) -> str | None:
     try:
@@ -557,6 +566,77 @@ async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, t
     return link
 
 
+async def _materialize_remote_video(link: str, *, vid_hint: str | None = None, timeout_sec: float = 18.0) -> str:
+    """Download non-live progressive video URL to local disk when small/fast to avoid HTTP pipe stalls."""
+    if not link or not link.startswith(("http://", "https://")):
+        return link
+    low = link.lower()
+    if ".m3u8" in low or "playlist.m3u8" in low or "/manifest/" in low:
+        return link
+
+    try:
+        from KHUSHI.core.dir import DOWNLOAD_DIR
+        from KHUSHI.utils.downloader import find_valid_video_file, is_valid_video_file
+        import aiohttp
+
+        vid = vid_hint if (vid_hint and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(vid_hint))) else _extract_id_from_url(link)
+        if vid:
+            existing = find_valid_video_file(vid)
+            if existing:
+                return existing
+
+        stem = vid or f"cdnv_{abs(hash(link))}"
+        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+        headers = _get_cdn_headers() if "googlevideo.com" in link else {"User-Agent": "Mozilla/5.0"}
+        max_bytes = 45 * 1024 * 1024
+
+        timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=5.0)
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.get(link, headers=headers, allow_redirects=True) as resp:
+                if resp.status not in (200, 206):
+                    return link
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype or ctype.startswith("audio/"):
+                    return link
+                try:
+                    clen = int(resp.headers.get("Content-Length") or 0)
+                    if clen > max_bytes:
+                        return link
+                except (TypeError, ValueError):
+                    pass
+
+                ext = "mp4"
+                if "webm" in ctype:
+                    ext = "webm"
+                elif "matroska" in ctype or "x-mkv" in ctype:
+                    ext = "mkv"
+
+                dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
+                tmp_path = f"{dest_path}.part"
+                total = 0
+                try:
+                    with open(tmp_path, "wb") as fp:
+                        async for chunk in resp.content.iter_chunked(65536):
+                            if not chunk:
+                                continue
+                            total += len(chunk)
+                            if total > max_bytes:
+                                return link
+                            fp.write(chunk)
+                    if total > 8192 and is_valid_video_file(tmp_path):
+                        os.replace(tmp_path, dest_path)
+                        return dest_path
+                finally:
+                    if os.path.exists(tmp_path):
+                        try:
+                            os.remove(tmp_path)
+                        except OSError:
+                            pass
+    except Exception as _mat_err:
+        LOGGER(__name__).debug("[VPLAY] Remote video local cache skipped: %s", _mat_err)
+    return link
+
+
 def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = None) -> MediaStream:
     from KHUSHI.utils.tuning import IS_LOW_RESOURCE
 
@@ -571,10 +651,16 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
     elif _is_cdn_url(path):
         if "googlevideo.com" in path:
             headers = _get_cdn_headers()
-        cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS if video else _CDN_AUDIO_FFMPEG_FLAGS
-    elif not video and IS_LOW_RESOURCE and not ffmpeg_params:
-        # Cap FFmpeg encoder/resampler threads on Render Free Plan's single shared core
-        ffmpeg_params = "-threads 1"
+        if video:
+            cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS_LOW if IS_LOW_RESOURCE else _CDN_VIDEO_FFMPEG_FLAGS
+        else:
+            cdn_input_flags = _CDN_AUDIO_FFMPEG_FLAGS
+    elif IS_LOW_RESOURCE:
+        # Cap FFmpeg decoder/encoder threads on Render Free Plan's single shared core (audio AND video)
+        if not ffmpeg_params:
+            ffmpeg_params = "-threads 1"
+        elif "-threads" not in ffmpeg_params:
+            ffmpeg_params = f"-threads 1 {ffmpeg_params}"
 
     # Merge CDN input flags with any user-supplied seek/speed ffmpeg_params
     if cdn_input_flags:
@@ -587,11 +673,15 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         if IS_LOW_RESOURCE
         else AudioQuality.STUDIO
     )
-    _video_q = (
-        getattr(VideoQuality, "SD_360p", getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p))
-        if IS_LOW_RESOURCE
-        else getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p)
-    )
+    if IS_LOW_RESOURCE:
+        try:
+            from pytgcalls.types.raw import VideoParameters
+            # 480x270 @ 18fps keeps 16:9 clarity while cutting rawvideo CPU/pipe load >60% on 0.1 vCPU
+            _video_q = VideoParameters(480, 270, 18, adjust_by_height=False)
+        except Exception:
+            _video_q = getattr(VideoQuality, "SD_360p", getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p))
+    else:
+        _video_q = getattr(VideoQuality, "SD_480p", VideoQuality.HD_720p)
 
     if video:
         return MediaStream(
@@ -599,7 +689,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
             audio_parameters=AudioQuality.MEDIUM,
             video_parameters=_video_q,
             audio_flags=MediaStream.Flags.AUTO_DETECT,
-            video_flags=MediaStream.Flags.AUTO_DETECT,
+            video_flags=MediaStream.Flags.REQUIRED,
             headers=headers,
             ffmpeg_parameters=merged_ffmpeg,
             ytdlp_parameters=ytdlp_args,
@@ -1694,16 +1784,24 @@ class Call:
             if n == 0 or not live_url:
                 raise AssistantErr(f"Could not resolve live stream for vid={vidid}. Try /play again.")
             link = live_url
-        if not video and link and link.startswith("http"):
-            link = await _materialize_remote_audio(link)
+        if link and str(link).startswith("http"):
+            link = (
+                await _materialize_remote_video(link)
+                if video
+                else await _materialize_remote_audio(link)
+            )
         # "vid_VIDEOID" is a queue placeholder — resolve to a real path/URL before streaming
         elif link and link.startswith("vid_"):
             vidid = link[4:]
             from KHUSHI.utils.downloader import fast_get_stream
             resolved = await fast_get_stream(vidid, video=bool(video))
             if resolved:
-                if not video and str(resolved).startswith("http"):
-                    resolved = await _materialize_remote_audio(resolved, vid_hint=vidid)
+                if str(resolved).startswith("http"):
+                    resolved = (
+                        await _materialize_remote_video(resolved, vid_hint=vidid)
+                        if video
+                        else await _materialize_remote_audio(resolved, vid_hint=vidid)
+                    )
                 link = resolved
                 if db.get(chat_id) and db[chat_id][0].get("vidid") == vidid:
                     db[chat_id][0]["file"] = resolved
@@ -1711,6 +1809,10 @@ class Call:
                 raise AssistantErr(f"Could not resolve stream for vid={vidid}. Try /play again.")
         elif link and not link.startswith(("http://", "https://")) and not os.path.exists(link):
             raise AssistantErr("Stream file not found. Try /play again.")
+        if video and link and not str(link).startswith(("http://", "https://")):
+            from KHUSHI.utils.downloader import is_valid_video_file
+            if not is_valid_video_file(link):
+                raise AssistantErr("Invalid video file (missing video stream). Try /vplay again.")
         stream = dynamic_media_stream(path=link, video=bool(video))
         assistant = await self._ensure_connected(assistant)
         if (
@@ -2007,11 +2109,22 @@ class Call:
         lang = await get_lang(chat_id)
         _ = get_string(lang)
 
-        # For non-live remote audio URLs, materialize to a quick local cache file when fast
+        # For non-live remote URLs, materialize to a quick local cache file when fast
         # so ffprobe/ffmpeg inside pytgcalls never hit HTTP check_stream TimeoutErrors.
+        _cur_vid = None
+        try:
+            _cur_q = db.get(chat_id)
+            if _cur_q:
+                _cur_vid = _cur_q[0].get("vidid")
+        except Exception:
+            _cur_vid = None
         is_url = link.startswith("http")
-        if is_url and not video:
-            _mat = await _materialize_remote_audio(link)
+        if is_url:
+            _mat = (
+                await _materialize_remote_video(link, vid_hint=_cur_vid)
+                if video
+                else await _materialize_remote_audio(link, vid_hint=_cur_vid)
+            )
             if _mat != link:
                 link = _mat
                 is_url = False
@@ -2026,8 +2139,32 @@ class Call:
                 f"[PLAY] chat={chat_id} | file={link} | size={size}B | video={bool(video)}"
             )
 
-        # Auto-convert cached webm to m4a before playing (better VC compatibility)
-        if os.path.exists(link) and link.endswith(".webm"):
+        # Validate local video file actually has a video stream (never silently play audio-only or corrupted file)
+        if video and not is_url:
+            from KHUSHI.utils.downloader import is_valid_video_file, yt_dlp_download
+            if not is_valid_video_file(link):
+                LOGGER(__name__).warning(
+                    f"[VPLAY] Local file lacks a valid video stream ({link}) — attempting clean video re-download"
+                )
+                _fix_vid = (
+                    str(_cur_vid)
+                    if (_cur_vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(_cur_vid)))
+                    else None
+                )
+                _recovered_v = None
+                if _fix_vid:
+                    _recovered_v = await yt_dlp_download(
+                        f"https://www.youtube.com/watch?v={_fix_vid}", type="video"
+                    )
+                if _recovered_v and is_valid_video_file(_recovered_v):
+                    link = _recovered_v
+                else:
+                    raise AssistantErr(
+                        "ᴜɴᴀʙʟᴇ ᴛᴏ ᴘʟᴀʏ ᴠɪᴅᴇᴏ.\nRᴇᴀsᴏɴ: ɴᴏ ᴠᴀʟɪᴅ ᴠɪᴅᴇᴏ sᴛʀᴇᴀᴍ ꜰᴏᴜɴᴅ ɪɴ ꜱᴏᴜʀᴄᴇ."
+                    )
+
+        # Auto-convert cached audio-only webm to m4a before playing (never strip video on vplay!)
+        if not video and os.path.exists(link) and link.endswith(".webm"):
             from KHUSHI.utils.downloader import _convert_webm_to_m4a, extract_video_id
             vid = extract_video_id(link)
             LOGGER(__name__).info(f"[PLAY] Converting cached webm→m4a for better VC compat | {vid}")
@@ -2566,29 +2703,44 @@ class Call:
                 LOGGER(__name__).warning(
                     f"[PLAY] TimeoutError attempt {attempt+1}/3 | chat={chat_id} | err={te or 'ffprobe/play timed out'}"
                 )
+                try:
+                    await assistant.leave_call(chat_id)
+                except Exception:
+                    pass
                 if attempt < 2:
-                    try:
-                        await assistant.leave_call(chat_id)
-                    except Exception:
-                        pass
-                    if link and str(link).startswith("http") and not video:
-                        _vid_t = _extract_id_from_url(link)
-                        if _vid_t:
-                            from KHUSHI.utils.downloader import download_audio_concurrent, invalidate_cached_stream
-                            await invalidate_cached_stream(_vid_t)
-                            try:
-                                _local_dl = await asyncio.wait_for(download_audio_concurrent(_vid_t), timeout=20.0)
-                                if _local_dl and os.path.isfile(_local_dl) and os.path.getsize(_local_dl) > 8192:
-                                    link = _local_dl
-                            except Exception:
-                                pass
+                    if link and str(link).startswith("http"):
+                        if not video:
+                            _vid_t = _extract_id_from_url(link)
+                            if _vid_t:
+                                from KHUSHI.utils.downloader import download_audio_concurrent, invalidate_cached_stream
+                                await invalidate_cached_stream(_vid_t)
+                                try:
+                                    _local_dl = await asyncio.wait_for(download_audio_concurrent(_vid_t), timeout=20.0)
+                                    if _local_dl and os.path.isfile(_local_dl) and os.path.getsize(_local_dl) > 8192:
+                                        link = _local_dl
+                                except Exception:
+                                    pass
+                            else:
+                                link = await _materialize_remote_audio(link, timeout_sec=18.0)
+                            if os.path.exists(link) and link.endswith(".webm"):
+                                from KHUSHI.utils.downloader import _convert_webm_to_m4a, extract_video_id
+                                converted = await _convert_webm_to_m4a(link, extract_video_id(link))
+                                if converted:
+                                    link = converted
                         else:
-                            link = await _materialize_remote_audio(link, timeout_sec=18.0)
-                        if os.path.exists(link) and link.endswith(".webm"):
-                            from KHUSHI.utils.downloader import _convert_webm_to_m4a, extract_video_id
-                            converted = await _convert_webm_to_m4a(link, extract_video_id(link))
-                            if converted:
-                                link = converted
+                            _vid_v = _extract_id_from_url(link) or (
+                                str(_cur_vid) if (_cur_vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(_cur_vid))) else None
+                            )
+                            _mat_retry = await _materialize_remote_video(link, vid_hint=_vid_v, timeout_sec=22.0)
+                            if _mat_retry != link:
+                                link = _mat_retry
+                            elif _vid_v:
+                                from KHUSHI.utils.downloader import is_valid_video_file, yt_dlp_download
+                                _local_vdl = await yt_dlp_download(
+                                    f"https://www.youtube.com/watch?v={_vid_v}", type="video"
+                                )
+                                if _local_vdl and is_valid_video_file(_local_vdl):
+                                    link = _local_vdl
                         stream = dynamic_media_stream(path=link, video=bool(video))
                     await asyncio.sleep(1.5)
                     continue
@@ -2600,12 +2752,11 @@ class Call:
                 LOGGER(__name__).warning(
                     f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {type(e).__name__}: {_err_msg}"
                 )
-                if attempt < 2:
-                    # Retry unknown errors — often peer-resolution or transient Telegram issues
-                    try:
-                        await assistant.leave_call(chat_id)
-                    except Exception:
-                        pass
+                try:
+                    await assistant.leave_call(chat_id)
+                except Exception:
+                    pass
+                if attempt < 2 and "NoVideoSourceFound" not in type(e).__name__ and "NoAudioSourceFound" not in type(e).__name__:
                     wait_sec = 2 if attempt == 0 else 4
                     LOGGER(__name__).info(f"[PLAY] Retrying in {wait_sec}s for chat={chat_id}")
                     await asyncio.sleep(wait_sec)
