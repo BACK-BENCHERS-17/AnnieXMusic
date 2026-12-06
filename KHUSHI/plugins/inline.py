@@ -223,6 +223,10 @@ def _to_bot_api_article(
         has_rich_emoji = raw_id.startswith(("card_", "cardl_", "cardp_", "carde_"))
         use_entities = raw_id.startswith("carde_")
         thumb = getattr(article, "thumb_url", None)
+        bot_uname = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
+        formatted_html = _to_bot_api_html(raw_text) if has_rich_emoji else raw_text
+        if "tg://user?id=" in formatted_html:
+            formatted_html = re.sub(r"tg://user\?id=\d+", f"https://t.me/{bot_uname}", formatted_html)
         link_preview_opts = (
             {
                 "is_disabled": False,
@@ -234,7 +238,7 @@ def _to_bot_api_article(
             else {"is_disabled": True}
         )
         if use_entities:
-            plain_txt, ents = _html_to_bot_api_entities(raw_text)
+            plain_txt, ents = _html_to_bot_api_entities(formatted_html)
             content_obj = {
                 "message_text": plain_txt,
                 "entities": ents,
@@ -242,7 +246,7 @@ def _to_bot_api_article(
             }
         else:
             content_obj = {
-                "message_text": _to_bot_api_html(raw_text) if has_rich_emoji else raw_text,
+                "message_text": formatted_html,
                 "parse_mode": "HTML",
                 "link_preview_options": link_preview_opts,
             }
