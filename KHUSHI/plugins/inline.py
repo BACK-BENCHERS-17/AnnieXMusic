@@ -15,9 +15,9 @@ from pyrogram.types import (
 )
 
 import config
+from config import BANNED_USERS
 from strings import helpers
 from KHUSHI import LOGGER, YouTube, app
-from KHUSHI.misc import BANNED_USERS
 from KHUSHI.platforms.Youtube import (
     _normalize_api_results,
     cf_client,
