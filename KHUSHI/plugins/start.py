@@ -12,9 +12,8 @@ def _safe_text(text: str) -> str:
     """Strip Telegram custom-emoji wrappers, keep fallback unicode char.
 
     Used for contexts (e.g. media captions, button labels) where Telegram
-    does not parse `<tg-emoji>` so the raw tag would otherwise leak through.
-    Handles both the legacy `<emoji id="...">x</emoji>` and the correct
-    `<tg-emoji emoji-id="...">x</tg-emoji>` forms.
+    does not parse custom emoji tags so the raw markup would otherwise leak through.
+    Handles both `<emoji id="...">x</emoji>` and `<tg-emoji emoji-id="...">x</tg-emoji>` forms.
     """
     text = re.sub(
         r'<tg-emoji\s+emoji-id=["\'][^"\']*["\']>(.*?)</tg-emoji>',
@@ -182,7 +181,7 @@ def _start_kb():
         ],
         [
             InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["queue"]),
-            InlineKeyboardButton("ɪɴʟɪɴᴇ ᴄᴀʀᴅ", switch_inline_query_current_chat="card ", style="default", icon_custom_emoji_id=ICONS["music"]),
+            InlineKeyboardButton("ɪɴʟɪɴᴇ", switch_inline_query_current_chat="", style="default", icon_custom_emoji_id=ICONS["music"]),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
