@@ -23,9 +23,27 @@ from KHUSHI.platforms.Youtube import (
     is_api_available,
     yt_api_search,
 )
+from KHUSHI.utils.draft_stream import answer_inline_query_bot_api, inline_kb_to_bot_api
 from KHUSHI.utils.inlinequery import INLINE_THUMB_URL
 
 _LOGGER = LOGGER(__name__)
+
+# Patch kurigram 2.2.19 InputBotInlineMessageText serialization bug where empty entities=[]
+# is skipped in flags (bit 1 = 0) while still writing Vector([]).
+try:
+    from pyrogram.types import input_content as _pg_ic  # noqa: F401
+    from pyrogram.raw.types import InputBotInlineMessageText as _RawInlineText
+
+    _orig_inline_text_write = _RawInlineText.write
+
+    def _safe_inline_text_write(self, *args):
+        if getattr(self, "entities", None) == []:
+            self.entities = None
+        return _orig_inline_text_write(self, *args)
+
+    _RawInlineText.write = _safe_inline_text_write
+except Exception:
+    pass
 
 _YT_ID_RE = re.compile(
     r"(?:youtube\.com/(?:watch\?.*?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})"
@@ -97,57 +115,61 @@ def _safe_duration(item: Dict) -> str:
     return dur or "Live / Unknown"
 
 
+def _to_bot_api_article(article: InlineQueryResultArticle, idx: int) -> dict:
+    """Serialize an InlineQueryResultArticle into a Telegram Bot API JSON dict."""
+    imc = article.input_message_content
+    content_obj: dict = {
+        "message_text": imc.message_text,
+    }
+    parse_mode = getattr(imc, "parse_mode", None)
+    if parse_mode == enums.ParseMode.HTML or str(parse_mode).upper().endswith("HTML"):
+        content_obj["parse_mode"] = "HTML"
+        content_obj["link_preview_options"] = {"is_disabled": True}
+
+    raw_id = str(getattr(article, "id", None) or f"res_{idx}")[:64]
+    payload: dict = {
+        "type": "article",
+        "id": raw_id,
+        "title": str(article.title or "Track")[:256],
+        "input_message_content": content_obj,
+    }
+    if getattr(article, "description", None):
+        payload["description"] = str(article.description)[:256]
+    if getattr(article, "thumb_url", None):
+        payload["thumbnail_url"] = str(article.thumb_url)
+    kb = inline_kb_to_bot_api(getattr(article, "reply_markup", None))
+    if kb:
+        payload["reply_markup"] = kb
+    return payload
+
+
 def _build_default_results() -> List[InlineQueryResultArticle]:
-    """Build fresh quick-control inline items so per-request client state is never shared."""
+    """Build fresh quick-control inline items so per-request state is never shared."""
+    items = [
+        ("ctrl_pause", "Pᴀᴜsᴇ", "ᴘᴀᴜsᴇ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/pause"),
+        ("ctrl_resume", "Rᴇsᴜᴍᴇ", "ʀᴇsᴜᴍᴇ ᴛʜᴇ ᴘᴀᴜsᴇᴅ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/resume"),
+        ("ctrl_skip", "Sᴋɪᴘ", "sᴋɪᴘ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴀɴᴅ ᴍᴏᴠᴇ ᴛᴏ ᴛʜᴇ ɴᴇxᴛ ᴛʀᴀᴄᴋ.", "/skip"),
+        ("ctrl_end", "Eɴᴅ", "ᴇɴᴅ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/end"),
+        ("ctrl_shuffle", "Sʜᴜғғʟᴇ", "sʜᴜғғʟᴇ ᴛʜᴇ ǫᴜᴇᴜᴇᴅ sᴏɴɢs ɪɴ ᴛʜᴇ ᴘʟᴀʏʟɪsᴛ.", "/shuffle"),
+        ("ctrl_loop", "Lᴏᴏᴘ", "ʟᴏᴏᴘ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ ᴛʀᴀᴄᴋ 3 ᴛɪᴍᴇs ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/loop 3"),
+        ("ctrl_autoplay", "Aᴜᴛᴏᴘʟᴀʏ", "ᴛᴏɢɢʟᴇ sᴍᴀʀᴛ ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇ ғᴏʀ ᴛʜɪs ɢʀᴏᴜᴘ.", "/autoplay"),
+    ]
     return [
         InlineQueryResultArticle(
-            title="Pᴀᴜsᴇ",
-            description="ᴘᴀᴜsᴇ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.",
+            id=rid,
+            title=title,
+            description=desc,
             thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/pause"),
-        ),
-        InlineQueryResultArticle(
-            title="Rᴇsᴜᴍᴇ",
-            description="ʀᴇsᴜᴍᴇ ᴛʜᴇ ᴘᴀᴜsᴇᴅ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/resume"),
-        ),
-        InlineQueryResultArticle(
-            title="Sᴋɪᴘ",
-            description="sᴋɪᴘ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴀɴᴅ ᴍᴏᴠᴇ ᴛᴏ ᴛʜᴇ ɴᴇxᴛ ᴛʀᴀᴄᴋ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/skip"),
-        ),
-        InlineQueryResultArticle(
-            title="Eɴᴅ",
-            description="ᴇɴᴅ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/end"),
-        ),
-        InlineQueryResultArticle(
-            title="Sʜᴜғғʟᴇ",
-            description="sʜᴜғғʟᴇ ᴛʜᴇ ǫᴜᴇᴜᴇᴅ sᴏɴɢs ɪɴ ᴛʜᴇ ᴘʟᴀʏʟɪsᴛ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/shuffle"),
-        ),
-        InlineQueryResultArticle(
-            title="Lᴏᴏᴘ",
-            description="ʟᴏᴏᴘ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ ᴛʀᴀᴄᴋ 3 ᴛɪᴍᴇs ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/loop 3"),
-        ),
-        InlineQueryResultArticle(
-            title="Aᴜᴛᴏᴘʟᴀʏ",
-            description="ᴛᴏɢɢʟᴇ sᴍᴀʀᴛ ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇ ғᴏʀ ᴛʜɪs ɢʀᴏᴜᴘ.",
-            thumb_url=INLINE_THUMB_URL,
-            input_message_content=InputTextMessageContent("/autoplay"),
-        ),
+            input_message_content=InputTextMessageContent(cmd),
+        )
+        for rid, title, desc, cmd in items
     ]
 
 
 def _build_track_card(
     item: Dict,
     bot_username: str,
+    idx: int,
     *,
     minimal: bool = False,
 ) -> InlineQueryResultArticle:
@@ -172,6 +194,7 @@ def _build_track_card(
 
     if minimal:
         return InlineQueryResultArticle(
+            id=f"cardm_{idx}_{vid[:20]}",
             title=title[:80],
             description=f"⏳ {duration} • {channel}",
             thumb_url=INLINE_THUMB_URL,
@@ -200,6 +223,7 @@ def _build_track_card(
     ]
 
     return InlineQueryResultArticle(
+        id=f"card_{idx}_{vid[:20]}",
         title=title[:80],
         description=f"⏳ {duration} • {channel}",
         thumb_url=thumb,
@@ -217,6 +241,7 @@ def _build_command_result(
     command_prefix: str,
     title_prefix: str,
     desc_prefix: str,
+    idx: int,
     *,
     minimal: bool = False,
 ) -> InlineQueryResultArticle:
@@ -226,8 +251,10 @@ def _build_command_result(
     duration = _safe_duration(item)
     thumb = INLINE_THUMB_URL if minimal else _resolve_thumb(item, vid)
     link = f"https://www.youtube.com/watch?v={vid}" if _VALID_VID_RE.match(vid) else str(item.get("link") or "").strip()
+    tag = command_prefix.lstrip("/")
 
     return InlineQueryResultArticle(
+        id=f"{tag}_{idx}_{vid[:20]}",
         title=f"{title_prefix} {title[:70]}",
         description=f"{desc_prefix} • ⏳ {duration} • {channel}",
         thumb_url=thumb,
@@ -322,34 +349,64 @@ def _compose_results(
 ) -> List[InlineQueryResultArticle]:
     results: List[InlineQueryResultArticle] = []
     if mode == "play":
-        for item in tracks[:10]:
-            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", minimal=minimal))
+        for i, item in enumerate(tracks[:10]):
+            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, minimal=minimal))
     elif mode == "vplay":
-        for item in tracks[:10]:
-            results.append(_build_command_result(item, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", minimal=minimal))
+        for i, item in enumerate(tracks[:10]):
+            results.append(_build_command_result(item, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", i, minimal=minimal))
     elif mode == "song":
-        for item in tracks[:10]:
-            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Audio / Video", minimal=minimal))
+        for i, item in enumerate(tracks[:10]):
+            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Audio / Video", i, minimal=minimal))
     elif mode == "card":
-        for item in tracks[:10]:
-            results.append(_build_track_card(item, bot_username, minimal=minimal))
+        for i, item in enumerate(tracks[:10]):
+            results.append(_build_track_card(item, bot_username, i, minimal=minimal))
     elif chat_type in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
         top = tracks[0]
-        results.append(_build_command_result(top, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", minimal=minimal))
-        results.append(_build_command_result(top, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", minimal=minimal))
-        for item in tracks[1:8]:
-            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", minimal=minimal))
-        results.append(_build_track_card(top, bot_username, minimal=minimal))
+        results.append(_build_command_result(top, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", 0, minimal=minimal))
+        results.append(_build_command_result(top, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", 1, minimal=minimal))
+        for i, item in enumerate(tracks[1:8], start=2):
+            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, minimal=minimal))
+        results.append(_build_track_card(top, bot_username, 9, minimal=minimal))
     elif chat_type == enums.ChatType.BOT:
         top = tracks[0]
-        results.append(_build_command_result(top, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", minimal=minimal))
-        for item in tracks[1:8]:
-            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", minimal=minimal))
-        results.append(_build_track_card(top, bot_username, minimal=minimal))
+        results.append(_build_command_result(top, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", 0, minimal=minimal))
+        for i, item in enumerate(tracks[1:8], start=1):
+            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", i, minimal=minimal))
+        results.append(_build_track_card(top, bot_username, 9, minimal=minimal))
     else:
-        for item in tracks[:10]:
-            results.append(_build_track_card(item, bot_username, minimal=minimal))
+        for i, item in enumerate(tracks[:10]):
+            results.append(_build_track_card(item, bot_username, i, minimal=minimal))
     return results
+
+
+async def _send_inline_answer(
+    client,
+    query_id: str,
+    results: List[InlineQueryResultArticle],
+    *,
+    cache_time: int,
+) -> bool:
+    """Answer inline query via Bot API HTTP JSON first, falling back to Pyrogram MTProto."""
+    api_payload = [_to_bot_api_article(r, idx) for idx, r in enumerate(results[:10])]
+    ok, err_desc = await answer_inline_query_bot_api(
+        query_id,
+        api_payload,
+        cache_time=cache_time,
+    )
+    if ok:
+        return True
+    if "QUERY_ID_INVALID" in err_desc.upper() or "query is too old" in err_desc.lower():
+        return False
+    try:
+        await client.answer_inline_query(
+            query_id,
+            results=results[:10],
+            cache_time=cache_time,
+        )
+        return True
+    except Exception as err:
+        _LOGGER.warning("[INLINE] Pyrogram answer_inline_query failed: %s", err)
+        return False
 
 
 @app.on_inline_query()
@@ -368,14 +425,12 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     )
 
     if not raw_text:
-        try:
-            await client.answer_inline_query(
-                inline_query.id,
-                results=_build_default_results(),
-                cache_time=0,
-            )
-        except Exception as err:
-            _LOGGER.warning("[INLINE] empty answer_inline_query error: %s", err)
+        await _send_inline_answer(
+            client,
+            inline_query.id,
+            _build_default_results(),
+            cache_time=0,
+        )
         return
 
     mode, search_query = _parse_inline_mode(raw_text)
@@ -388,6 +443,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     if not tracks:
         empty_result = [
             InlineQueryResultArticle(
+                id="empty_0",
                 title="ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ",
                 description=f"ᴛʀʏ ᴀ ᴅɪꜰꜰᴇʀᴇɴᴛ ᴋᴇʏᴡᴏʀᴅ ꜰᴏʀ '{search_query[:40]}'",
                 thumb_url=INLINE_THUMB_URL,
@@ -398,14 +454,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
                 ),
             )
         ]
-        try:
-            await client.answer_inline_query(
-                inline_query.id,
-                results=empty_result,
-                cache_time=10,
-            )
-        except Exception as err:
-            _LOGGER.warning("[INLINE] empty search answer error: %s", err)
+        await _send_inline_answer(client, inline_query.id, empty_result, cache_time=10)
         return
 
     results = _compose_results(
@@ -415,30 +464,12 @@ async def inline_query_handler(client, inline_query: InlineQuery):
         bot_username=bot_username,
         minimal=False,
     )
-
-    try:
-        await client.answer_inline_query(
-            inline_query.id,
-            results=results[:10],
-            cache_time=15,
+    if not await _send_inline_answer(client, inline_query.id, results, cache_time=15):
+        fallback_results = _compose_results(
+            tracks,
+            mode=mode,
+            chat_type=chat_type,
+            bot_username=bot_username,
+            minimal=True,
         )
-    except Exception as err:
-        err_str = str(err)
-        _LOGGER.warning("[INLINE] Rich answer_inline_query failed (%s) — retrying minimal fallback", err_str)
-        if "QUERY_ID_INVALID" in err_str.upper():
-            return
-        try:
-            fallback_results = _compose_results(
-                tracks,
-                mode=mode,
-                chat_type=chat_type,
-                bot_username=bot_username,
-                minimal=True,
-            )
-            await client.answer_inline_query(
-                inline_query.id,
-                results=fallback_results[:10],
-                cache_time=15,
-            )
-        except Exception as err2:
-            _LOGGER.error("[INLINE] Minimal fallback answer_inline_query also failed: %s", err2)
+        await _send_inline_answer(client, inline_query.id, fallback_results, cache_time=15)

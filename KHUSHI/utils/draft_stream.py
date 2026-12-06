@@ -65,6 +65,10 @@ def inline_kb_to_bot_api(markup) -> Optional[dict]:
                 item["url"] = btn.url
             elif getattr(btn, "callback_data", None) is not None:
                 item["callback_data"] = btn.callback_data
+            elif getattr(btn, "switch_inline_query_current_chat", None) is not None:
+                item["switch_inline_query_current_chat"] = btn.switch_inline_query_current_chat
+            elif getattr(btn, "switch_inline_query", None) is not None:
+                item["switch_inline_query"] = btn.switch_inline_query
             style = getattr(btn, "style", None)
             if style is not None:
                 style_val = getattr(style, "value", None) or str(style).split(".")[-1].lower()
@@ -446,6 +450,37 @@ async def set_my_settings(
         return False
     res = await _bot_api_post("setMySettings", payload)
     return bool(res and res.get("result"))
+
+
+async def answer_inline_query_bot_api(
+    inline_query_id: str,
+    results: list[dict],
+    *,
+    cache_time: int = 15,
+    is_personal: bool = False,
+) -> tuple[bool, str]:
+    """Answer an inline query directly via Telegram Bot API HTTP JSON (bypasses MTProto TL quirks)."""
+    if not BOT_TOKEN or not inline_query_id:
+        return False, "missing BOT_TOKEN or inline_query_id"
+    payload = {
+        "inline_query_id": str(inline_query_id),
+        "results": results,
+        "cache_time": int(cache_time),
+        "is_personal": bool(is_personal),
+    }
+    try:
+        res = await _get_client().post(f"{_BOT_API_ROOT}/answerInlineQuery", json=payload)
+        data = res.json()
+        if res.status_code == 200 and data.get("ok"):
+            return True, ""
+        desc = str(data.get("description") or res.text[:200])
+        _log.warning("[BotAPI] answerInlineQuery failed (%s): %s", res.status_code, desc)
+        return False, desc
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _log.warning("[BotAPI] answerInlineQuery error: %s", e)
+        return False, str(e)
 
 
 async def get_bot_full_info() -> Optional[dict]:
