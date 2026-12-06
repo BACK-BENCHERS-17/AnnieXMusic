@@ -64,6 +64,7 @@ def _load_plugins():
     import glob
     paths = glob.glob(_PLUGIN_DIR + "/*.py")
     count = 0
+    failed = []
     for path in sorted(paths):
         name = os.path.basename(path).replace(".py", "")
         if name == "__init__":
@@ -74,7 +75,9 @@ def _load_plugins():
             count += 1
         except Exception as e:
             LOGGER("KHUSHI").error(f"  ❌ KHUSHI.plugins.{name}: {e}")
+            failed.append(f"{name}: {e}")
     LOGGER("KHUSHI").info(f"KHUSHI: {count}/{len(paths)-1} plugins loaded.")
+    return failed
 
 
 async def _set_commands():
@@ -244,7 +247,15 @@ async def main():
         LOGGER("KHUSHI").warning(f"Could not load sudo users from DB (bot will still start): {e}")
 
     # Load all KHUSHI plugins
-    _load_plugins()
+    failed_plugins = _load_plugins()
+    if failed_plugins and config.LOGGER_ID:
+        try:
+            await app.send_message(
+                config.LOGGER_ID,
+                "⚠️ Plugin load errors:\n" + "\n".join(failed_plugins[:10]),
+            )
+        except Exception:
+            pass
 
     # Start background admin list refresh
     try:

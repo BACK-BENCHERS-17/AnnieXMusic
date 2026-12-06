@@ -4,15 +4,15 @@ import re
 import time
 from typing import Dict, List, Optional, Tuple
 
-from pyrogram import enums
+from pyrogram import enums, filters
 from pyrogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InlineQuery,
     InlineQueryResultArticle,
     InputTextMessageContent,
+    Message,
 )
-from youtubesearchpython.__future__ import VideosSearch
 
 import config
 from strings import helpers
@@ -24,16 +24,21 @@ from KHUSHI.platforms.Youtube import (
     is_api_available,
     yt_api_search,
 )
-from KHUSHI.utils.draft_stream import _to_bot_api_html, answer_inline_query_bot_api, inline_kb_to_bot_api
+from KHUSHI.utils.draft_stream import (
+    _to_bot_api_html,
+    answer_inline_query_bot_api,
+    get_bot_full_info,
+    inline_kb_to_bot_api,
+)
+from KHUSHI.utils.errors import capture_internal_err
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton as StyledBtn
 from KHUSHI.utils.inlinequery import INLINE_THUMB_URL
 
 _LOGGER = LOGGER(__name__)
 
-# Patch kurigram 2.2.19 InputBotInlineMessageText serialization bug where empty entities=[]
-# is skipped in flags (bit 1 = 0) while still writing Vector([]).
+# Patch InputBotInlineMessageText serialization when entities == [] (sets flag bit 1 = 0
+# in some Pyrogram/Kurigram builds while still serializing an empty Vector).
 try:
-    from pyrogram.types import input_content as _pg_ic  # noqa: F401
     from pyrogram.raw.types import InputBotInlineMessageText as _RawInlineText
 
     _orig_inline_text_write = _RawInlineText.write
@@ -59,6 +64,14 @@ _VALID_VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _INLINE_CACHE: Dict[str, Tuple[float, List[Dict]]] = {}
 _INLINE_CACHE_TTL = 180.0
 _INLINE_CACHE_MAX = 256
+
+_INLINE_METRICS = {
+    "queries": 0,
+    "bot_api_ok": 0,
+    "mtproto_ok": 0,
+    "errors": 0,
+    "last_error": "none",
+}
 
 
 def _extract_yt_id(text: str) -> Optional[str]:
@@ -117,7 +130,12 @@ def _safe_duration(item: Dict) -> str:
     return dur or "Live / Unknown"
 
 
-def _to_bot_api_article(article: InlineQueryResultArticle, idx: int) -> dict:
+def _to_bot_api_article(
+    article: InlineQueryResultArticle,
+    idx: int,
+    *,
+    include_thumb: bool = True,
+) -> dict:
     """Serialize an InlineQueryResultArticle into a Telegram Bot API JSON dict."""
     imc = article.input_message_content
     raw_text = str(imc.message_text)
@@ -152,7 +170,7 @@ def _to_bot_api_article(article: InlineQueryResultArticle, idx: int) -> dict:
     }
     if getattr(article, "description", None):
         payload["description"] = str(article.description)[:256]
-    if getattr(article, "thumb_url", None):
+    if include_thumb and getattr(article, "thumb_url", None):
         payload["thumbnail_url"] = str(article.thumb_url)
     kb = inline_kb_to_bot_api(getattr(article, "reply_markup", None))
     if kb:
@@ -194,7 +212,7 @@ def _build_track_card(
     title = str(item.get("title") or "Unknown Track").strip()
     channel = _safe_channel(item)
     duration = _safe_duration(item)
-    thumb = INLINE_THUMB_URL if minimal else _resolve_thumb(item, vid)
+    thumb = _resolve_thumb(item, vid)
     link = f"https://www.youtube.com/watch?v={vid}" if _VALID_VID_RE.match(vid) else str(item.get("link") or "").strip()
 
     safe_title = html.escape(title[:120])
@@ -213,11 +231,19 @@ def _build_track_card(
             id=f"cardm_{idx}_{vid[:20]}",
             title=title[:80],
             description=f"⏳ {duration} • {channel}",
-            thumb_url=INLINE_THUMB_URL,
+            thumb_url=thumb,
             input_message_content=InputTextMessageContent(
                 card_text,
                 parse_mode=enums.ParseMode.HTML,
                 disable_web_page_preview=True,
+            ),
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("🎵 ʏᴏᴜᴛᴜʙᴇ", url=link),
+                        InlineKeyboardButton("⬇ ᴅᴏᴡɴʟᴏᴀᴅ", url=f"https://t.me/{bot_username}?start=dl_{vid}"),
+                    ]
+                ]
             ),
         )
 
@@ -327,6 +353,8 @@ async def _search_inline_tracks(query: str, limit: int = 8) -> List[Dict]:
 
     if not raw_results:
         try:
+            from youtubesearchpython.__future__ import VideosSearch
+
             data = await asyncio.wait_for(VideosSearch(query, limit=limit).next(), timeout=3.5)
             raw_results = (data or {}).get("result") or []
         except Exception as err:
@@ -429,36 +457,57 @@ async def _send_inline_answer(
     results: List[InlineQueryResultArticle],
     *,
     cache_time: int,
+    allow_mtproto: bool = False,
 ) -> bool:
-    """Answer inline query via Bot API HTTP JSON first, falling back to Pyrogram MTProto."""
-    api_payload = [_to_bot_api_article(r, idx) for idx, r in enumerate(results[:10])]
+    """Answer inline query via Bot API HTTP JSON first, with optional MTProto fallback."""
+    api_payload = [_to_bot_api_article(r, idx, include_thumb=True) for idx, r in enumerate(results[:10])]
     ok, err_desc = await answer_inline_query_bot_api(
         query_id,
         api_payload,
         cache_time=cache_time,
     )
     if ok:
+        _INLINE_METRICS["bot_api_ok"] += 1
         return True
+
+    _INLINE_METRICS["errors"] += 1
+    _INLINE_METRICS["last_error"] = err_desc or "unknown"
     if "QUERY_ID_INVALID" in err_desc.upper() or "query is too old" in err_desc.lower():
-        return False
-    try:
-        await client.answer_inline_query(
+        return True  # query already expired; don't waste cycles retrying stale query_id
+
+    # If thumbnail fetch or payload validation failed on Bot API, retry once without thumbnails.
+    if allow_mtproto:
+        no_thumb_payload = [_to_bot_api_article(r, idx, include_thumb=False) for idx, r in enumerate(results[:10])]
+        ok2, err2 = await answer_inline_query_bot_api(
             query_id,
-            results=results[:10],
+            no_thumb_payload,
             cache_time=cache_time,
         )
-        return True
-    except Exception as err:
-        _LOGGER.warning("[INLINE] Pyrogram answer_inline_query failed: %s", err)
-        return False
+        if ok2:
+            _INLINE_METRICS["bot_api_ok"] += 1
+            return True
+        try:
+            await client.answer_inline_query(
+                query_id,
+                results=results[:10],
+                cache_time=cache_time,
+            )
+            _INLINE_METRICS["mtproto_ok"] += 1
+            return True
+        except Exception as err:
+            _INLINE_METRICS["last_error"] = f"{err2} | mtproto: {err}"
+            _LOGGER.warning("[INLINE] MTProto answer_inline_query failed: %s", err)
+    return False
 
 
 @app.on_inline_query()
+@capture_internal_err
 async def inline_query_handler(client, inline_query: InlineQuery):
     from_user = getattr(inline_query, "from_user", None)
     if from_user and from_user.id in BANNED_USERS:
         return
 
+    _INLINE_METRICS["queries"] += 1
     raw_text = (inline_query.query or "").strip()
     chat_type = getattr(inline_query, "chat_type", None)
     _LOGGER.info(
@@ -469,12 +518,9 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     )
 
     if not raw_text:
-        await _send_inline_answer(
-            client,
-            inline_query.id,
-            _build_default_results(),
-            cache_time=0,
-        )
+        defaults = _build_default_results()
+        if not await _send_inline_answer(client, inline_query.id, defaults, cache_time=0, allow_mtproto=False):
+            await _send_inline_answer(client, inline_query.id, defaults, cache_time=0, allow_mtproto=True)
         return
 
     mode, search_query = _parse_inline_mode(raw_text)
@@ -498,7 +544,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
                 ),
             )
         ]
-        await _send_inline_answer(client, inline_query.id, empty_result, cache_time=10)
+        await _send_inline_answer(client, inline_query.id, empty_result, cache_time=10, allow_mtproto=True)
         return
 
     results = _compose_results(
@@ -508,7 +554,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
         bot_username=bot_username,
         minimal=False,
     )
-    if not await _send_inline_answer(client, inline_query.id, results, cache_time=15):
+    if not await _send_inline_answer(client, inline_query.id, results, cache_time=15, allow_mtproto=False):
         fallback_results = _compose_results(
             tracks,
             mode=mode,
@@ -516,4 +562,42 @@ async def inline_query_handler(client, inline_query: InlineQuery):
             bot_username=bot_username,
             minimal=True,
         )
-        await _send_inline_answer(client, inline_query.id, fallback_results, cache_time=15)
+        await _send_inline_answer(client, inline_query.id, fallback_results, cache_time=15, allow_mtproto=True)
+
+
+@app.on_message(filters.command(["inlinecheck"], prefixes=["/", "."]) & config.OWNER_FILTER)
+async def inline_diag_cmd(client, message: Message):
+    """Owner-only live diagnostic for Telegram Inline Mode."""
+    t0 = time.monotonic()
+    info = await get_bot_full_info()
+    supports_inline = info.get("supports_inline_queries") if info else "unknown"
+    bot_uname = (info or {}).get("username") or getattr(app, "username", None) or "?"
+    try:
+        search_res = await _search_inline_tracks("kesariya", limit=3)
+        search_status = f"{len(search_res)} tracks ({int((time.monotonic() - t0) * 1000)}ms)"
+    except Exception as e:
+        search_status = f"ERR: {e}"
+
+    iq_handlers = 0
+    try:
+        from pyrogram.handlers import InlineQueryHandler
+
+        for grp in app.dispatcher.groups.values():
+            iq_handlers += sum(1 for h in grp if isinstance(h, InlineQueryHandler))
+    except Exception:
+        iq_handlers = -1
+
+    await message.reply_text(
+        f"<blockquote>"
+        f"<b><u>ɪɴʟɪɴᴇ · ᴅɪᴀɢɴᴏꜱᴛɪᴄ</u></b>\n\n"
+        f"• <b>ʙᴏᴛ :</b> @{html.escape(str(bot_uname))}\n"
+        f"• <b>@BotFather Inline :</b> <code>{supports_inline}</code>\n"
+        f"• <b>Handlers Registered :</b> <code>{iq_handlers}</code>\n"
+        f"• <b>Search Check :</b> <code>{html.escape(search_status)}</code>\n"
+        f"• <b>Queries Received :</b> <code>{_INLINE_METRICS['queries']}</code>\n"
+        f"• <b>BotAPI OK / MTProto OK :</b> <code>{_INLINE_METRICS['bot_api_ok']} / {_INLINE_METRICS['mtproto_ok']}</code>\n"
+        f"• <b>Errors :</b> <code>{_INLINE_METRICS['errors']}</code>\n"
+        f"• <b>Last Error :</b> <code>{html.escape(str(_INLINE_METRICS['last_error'])[:180])}</code>"
+        f"</blockquote>",
+        disable_web_page_preview=True,
+    )
