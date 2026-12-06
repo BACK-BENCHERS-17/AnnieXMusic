@@ -32,7 +32,7 @@ from KHUSHI.utils.draft_stream import (
 )
 from KHUSHI.utils.errors import capture_internal_err
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton as StyledBtn
-from KHUSHI.utils.inlinequery import INLINE_THUMB_URL
+from KHUSHI.utils.inlinequery import get_live_bot_pfp_url
 
 _LOGGER = LOGGER(__name__)
 
@@ -98,7 +98,7 @@ def _parse_inline_mode(raw_query: str) -> Tuple[Optional[str], str]:
     return None, cleaned
 
 
-def _resolve_thumb(item: Dict, vid: str) -> str:
+def _resolve_thumb(item: Dict, vid: str) -> Optional[str]:
     if vid and _VALID_VID_RE.match(vid):
         return f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
     candidates: List[str] = []
@@ -112,7 +112,7 @@ def _resolve_thumb(item: Dict, vid: str) -> str:
         clean = url.strip().split("?", 1)[0]
         if clean.startswith(("https://", "http://")) and not clean.lower().endswith(".webp"):
             return clean
-    return getattr(config, "YOUTUBE_IMG_URL", None) or INLINE_THUMB_URL
+    return get_live_bot_pfp_url()
 
 
 def _safe_channel(item: Dict) -> str:
@@ -143,10 +143,11 @@ def _to_bot_api_article(
     raw_id = str(getattr(article, "id", None) or f"res_{idx}")[:64]
 
     if parse_mode == enums.ParseMode.HTML or str(parse_mode).upper().endswith("HTML"):
-        is_rich_card = raw_id.startswith("card_")
+        is_rich_preview = raw_id.startswith("card_")
+        has_rich_emoji = raw_id.startswith(("card_", "cardp_"))
         thumb = getattr(article, "thumb_url", None)
         content_obj: dict = {
-            "message_text": _to_bot_api_html(raw_text) if is_rich_card else raw_text,
+            "message_text": _to_bot_api_html(raw_text) if has_rich_emoji else raw_text,
             "parse_mode": "HTML",
             "link_preview_options": (
                 {
@@ -155,7 +156,7 @@ def _to_bot_api_article(
                     "prefer_large_media": True,
                     "show_above_text": True,
                 }
-                if (is_rich_card and thumb)
+                if (is_rich_preview and thumb)
                 else {"is_disabled": True}
             ),
         }
@@ -179,7 +180,8 @@ def _to_bot_api_article(
 
 
 def _build_default_results() -> List[InlineQueryResultArticle]:
-    """Build fresh quick-control inline items so per-request state is never shared."""
+    """Build fresh quick-control inline items using the bot's live PFP."""
+    live_pfp = get_live_bot_pfp_url()
     items = [
         ("ctrl_pause", "Pᴀᴜsᴇ", "ᴘᴀᴜsᴇ ᴛʜᴇ ᴄᴜʀʀᴇɴᴛ ᴘʟᴀʏɪɴɢ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/pause"),
         ("ctrl_resume", "Rᴇsᴜᴍᴇ", "ʀᴇsᴜᴍᴇ ᴛʜᴇ ᴘᴀᴜsᴇᴅ sᴛʀᴇᴀᴍ ᴏɴ ᴠɪᴅᴇᴏᴄʜᴀᴛ.", "/resume"),
@@ -194,7 +196,7 @@ def _build_default_results() -> List[InlineQueryResultArticle]:
             id=rid,
             title=title,
             description=desc,
-            thumb_url=INLINE_THUMB_URL,
+            thumb_url=live_pfp or None,
             input_message_content=InputTextMessageContent(cmd),
         )
         for rid, title, desc, cmd in items
@@ -206,7 +208,7 @@ def _build_track_card(
     bot_username: str,
     idx: int,
     *,
-    minimal: bool = False,
+    tier: str = "rich",
 ) -> InlineQueryResultArticle:
     vid = str(item.get("id") or "").strip()
     title = str(item.get("title") or "Unknown Track").strip()
@@ -220,8 +222,8 @@ def _build_track_card(
     safe_duration = html.escape(duration)
     safe_link = html.escape(link, quote=True)
 
-    if minimal:
-        card_text = (
+    if tier == "minimal":
+        plain_card = (
             f"<blockquote>🔹 <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n"
             f"🎵 <a href=\"{safe_link}\"><b>{safe_title}</b></a>\n"
             f"📺 <b>ᴄʜᴀɴɴᴇʟ :</b> {safe_channel}\n"
@@ -231,9 +233,9 @@ def _build_track_card(
             id=f"cardm_{idx}_{vid[:20]}",
             title=title[:80],
             description=f"⏳ {duration} • {channel}",
-            thumb_url=thumb,
+            thumb_url=thumb or None,
             input_message_content=InputTextMessageContent(
-                card_text,
+                plain_card,
                 parse_mode=enums.ParseMode.HTML,
                 disable_web_page_preview=True,
             ),
@@ -260,6 +262,31 @@ def _build_track_card(
         f"</blockquote>\n"
         f'<blockquote><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼</blockquote>'
     )
+
+    if tier == "rich_plain_kb":
+        return InlineQueryResultArticle(
+            id=f"cardp_{idx}_{vid[:20]}",
+            title=title[:80],
+            description=f"⏳ {duration} • {channel}",
+            thumb_url=thumb or None,
+            input_message_content=InputTextMessageContent(
+                rich_card_text,
+                parse_mode=enums.ParseMode.HTML,
+                disable_web_page_preview=True,
+            ),
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("⬇ ᴅᴏᴡɴʟᴏᴀᴅ", url=f"https://t.me/{bot_username}?start=dl_{vid}"),
+                        InlineKeyboardButton("🎵 ʏᴏᴜᴛᴜʙᴇ", url=link),
+                    ],
+                    [
+                        InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ᴀɢᴀɪɴ", switch_inline_query_current_chat=""),
+                        InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ", url=f"https://t.me/{bot_username}?startgroup=true"),
+                    ],
+                ]
+            ),
+        )
 
     buttons = [
         [
@@ -296,7 +323,7 @@ def _build_track_card(
         id=f"card_{idx}_{vid[:20]}",
         title=title[:80],
         description=f"⏳ {duration} • {channel}",
-        thumb_url=thumb,
+        thumb_url=thumb or None,
         input_message_content=InputTextMessageContent(
             rich_card_text,
             parse_mode=enums.ParseMode.HTML,
@@ -313,13 +340,13 @@ def _build_command_result(
     desc_prefix: str,
     idx: int,
     *,
-    minimal: bool = False,
+    tier: str = "rich",
 ) -> InlineQueryResultArticle:
     vid = str(item.get("id") or "").strip()
     title = str(item.get("title") or "Unknown Track").strip()
     channel = _safe_channel(item)
     duration = _safe_duration(item)
-    thumb = INLINE_THUMB_URL if minimal else _resolve_thumb(item, vid)
+    thumb = get_live_bot_pfp_url() if tier == "minimal" else _resolve_thumb(item, vid)
     link = f"https://www.youtube.com/watch?v={vid}" if _VALID_VID_RE.match(vid) else str(item.get("link") or "").strip()
     tag = command_prefix.lstrip("/")
 
@@ -327,7 +354,7 @@ def _build_command_result(
         id=f"{tag}_{idx}_{vid[:20]}",
         title=f"{title_prefix} {title[:70]}",
         description=f"{desc_prefix} • ⏳ {duration} • {channel}",
-        thumb_url=thumb,
+        thumb_url=thumb or None,
         input_message_content=InputTextMessageContent(f"{command_prefix} {link}"),
     )
 
@@ -417,37 +444,37 @@ def _compose_results(
     mode: Optional[str],
     chat_type,
     bot_username: str,
-    minimal: bool = False,
+    tier: str = "rich",
 ) -> List[InlineQueryResultArticle]:
     results: List[InlineQueryResultArticle] = []
     if mode == "play":
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, minimal=minimal))
+            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, tier=tier))
     elif mode == "vplay":
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_command_result(item, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", i, minimal=minimal))
+            results.append(_build_command_result(item, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", i, tier=tier))
     elif mode == "song":
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Audio / Video", i, minimal=minimal))
+            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Audio / Video", i, tier=tier))
     elif mode == "card":
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_track_card(item, bot_username, i, minimal=minimal))
+            results.append(_build_track_card(item, bot_username, i, tier=tier))
     elif chat_type in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
         top = tracks[0]
-        results.append(_build_command_result(top, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", 0, minimal=minimal))
-        results.append(_build_command_result(top, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", 1, minimal=minimal))
+        results.append(_build_command_result(top, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", 0, tier=tier))
+        results.append(_build_command_result(top, "/vplay", "🎬 Vɪᴅᴇᴏ:", "🎬 Play Video in VC", 1, tier=tier))
         for i, item in enumerate(tracks[1:8], start=2):
-            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, minimal=minimal))
-        results.append(_build_track_card(top, bot_username, 9, minimal=minimal))
+            results.append(_build_command_result(item, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", i, tier=tier))
+        results.append(_build_track_card(top, bot_username, 9, tier=tier))
     elif chat_type == enums.ChatType.BOT:
         top = tracks[0]
-        results.append(_build_command_result(top, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", 0, minimal=minimal))
+        results.append(_build_command_result(top, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", 0, tier=tier))
         for i, item in enumerate(tracks[1:8], start=1):
-            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", i, minimal=minimal))
-        results.append(_build_track_card(top, bot_username, 9, minimal=minimal))
+            results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", i, tier=tier))
+        results.append(_build_track_card(top, bot_username, 9, tier=tier))
     else:
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_track_card(item, bot_username, i, minimal=minimal))
+            results.append(_build_track_card(item, bot_username, i, tier=tier))
     return results
 
 
@@ -473,9 +500,8 @@ async def _send_inline_answer(
     _INLINE_METRICS["errors"] += 1
     _INLINE_METRICS["last_error"] = err_desc or "unknown"
     if "QUERY_ID_INVALID" in err_desc.upper() or "query is too old" in err_desc.lower():
-        return True  # query already expired; don't waste cycles retrying stale query_id
+        return True
 
-    # If thumbnail fetch or payload validation failed on Bot API, retry once without thumbnails.
     if allow_mtproto:
         no_thumb_payload = [_to_bot_api_article(r, idx, include_thumb=False) for idx, r in enumerate(results[:10])]
         ok2, err2 = await answer_inline_query_bot_api(
@@ -531,12 +557,13 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     bot_username = getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "KhushiMusicBot"
 
     if not tracks:
+        live_pfp = get_live_bot_pfp_url()
         empty_result = [
             InlineQueryResultArticle(
                 id="empty_0",
                 title="ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ",
                 description=f"ᴛʀʏ ᴀ ᴅɪꜰꜰᴇʀᴇɴᴛ ᴋᴇʏᴡᴏʀᴅ ꜰᴏʀ '{search_query[:40]}'",
-                thumb_url=INLINE_THUMB_URL,
+                thumb_url=live_pfp or None,
                 input_message_content=InputTextMessageContent(
                     f"<blockquote>❌ ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ <code>{html.escape(search_query[:80])}</code></blockquote>",
                     parse_mode=enums.ParseMode.HTML,
@@ -547,22 +574,22 @@ async def inline_query_handler(client, inline_query: InlineQuery):
         await _send_inline_answer(client, inline_query.id, empty_result, cache_time=10, allow_mtproto=True)
         return
 
-    results = _compose_results(
-        tracks,
-        mode=mode,
-        chat_type=chat_type,
-        bot_username=bot_username,
-        minimal=False,
-    )
-    if not await _send_inline_answer(client, inline_query.id, results, cache_time=15, allow_mtproto=False):
-        fallback_results = _compose_results(
+    for tier, allow_mtproto in (("rich", False), ("rich_plain_kb", False), ("minimal", True)):
+        results = _compose_results(
             tracks,
             mode=mode,
             chat_type=chat_type,
             bot_username=bot_username,
-            minimal=True,
+            tier=tier,
         )
-        await _send_inline_answer(client, inline_query.id, fallback_results, cache_time=15, allow_mtproto=True)
+        if await _send_inline_answer(
+            client,
+            inline_query.id,
+            results,
+            cache_time=15,
+            allow_mtproto=allow_mtproto,
+        ):
+            break
 
 
 @app.on_message(filters.command(["inlinecheck"], prefixes=["/", "."]) & config.OWNER_FILTER)
@@ -572,6 +599,7 @@ async def inline_diag_cmd(client, message: Message):
     info = await get_bot_full_info()
     supports_inline = info.get("supports_inline_queries") if info else "unknown"
     bot_uname = (info or {}).get("username") or getattr(app, "username", None) or "?"
+    live_pfp_url = get_live_bot_pfp_url() or "none (thumbnail omitted)"
     try:
         search_res = await _search_inline_tracks("kesariya", limit=3)
         search_status = f"{len(search_res)} tracks ({int((time.monotonic() - t0) * 1000)}ms)"
@@ -592,6 +620,7 @@ async def inline_diag_cmd(client, message: Message):
         f"<b><u>ɪɴʟɪɴᴇ · ᴅɪᴀɢɴᴏꜱᴛɪᴄ</u></b>\n\n"
         f"• <b>ʙᴏᴛ :</b> @{html.escape(str(bot_uname))}\n"
         f"• <b>@BotFather Inline :</b> <code>{supports_inline}</code>\n"
+        f"• <b>Live PFP URL :</b> <code>{html.escape(str(live_pfp_url))}</code>\n"
         f"• <b>Handlers Registered :</b> <code>{iq_handlers}</code>\n"
         f"• <b>Search Check :</b> <code>{html.escape(search_status)}</code>\n"
         f"• <b>Queries Received :</b> <code>{_INLINE_METRICS['queries']}</code>\n"

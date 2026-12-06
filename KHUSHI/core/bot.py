@@ -64,10 +64,15 @@ class KhushiBot(Client):
         try:
             import os
             os.makedirs("KHUSHI/assets", exist_ok=True)
+            tmp_path = f"{BOT_PFP_PATH}.tmp"
             async for p in self.get_chat_photos(self.id, limit=1):
-                await self.download_media(p.file_id, file_name=BOT_PFP_PATH)
-                LOGGER(__name__).info("KHUSHI: Bot PFP cached.")
-                return
-            LOGGER(__name__).info("KHUSHI: No PFP — using default.")
+                await self.download_media(p.file_id, file_name=tmp_path)
+                if os.path.isfile(tmp_path) and os.path.getsize(tmp_path) > 0:
+                    os.replace(tmp_path, BOT_PFP_PATH)
+                    LOGGER(__name__).info("KHUSHI: Bot PFP cached live.")
+                    return
+            if os.path.isfile(BOT_PFP_PATH):
+                os.remove(BOT_PFP_PATH)
+            LOGGER(__name__).info("KHUSHI: No PFP set on bot.")
         except Exception as e:
             LOGGER(__name__).warning(f"KHUSHI: PFP cache failed: {e}")

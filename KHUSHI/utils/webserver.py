@@ -1074,6 +1074,72 @@ async def _api_prepare(request: web.Request) -> web.Response:
 
 # ── Catch-all: SPA fallback → serve index.html ───────────────────────────────
 
+
+_bot_pfp_lock = asyncio.Lock()
+_bot_pfp_last_check: float = 0.0
+_BOT_PFP_REFRESH_SEC = 600.0
+
+
+async def _ensure_live_bot_pfp_bytes() -> Optional[bytes]:
+    """Return JPEG bytes for the bot's current live Telegram PFP (refreshing periodically)."""
+    global _bot_pfp_last_check
+    import io
+    from PIL import Image
+
+    pfp_path = "KHUSHI/assets/bot_pfp.png"
+    now = time.monotonic()
+    stale = (not os.path.isfile(pfp_path)) or ((now - _bot_pfp_last_check) > _BOT_PFP_REFRESH_SEC)
+    if stale:
+        async with _bot_pfp_lock:
+            now = time.monotonic()
+            stale = (not os.path.isfile(pfp_path)) or ((now - _bot_pfp_last_check) > _BOT_PFP_REFRESH_SEC)
+            if stale:
+                _bot_pfp_last_check = now
+                try:
+                    from KHUSHI import app as _bot_app
+                    os.makedirs("KHUSHI/assets", exist_ok=True)
+                    me_id = getattr(_bot_app, "id", None)
+                    if me_id:
+                        tmp_path = f"{pfp_path}.tmp"
+                        got_photo = False
+                        async for p in _bot_app.get_chat_photos(me_id, limit=1):
+                            await _bot_app.download_media(p.file_id, file_name=tmp_path)
+                            if os.path.isfile(tmp_path) and os.path.getsize(tmp_path) > 0:
+                                os.replace(tmp_path, pfp_path)
+                                got_photo = True
+                            break
+                        if not got_photo and os.path.isfile(pfp_path):
+                            try:
+                                os.remove(pfp_path)
+                            except OSError:
+                                pass
+                except Exception as err:
+                    _log.debug("[BotPFP] live refresh skipped: %s", err)
+
+    if not os.path.isfile(pfp_path):
+        return None
+    try:
+        with Image.open(pfp_path) as im:
+            rgb = im.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=88)
+            return buf.getvalue()
+    except Exception as err:
+        _log.debug("[BotPFP] JPEG encode failed: %s", err)
+        return None
+
+
+async def _api_bot_pfp(request: web.Request) -> web.Response:
+    data = await _ensure_live_bot_pfp_bytes()
+    if not data:
+        raise web.HTTPNotFound(text="No bot profile photo")
+    return web.Response(
+        body=data,
+        content_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
 async def _handle_spa_fallback(request: web.Request) -> web.Response:
     """
     For any path that doesn't match a known API or static file,
@@ -1107,6 +1173,7 @@ def _make_app() -> web.Application:
     app.router.add_get("/api/ytdl",          _api_ytdl)
     app.router.add_get("/api/yturl",         _api_yturl)
     app.router.add_get("/api/prepare",       _api_prepare)
+    app.router.add_get("/api/bot_pfp.jpg",   _api_bot_pfp)
     app.router.add_get("/static/{filename:.+}", _handle_static)
     app.router.add_get("/{filename:.+}",     _handle_spa_fallback)
     return app
