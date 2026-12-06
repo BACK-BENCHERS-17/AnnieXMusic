@@ -83,7 +83,7 @@ START_TEXT = (
     f"{_VC} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
     f"{_PING} ɴᴏ ʟᴀɢ · ɴᴏ ᴀᴅs · ɴᴏ ᴘʀᴏᴍᴏ.\n"
     f"{_SPARKLE} 24x7 ᴘʟᴀʏʙᴀᴄᴋ ᴡɪᴛʜ ʜɪ-ꜰɪ sᴏᴜɴᴅ ǫᴜᴀʟɪᴛʏ.\n"
-    f"{_FIRE} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>,play</code> ᴏʀ <code>play</code>.\n"
+    f"{_FIRE} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>/card</code> ᴏʀ <code>@ʙᴏᴛ card [song]</code>.\n"
     f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
     "<blockquote>┌────────────────────────●\n"
     f"┆{_CROWN} ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
@@ -182,6 +182,7 @@ def _start_kb():
         ],
         [
             InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ɪɴʟɪɴᴇ ᴄᴀʀᴅ", switch_inline_query_current_chat="card ", style="default", icon_custom_emoji_id=ICONS["music"]),
         ],
         [
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
