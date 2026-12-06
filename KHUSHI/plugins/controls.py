@@ -566,10 +566,9 @@ async def viewer_control_cb(client, query: CallbackQuery):
         title = str(now.get("title", "Unknown"))[:36]
         played = int(now.get("played", 0) or 0)
         dur = now.get("dur", "0:00")
-        ap_on = await is_autoplay(chat_id)
         up_next = max(0, len(check) - 1)
         await query.answer(
-            f"{title}\n{seconds_to_min(played)} / {dur}  •  Up Next: {up_next}  •  Autoplay: {'ON' if ap_on else 'OFF'}",
+            f"{title}\n{seconds_to_min(played)} / {dur}  •  Up Next: {up_next}",
             show_alert=False,
         )
         return

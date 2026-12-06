@@ -260,7 +260,7 @@ from KHUSHI.utils.database import (
     remove_active_video_chat,
     set_loop,
 )
-from KHUSHI.utils.exceptions import AssistantErr
+from KHUSHI.utils.exceptions import AssistantErr, sanitize_error_text
 from KHUSHI.utils.formatters import check_duration, seconds_to_min, speed_converter
 
 
@@ -2149,9 +2149,14 @@ class Call:
                     self._join_call(
                         chat_id, original_chat_id, link, video=video, image=image
                     ),
-                    timeout=55.0,
+                    timeout=70.0,
                 )
             except asyncio.TimeoutError as te:
+                try:
+                    _asst_to = await group_assistant(self, chat_id)
+                    await asyncio.wait_for(_asst_to.leave_call(chat_id, close=True), timeout=4.0)
+                except Exception:
+                    pass
                 raise AssistantErr(
                     "ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: Voice chat join timed out. Please try again."
                 ) from te
@@ -2351,7 +2356,10 @@ class Call:
             if _chat_stream_gen.get(chat_id, 0) != join_gen:
                 return
             try:
-                await assistant.play(chat_id, stream)
+                await asyncio.wait_for(
+                    assistant.play(chat_id, stream),
+                    timeout=22.0 if video else 18.0,
+                )
                 break
             except MTProtoClientNotConnected:
                 LOGGER(__name__).warning(
@@ -2364,11 +2372,14 @@ class Call:
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
                     return
                 try:
-                    await assistant.play(chat_id, stream)
+                    await asyncio.wait_for(
+                        assistant.play(chat_id, stream),
+                        timeout=22.0 if video else 18.0,
+                    )
                     break
                 except Exception as mt_err:
                     raise AssistantErr(
-                        f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {mt_err}"
+                        f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {sanitize_error_text(mt_err)}"
                     )
             except NoActiveGroupCall:
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
@@ -2765,16 +2776,29 @@ class Call:
                     )
             except (asyncio.TimeoutError, TimeoutError) as te:
                 LOGGER(__name__).warning(
-                    f"[PLAY] TimeoutError attempt {attempt+1}/3 | chat={chat_id} | err={te or 'ffprobe/play timed out'}"
+                    f"[PLAY] TimeoutError attempt {attempt+1}/3 | chat={chat_id} | err={sanitize_error_text(te) or 'ffprobe/play timed out'}"
                 )
                 try:
-                    await assistant.leave_call(chat_id)
+                    if hasattr(assistant, "_wait_connect"):
+                        assistant._wait_connect.pop(chat_id, None)
+                    if hasattr(assistant, "_cache_user_peer"):
+                        assistant._cache_user_peer.pop(chat_id, None)
+                except Exception:
+                    pass
+                try:
+                    await asyncio.wait_for(assistant.leave_call(chat_id, close=True), timeout=4.0)
                 except Exception:
                     pass
                 if attempt < 2:
+                    try:
+                        assistant = await self._ensure_connected(assistant, force_recreate=True)
+                    except Exception:
+                        pass
                     if link and str(link).startswith("http"):
                         if not video:
-                            _vid_t = _extract_id_from_url(link)
+                            _vid_t = _extract_id_from_url(link) or (
+                                str(_cur_vid) if (_cur_vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(_cur_vid))) else None
+                            )
                             if _vid_t:
                                 from KHUSHI.utils.downloader import download_audio_concurrent, invalidate_cached_stream
                                 await invalidate_cached_stream(_vid_t)
@@ -2809,24 +2833,87 @@ class Call:
                     await asyncio.sleep(1.5)
                     continue
                 raise AssistantErr(
-                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {te or 'FFmpeg/FFprobe stream check timed out'}"
+                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {sanitize_error_text(te) or 'Voice chat join timed out. Please try again.'}"
                 )
             except Exception as e:
-                _err_msg = str(e).strip() or type(e).__name__
+                _ename = type(e).__name__
+                _is_missing_src = _ename in ("NoVideoSourceFound", "NoAudioSourceFound")
+                _err_msg = sanitize_error_text(str(e).strip() or _ename)
                 LOGGER(__name__).warning(
-                    f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {type(e).__name__}: {_err_msg}"
+                    f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {_ename}: {_err_msg}"
                 )
                 try:
-                    await assistant.leave_call(chat_id)
+                    await asyncio.wait_for(assistant.leave_call(chat_id), timeout=4.0)
                 except Exception:
                     pass
-                if attempt < 2 and "NoVideoSourceFound" not in type(e).__name__ and "NoAudioSourceFound" not in type(e).__name__:
-                    wait_sec = 2 if attempt == 0 else 4
+                if attempt < 2:
+                    if _is_missing_src:
+                        _fix_vid = (
+                            _extract_id_from_url(link)
+                            or (str(_cur_vid) if (_cur_vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(_cur_vid))) else None)
+                        )
+                        if link and not str(link).startswith("http") and os.path.isfile(link):
+                            try:
+                                os.remove(link)
+                            except OSError:
+                                pass
+                        if _fix_vid:
+                            try:
+                                from KHUSHI.platforms.Youtube import cf_client as _cf_rec, invalidate_video_cache
+                                from KHUSHI.utils.downloader import (
+                                    download_audio_concurrent,
+                                    invalidate_cached_stream,
+                                    is_valid_video_file,
+                                    yt_dlp_download,
+                                )
+                                invalidate_video_cache(_fix_vid)
+                                await invalidate_cached_stream(_fix_vid)
+                                _recovered_src = None
+                                if _cf_rec.is_configured:
+                                    try:
+                                        _fresh_url = await _cf_rec.get_stream_url(
+                                            _fix_vid,
+                                            media_type="video" if video else "audio",
+                                            prefer_proxy=True,
+                                            refresh=True,
+                                        )
+                                        if _fresh_url and _fresh_url != link:
+                                            _recovered_src = (
+                                                await _materialize_remote_video(_fresh_url, vid_hint=_fix_vid, timeout_sec=18.0)
+                                                if video
+                                                else await _materialize_remote_audio(_fresh_url, vid_hint=_fix_vid, timeout_sec=16.0)
+                                            )
+                                    except Exception:
+                                        _recovered_src = None
+                                if not _recovered_src or (str(_recovered_src).startswith("http") and attempt >= 1):
+                                    if video:
+                                        _dl_v = await yt_dlp_download(
+                                            f"https://www.youtube.com/watch?v={_fix_vid}", type="video"
+                                        )
+                                        if _dl_v and is_valid_video_file(_dl_v):
+                                            _recovered_src = _dl_v
+                                    else:
+                                        _dl_a = await asyncio.wait_for(download_audio_concurrent(_fix_vid), timeout=22.0)
+                                        if _dl_a and os.path.isfile(_dl_a) and os.path.getsize(_dl_a) > 8192:
+                                            _recovered_src = _dl_a
+                                if _recovered_src:
+                                    link = _recovered_src
+                                    stream = dynamic_media_stream(path=link, video=bool(video))
+                            except Exception as _rec_src_err:
+                                LOGGER(__name__).warning(
+                                    f"[PLAY] Stream recovery failed for chat={chat_id}: {sanitize_error_text(_rec_src_err)}"
+                                )
+                    wait_sec = 1.5 if attempt == 0 else 3.0
                     LOGGER(__name__).info(f"[PLAY] Retrying in {wait_sec}s for chat={chat_id}")
                     await asyncio.sleep(wait_sec)
                     continue
+                _public_reason = (
+                    "Stream source temporarily unavailable. Please try again."
+                    if _is_missing_src
+                    else (_err_msg or "Voice chat join failed. Please try again.")
+                )
                 raise AssistantErr(
-                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {_err_msg}"
+                    f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {_public_reason}"
                 )
         if _chat_stream_gen.get(chat_id, 0) != join_gen:
             return

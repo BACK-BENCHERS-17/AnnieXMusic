@@ -96,7 +96,6 @@ async def _set_commands():
             {"command": "volume",    "description": "ꜱᴇᴛ ᴠᴏʟᴜᴍᴇ [0-200]"},
             {"command": "loop",      "description": "ʟᴏᴏᴘ ᴛʀᴀᴄᴋ [1-10]"},
             {"command": "shuffle",   "description": "ꜱʜᴜꜰꜰʟᴇ ᴛʜᴇ ǫᴜᴇᴜᴇ"},
-            {"command": "autoplay",  "description": "ᴛᴏɢɢʟᴇ ᴀᴜᴛᴏᴘʟᴀʏ ᴍᴏᴅᴇ"},
             {"command": "reco",      "description": "ꜱᴍᴀʀᴛ ᴛʀᴀᴄᴋ ʀᴇᴄᴏᴍᴍᴇɴᴅᴀᴛɪᴏɴꜱ"},
             {"command": "settings",  "description": "ɢʀᴏᴜᴘ ᴘʟᴀʏᴇʀ ꜱᴇᴛᴛɪɴɢꜱ"},
             {"command": "language",  "description": "ᴄʜᴀɴɢᴇ ʙᴏᴛ ʟᴀɴɢᴜᴀɢᴇ"},

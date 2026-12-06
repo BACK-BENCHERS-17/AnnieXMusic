@@ -64,8 +64,6 @@ def track_markup(_, videoid, user_id, channel, fplay):
 
 
 def control_buttons(_, chat_id, autoplay_on=None):
-    ap_label = "ᴀᴜᴛᴏ · ᴏɴ" if autoplay_on else "ᴀᴜᴛᴏ · ᴏꜰꜰ"
-    ap_style = "success" if autoplay_on else "default"
     return [
         [
             InlineKeyboardButton(
@@ -96,19 +94,11 @@ def control_buttons(_, chat_id, autoplay_on=None):
         ],
         [
             InlineKeyboardButton(
-                text=ap_label,
-                callback_data=f"ADMIN Autoplay|{chat_id}",
-                style=ap_style,
-                icon_custom_emoji_id=ICONS["repeat"],
-            ),
-            InlineKeyboardButton(
                 text="ǫᴜᴇᴜᴇ",
                 callback_data=f"ADMIN Queue|{chat_id}",
                 style="default",
                 icon_custom_emoji_id=ICONS["queue"],
             ),
-        ],
-        [
             InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",

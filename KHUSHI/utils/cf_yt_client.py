@@ -137,6 +137,7 @@ class CloudflareYouTubeClient:
         media_type: str = "audio",
         format_id: Optional[str] = None,
         prefer_proxy: bool = True,
+        refresh: bool = False,
     ) -> Optional[str]:
         params: Dict[str, Any] = {
             "id": link_or_id,
@@ -145,6 +146,8 @@ class CloudflareYouTubeClient:
         }
         if format_id:
             params["format_id"] = format_id
+        if refresh:
+            params["refresh"] = "1"
 
         data = await self._get_json("/api/stream", params)
         if not data.get("stream_url") and not data.get("hls_manifest_url") and not data.get("format_id"):
@@ -160,12 +163,21 @@ class CloudflareYouTubeClient:
                     async with sess.get(
                         proxy_url,
                         headers={"Range": "bytes=0-0"},
-                        timeout=aiohttp.ClientTimeout(total=1.8),
+                        timeout=aiohttp.ClientTimeout(total=2.5),
                     ) as probe:
-                        if probe.status in (200, 206):
+                        ctype = (probe.headers.get("Content-Type") or "").lower()
+                        if probe.status in (200, 206) and "json" not in ctype and "text/html" not in ctype:
                             return proxy_url
                 except Exception:
                     pass
+                if not refresh:
+                    return await self.get_stream_url(
+                        link_or_id,
+                        media_type=media_type,
+                        format_id=None,
+                        prefer_proxy=prefer_proxy,
+                        refresh=True,
+                    )
                 return direct_url if "googlevideo.com" not in str(direct_url) else None
             return proxy_url
         return direct_url or proxy_url

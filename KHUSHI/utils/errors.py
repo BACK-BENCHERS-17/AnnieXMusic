@@ -9,7 +9,7 @@ from pyrogram.enums import ParseMode
 from pyrogram.errors.exceptions.forbidden_403 import ChatWriteForbidden
 
 from config import LOGGER_ID, DEBUG_IGNORE_LOG
-from KHUSHI.utils.exceptions import is_ignored_error
+from KHUSHI.utils.exceptions import is_ignored_error, sanitize_error_text
 from KHUSHI.utils.pastebin import ANNIEBIN
 
 
@@ -39,24 +39,26 @@ async def send_large_error(text: str, caption: str, filename: str):
 
 def format_traceback(err, tb, label: str, extras: dict = None) -> str:
     exc_type = type(err).__name__
+    safe_tb = sanitize_error_text(tb)
     parts = [
         f"🚨 <b>{label} Captured</b>",
         f"📍 <b>Error Type:</b> <code>{exc_type}</code>"
     ]
     if extras:
-        parts.extend([f"📌 <b>{k}:</b> <code>{v}</code>" for k, v in extras.items()])
-    parts.append(f"\n<b>Traceback:</b>\n<pre>{tb}</pre>")
+        parts.extend([f"📌 <b>{k}:</b> <code>{sanitize_error_text(v)}</code>" for k, v in extras.items()])
+    parts.append(f"\n<b>Traceback:</b>\n<pre>{safe_tb}</pre>")
     return "\n".join(parts)
 
 async def handle_trace(err, tb, label, filename, extras=None):
     from KHUSHI import app
+    safe_tb = sanitize_error_text(tb)
     if is_ignored_error(err):
-        await log_ignored_error(err, tb, label, extras)
+        await log_ignored_error(err, safe_tb, label, extras)
         return
 
-    caption = format_traceback(err, tb, label, extras)
+    caption = format_traceback(err, safe_tb, label, extras)
     if len(caption) > 4096:
-        await send_large_error(tb, caption.split("\n\n")[0], filename)
+        await send_large_error(safe_tb, caption.split("\n\n")[0], filename)
     else:
         await app.send_message(LOGGER_ID, caption, parse_mode=ParseMode.HTML)
 

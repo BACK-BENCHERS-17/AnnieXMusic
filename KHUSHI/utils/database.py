@@ -693,11 +693,11 @@ async def remove_banned_user(user_id: int):
 
 
 async def is_autoplay(chat_id: int) -> bool:
-    """Default is ON. Returns False only if explicitly disabled in DB."""
+    """Default is OFF so songs end cleanly with VC leave + suggestions unless explicitly enabled."""
     mode = autoplay_cache.get(chat_id)
     if mode is None:
-        disabled = await autplaydb.find_one({"chat_id": chat_id, "disabled": True})
-        result = not bool(disabled)
+        doc = await autplaydb.find_one({"chat_id": chat_id, "enabled": True})
+        result = bool(doc)
         autoplay_cache[chat_id] = result
         return result
     return mode
@@ -705,13 +705,15 @@ async def is_autoplay(chat_id: int) -> bool:
 
 async def autoplay_on(chat_id: int):
     autoplay_cache[chat_id] = True
-    await autplaydb.delete_one({"chat_id": chat_id})
+    await autplaydb.update_one(
+        {"chat_id": chat_id}, {"$set": {"chat_id": chat_id, "enabled": True, "disabled": False}}, upsert=True
+    )
 
 
 async def autoplay_off(chat_id: int):
     autoplay_cache[chat_id] = False
     await autplaydb.update_one(
-        {"chat_id": chat_id}, {"$set": {"chat_id": chat_id, "disabled": True}}, upsert=True
+        {"chat_id": chat_id}, {"$set": {"chat_id": chat_id, "enabled": False, "disabled": True}}, upsert=True
     )
 
 

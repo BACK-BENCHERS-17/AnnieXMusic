@@ -123,7 +123,6 @@ HELP_6 = _HELP_HEADER + f"""
 <blockquote>
 <b>• /settings</b>        ↳ ɪɴᴛᴇʀᴀᴄᴛɪᴠᴇ sᴇᴛᴛɪɴɢs ᴘᴀɴᴇʟ
 <b>• /playmode</b>        ↳ ᴛᴏɢɢʟᴇ ᴀᴅᴍɪɴ-ᴏɴʟʏ ᴘʟᴀʏ ᴍᴏᴅᴇ
-<b>• /autoplay</b>        ↳ ᴛᴏɢɢʟᴇ ᴀᴜᴛᴏᴘʟᴀʏ (ʟɪᴋᴇ sᴘᴏᴛɪꜰʏ ʀᴀᴅɪᴏ)
 <b>• /autoend</b>         ↳ ᴀᴜᴛᴏ-ᴇɴᴅ ᴡʜᴇɴ ᴠᴄ ɪs ᴇᴍᴘᴛʏ
 <b>• /language</b>        ↳ ᴄʜᴀɴɢᴇ ʙᴏᴛ ʟᴀɴɢᴜᴀɢᴇ
 <b>• /antilink on|off</b> ↳ ᴅᴇʟᴇᴛᴇ ʟɪɴᴋs sᴇɴᴛ ʙʏ ɴᴏɴ-ᴀᴅᴍɪɴs

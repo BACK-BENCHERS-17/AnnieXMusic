@@ -50,6 +50,11 @@ def _warm_worker_stream_caches(info: Dict) -> None:
         _video_url_cache[vid] = (video_url, time.time() + 3300)
 
 
+def invalidate_video_cache(vid: str) -> None:
+    if vid:
+        _video_url_cache.pop(vid, None)
+
+
 def _resolve_cookie_file() -> Optional[str]:
     global _cookie_file_cache
     smart_cookie = _find_cookie_file()

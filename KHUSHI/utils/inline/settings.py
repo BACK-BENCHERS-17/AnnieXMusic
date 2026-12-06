@@ -34,14 +34,6 @@ def setting_markup(_):
         ],
         [
             InlineKeyboardButton(
-                text="ᴀᴜᴛᴏᴘʟᴀʏ",
-                callback_data="AUTOPLAY_SETTINGS",
-                style="primary",
-                icon_custom_emoji_id=ICONS["repeat"],
-            ),
-        ],
-        [
-            InlineKeyboardButton(
                 text=_["CLOSE_BUTTON"],
                 callback_data="close",
                 style="danger",

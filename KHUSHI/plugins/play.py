@@ -341,9 +341,11 @@ async def _deliver_or_queue_track_locked(
         db.pop(vc_chat_id, None)
         return await _fail(str(ae))
     except Exception as je:
+        from KHUSHI.utils.exceptions import sanitize_error_text
         db.pop(vc_chat_id, None)
+        safe_je = html.escape(sanitize_error_text(str(je)))
         return await _fail(
-            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {je}</blockquote>"
+            f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴠᴄ ᴊᴏɪɴ ꜰᴀɪʟᴇᴅ.\n" '<emoji id="5972072533833289156">🔹</emoji>' f" {type(je).__name__}: {safe_je}</blockquote>"
         )
     await put_queue(
         vc_chat_id, msg_chat_id, stored_file, title, duration_min,
