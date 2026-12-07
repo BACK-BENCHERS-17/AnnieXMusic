@@ -490,8 +490,8 @@ def _is_cdn_url(path: str) -> bool:
 _CDN_AUDIO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 2 "
-    "-rw_timeout 5000000 "
+    "-reconnect_delay_max 5 "
+    "-rw_timeout 15000000 "
     "-thread_queue_size 32 "
     "-threads 1 "
     "-filter_threads 1 "
@@ -503,8 +503,8 @@ _CDN_AUDIO_FFMPEG_FLAGS = (
 _CDN_VIDEO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 3 "
-    "-rw_timeout 8000000 "
+    "-reconnect_delay_max 5 "
+    "-rw_timeout 15000000 "
     "-thread_queue_size 256 "
     "-threads 2 "
     "-fflags +genpts "
@@ -818,7 +818,7 @@ def _bump_stream_gen(chat_id: int) -> int:
 import time as _time
 _stream_ended_ts: dict[int, float] = {}  # chat_id → last stream start/reset time
 _last_stream_end_event_ts: dict[int, tuple[int, float]] = {}
-_STREAM_START_GUARD = 1.0
+_STREAM_START_GUARD = 2.0
 _STREAM_END_DEBOUNCE = 2.0
 
 
@@ -1116,6 +1116,31 @@ _RECO_POOL = {
         "Yeah Baby Garry Sandhu", "Paani Paani Badshah", "Burjkhalifa",
         "Devil Karan Aujla", "Slowly Slowly Guru Randhawa", "Suit Suit",
     ],
+    "phonk": [
+        "METAMORPHOSIS INTERWORLD", "Murder In My Mind Kordhell", "Close Eyes DVRST",
+        "RAVE Dxrk", "SAHARA Hensonn", "GigaChad Theme Phonk", "SCOPIN Kordhell",
+        "NEON BLADE MoonDeity", "LOVELY BASTARDS ZWE1HVNDER", "MONTAGEM PR FUNK",
+        "SLAY Eternxlkz", "LAND OF FIRE Kordhell", "Override KSLV Noh",
+        "WARNING MC ORSEN", "PSYCHO CRUISE ONIMXRU", "VENDETTA MUPP",
+    ],
+    "english": [
+        "Blinding Lights The Weeknd", "Starboy The Weeknd", "Shape of You Ed Sheeran",
+        "Stay The Kid LAROI Justin Bieber", "Levitating Dua Lipa",
+        "Heat Waves Glass Animals", "Believer Imagine Dragons", "Bones Imagine Dragons",
+        "As It Was Harry Styles", "Mockingbird Eminem", "Die With A Smile",
+        "Night Changes One Direction", "Lovely Billie Eilish",
+    ],
+    "edm": [
+        "Faded Alan Walker", "Alone Alan Walker", "Wake Me Up Avicii",
+        "Levels Avicii", "Titanium David Guetta", "Animals Martin Garrix",
+        "Closer The Chainsmokers", "Don't Let Me Down Chainsmokers",
+        "Lean On Major Lazer", "Summer Calvin Harris", "Silence Marshmello",
+    ],
+    "lofi": [
+        "Tum Hi Ho Lofi", "Bekhayali Lofi", "Channa Mereya Lofi",
+        "Agar Tum Saath Ho Lofi", "Raabta Lofi", "Kesariya Lofi",
+        "Night Changes Lofi", "Death Bed Powfu", "Snowfall Oneheart",
+    ],
     "hiphop": [
         "DIVINE Mirchi", "Emiway Machayenge", "MC Stan Insaan",
         "Gully Boy Asli Hip Hop", "Sher Aaya Sher", "Azadi Gully Boy",
@@ -1138,13 +1163,26 @@ _RECO_POOL = {
     ],
 }
 
+_PHONK_KEYWORDS = {
+    "phonk", "funk", "montagem", "krushfunk", "drift", "memphis", "brazilian",
+    "automotivo", "kordhell", "interworld", "dvrst", "dxrk", "hensonn", "moondeity",
+    "eternxlkz", "kslv", "pharmacist", "hardstyle", "nightcore",
+}
+_LOFI_KEYWORDS = {"lofi", "lo-fi", "chill", "aesthetic", "reverb", "slowed", "nightfall"}
+_EDM_KEYWORDS = {"edm", "house", "techno", "dubstep", "trance", "electro", "electronic", "synthwave"}
+_ENGLISH_KEYWORDS = {
+    "weeknd", "drake", "eminem", "sheeran", "bieber", "billie", "eilish", "taylor",
+    "swift", "ariana", "imagine", "dragons", "coldplay", "dua", "lipa", "bruno", "mars",
+    "post", "malone", "travis", "scott", "kendrick", "english", "pop",
+}
 _HINDI_KEYWORDS = {"tum", "dil", "pyaar", "tera", "mera", "hai", "nahi", "aur", "main",
                    "hum", "kya", "ye", "yeh", "jaan", "zindagi", "aaja", "mere", "tu",
                    "tere", "sun", "aa", "kaho", "mujhe", "meri", "kuch"}
 _PUNJABI_KEYWORDS = {"jatt", "punjabi", "ni", "vi", "das", "ik", "oye", "yaar", "pagg",
-                     "nachi", "gabru", "bandhe", "kudi", "munda", "wala", "wali", "chandigarh"}
+                     "nachi", "gabru", "bandhe", "kudi", "munda", "wala", "wali", "chandigarh",
+                     "aujla", "dhillon", "moosewala", "sidhu", "dosanjh"}
 _HIPHOP_KEYWORDS = {"rap", "hip", "hop", "flow", "beat", "bars", "divine", "emiway",
-                    "mc", "gully", "drip", "swag", "diss"}
+                    "mc", "gully", "drip", "swag", "diss", "seedhe", "maut", "raftaar"}
 _PARTY_KEYWORDS = {"party", "dance", "beat", "dj", "remix", "club", "nonstop", "mashup"}
 _SAD_KEYWORDS = {"sad", "bekhayali", "judaai", "woh", "rona", "dard", "door", "alvida",
                  "tanha", "tanhai", "bewafa", "bichad"}
@@ -1152,44 +1190,75 @@ _SAD_KEYWORDS = {"sad", "bekhayali", "judaai", "woh", "rona", "dard", "door", "a
 
 import random as _rnd
 
-_RECO_SKIP_KW = {
+_RECO_SKIP_BASE_KW = {
     "compilation", "jukebox", "playlist", "nonstop", "non stop",
     "top 10", "top 20", "top 50", "best of", "hits of", "all songs",
     "back to back", "full album", "mashup", "medley", "collection",
     "audio jukebox", "video jukebox", "evergreen", "ringtone",
-    "reaction", "explained", "status", "shorts", "1 hour", "slowed",
-    "reverb", "karaoke", "instrumental", "cover by", "unplugged",
-    "teaser", "trailer", "bgm", "edit",
+    "reaction", "explained", "status", "shorts", "1 hour",
+    "karaoke", "cover by", "unplugged", "teaser", "trailer", "podcast",
 }
+_RECO_SKIP_VIBE_KW = {
+    "slowed", "reverb", "lofi", "lo-fi", "remix", "instrumental",
+    "bgm", "edit", "bass boosted",
+}
+_RECO_SKIP_KW = _RECO_SKIP_BASE_KW | _RECO_SKIP_VIBE_KW
+
+
+def _detect_song_genre(title: str) -> str:
+    """Infer a broad music genre from a track or query title using NFKC-normalized tokens."""
+    import re as _re
+    import unicodedata as _ud
+    tl = _ud.normalize("NFKC", str(title or "")).lower()
+    words = set(_re.findall(r"[a-z0-9]+", tl))
+    if (words & _PHONK_KEYWORDS) or "montagem" in tl or "phonk" in tl or "funk" in tl:
+        return "phonk"
+    if (words & _LOFI_KEYWORDS) or "lo-fi" in tl or "lofi" in tl:
+        return "lofi"
+    if words & _EDM_KEYWORDS:
+        return "edm"
+    if words & _PUNJABI_KEYWORDS:
+        return "punjabi"
+    if words & _HIPHOP_KEYWORDS:
+        return "hiphop"
+    if words & _PARTY_KEYWORDS:
+        return "party"
+    if words & _SAD_KEYWORDS:
+        return "sad"
+    if words & _ENGLISH_KEYWORDS:
+        return "english"
+    if words & _HINDI_KEYWORDS:
+        return "bollywood"
+    return "bollywood"
 
 
 def _pick_related_songs(last_title: str, n: int = 4) -> list:
     """Static fallback pool — used only when YouTube search fails."""
-    tl = last_title.lower()
-    words = set(tl.split())
-    if words & _PUNJABI_KEYWORDS:
-        primary = "punjabi"
-    elif words & _HIPHOP_KEYWORDS:
-        primary = "hiphop"
-    elif words & _PARTY_KEYWORDS:
-        primary = "party"
-    elif words & _SAD_KEYWORDS:
-        primary = "sad"
-    elif words & _HINDI_KEYWORDS:
-        primary = "bollywood"
-    else:
-        primary = "bollywood"
-    secondary = "punjabi" if primary != "punjabi" else "bollywood"
-    pool = _RECO_POOL[primary][:] + _rnd.sample(_RECO_POOL[secondary], min(4, len(_RECO_POOL[secondary])))
-    pool = [s for s in pool if last_title.lower() not in s.lower()]
+    primary = _detect_song_genre(last_title)
+    secondary_map = {
+        "phonk": "edm",
+        "edm": "phonk",
+        "lofi": "romantic",
+        "english": "edm",
+        "hiphop": "punjabi",
+        "punjabi": "bollywood",
+    }
+    secondary = secondary_map.get(primary, "punjabi" if primary != "punjabi" else "bollywood")
+    primary_pool = _RECO_POOL.get(primary, _RECO_POOL["bollywood"])
+    secondary_pool = _RECO_POOL.get(secondary, _RECO_POOL["bollywood"])
+    pool = primary_pool[:] + _rnd.sample(secondary_pool, min(4, len(secondary_pool)))
+    last_low = str(last_title or "").lower()
+    pool = [s for s in pool if not last_low or last_low not in s.lower()]
     _rnd.shuffle(pool)
     return pool[:n]
 
 
 def _clean_song_title(title: str) -> str:
-    """Strip noisy bracket/channel suffixes while keeping the core track name."""
+    """Strip noisy bracket/channel suffixes while normalizing Unicode and keeping core track name."""
     import re as _re
-    t = _re.sub(r"[\(\[][^\)\]]{1,60}[\)\]]", " ", str(title or ""))
+    import unicodedata as _ud
+    norm = _ud.normalize("NFKC", str(title or ""))
+    t = _re.sub(r"[\(\[][^\)\]]{1,60}[\)\]]", " ", norm)
     t = _re.sub(
         r"\b(official\s+(music\s+|lyrical\s+)?video|official\s+audio|lyrical\s+video|full\s+(song|video)|"
         r"4k\s+video|hd\s+video|t-?series|zee\s+music|sony\s+music|yrf|saregama|tips\s+official|"
@@ -1200,7 +1269,7 @@ def _clean_song_title(title: str) -> str:
     )
     t = _re.sub(r"\s*[|│•]\s*.*$", "", t)
     t = _re.sub(r"\s{2,}", " ", t).strip(" -–—|:")
-    return t or str(title or "").strip()
+    return t or norm.strip()
 
 
 def _extract_artist(title: str) -> tuple:
@@ -1520,7 +1589,16 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
         except Exception:
             VideosSearch = None
 
+        seed_genre = _detect_song_genre(last_title)
+        seed_norm = _clean_song_title(last_title).lower()
+        allow_vibe_tags = seed_genre in ("phonk", "lofi", "edm", "party") or any(
+            v in seed_norm for v in ("slowed", "reverb", "lofi", "lo-fi", "remix", "bass boosted")
+        )
+        min_dur = 30 if seed_genre in ("phonk", "edm") else 50
+        skip_kw = _RECO_SKIP_BASE_KW if allow_vibe_tags else _RECO_SKIP_KW
+
         def _collect_items(found_items: list):
+            import unicodedata as _ud
             for item in found_items:
                 vid = item.get("id", "") or item.get("vid_id", "")
                 raw_title = item.get("title", "")
@@ -1528,8 +1606,8 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
                 dur_sec_val = item.get("duration_sec")
                 if not vid or vid in seen or not raw_title or (not dur_str and not dur_sec_val):
                     continue
-                tl = raw_title.lower()
-                if any(kw in tl for kw in _RECO_SKIP_KW):
+                tl = _ud.normalize("NFKC", str(raw_title)).lower()
+                if any(kw in tl for kw in skip_kw):
                     continue
                 if _is_same_song(raw_title, seen_stems):
                     continue
@@ -1537,7 +1615,7 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
                     dur_s = int(dur_sec_val) if dur_sec_val else int(_tts(str(dur_str)) or 0)
                 except Exception:
                     dur_s = 0
-                if dur_s and not (60 <= dur_s <= 600):
+                if dur_s and not (min_dur <= dur_s <= 600):
                     continue
                 seen.add(vid)
                 item_stem = _song_norm_key(raw_title)
@@ -1562,10 +1640,24 @@ async def _fetch_reco_songs(last_title: str, last_vidid: str = "", n: int = 4) -
             clean_title, artist = _extract_artist(last_title)
             queries = []
             if artist:
-                queries.append(f"{artist} hit song audio")
+                if seed_genre == "phonk":
+                    queries.append(f"{artist} phonk")
+                else:
+                    queries.append(f"{artist} hit song audio")
                 queries.append(f"{artist} best songs")
             if not queries:
-                queries.append("bollywood hit songs audio" if any(w in (clean_title or "").lower() for w in _HINDI_KEYWORDS) else "popular music hits audio")
+                _genre_fallback_q = {
+                    "phonk": ["brazilian phonk montagem", "drift phonk hits"],
+                    "lofi": ["lofi chill songs", "slowed reverb lofi"],
+                    "edm": ["edm electronic dance hits"],
+                    "english": ["english pop hits audio"],
+                    "hiphop": ["hip hop rap hits audio"],
+                    "punjabi": ["punjabi latest hit songs"],
+                    "sad": ["sad songs audio"],
+                    "party": ["party dance hit songs"],
+                    "bollywood": ["bollywood hit songs audio"],
+                }
+                queries.extend(_genre_fallback_q.get(seed_genre, ["popular music hits audio"]))
 
             for q in queries:
                 if len(results) >= n * 2:
@@ -2456,6 +2548,7 @@ class Call:
 
         # 5. Retry assistant.play — if VC isn't open yet and assistant isn't admin, create VC via bot!
         try:
+            _stream_ended_ts[chat_id] = _time.monotonic()
             await asyncio.wait_for(assistant.play(chat_id, stream), timeout=play_timeout)
             if idx:
                 self._warmed_peers.add((int(idx), int(chat_id)))
@@ -2468,6 +2561,7 @@ class Call:
                 await asyncio.sleep(1.2)
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
                     return False
+                _stream_ended_ts[chat_id] = _time.monotonic()
                 await asyncio.wait_for(assistant.play(chat_id, stream), timeout=play_timeout)
                 if idx:
                     self._warmed_peers.add((int(idx), int(chat_id)))
@@ -2728,6 +2822,7 @@ class Call:
                 return
             _play_timeout = (12.0 if video else 10.0) if attempt == 0 else (20.0 if video else 16.0)
             try:
+                _stream_ended_ts[chat_id] = _time.monotonic()
                 await asyncio.wait_for(
                     assistant.play(chat_id, stream),
                     timeout=_play_timeout,
@@ -2744,6 +2839,7 @@ class Call:
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
                     return
                 try:
+                    _stream_ended_ts[chat_id] = _time.monotonic()
                     await asyncio.wait_for(
                         assistant.play(chat_id, stream),
                         timeout=22.0 if video else 18.0,
@@ -2777,6 +2873,7 @@ class Call:
                     return
                 LOGGER(__name__).info(f"[PLAY] VC created via bot. Retrying assistant.play for chat={chat_id}")
                 try:
+                    _stream_ended_ts[chat_id] = _time.monotonic()
                     await asyncio.wait_for(assistant.play(chat_id, stream), timeout=_play_timeout)
                     break
                 except (ChannelInvalid, ChannelPrivate) as after_vc_err:
@@ -2838,6 +2935,7 @@ class Call:
                     LOGGER(__name__).info(f"[PLAY] VC reset done. Final play attempt for chat={chat_id}")
                     if _chat_stream_gen.get(chat_id, 0) != join_gen:
                         return
+                    _stream_ended_ts[chat_id] = _time.monotonic()
                     await assistant.play(chat_id, stream)
                     if _chat_stream_gen.get(chat_id, 0) != join_gen:
                         return
@@ -2861,6 +2959,7 @@ class Call:
                     await asyncio.sleep(2)
                     if _chat_stream_gen.get(chat_id, 0) != join_gen:
                         return
+                    _stream_ended_ts[chat_id] = _time.monotonic()
                     await assistant.play(chat_id, stream)
                     break
                 except Exception as e:
@@ -4169,21 +4268,25 @@ class Call:
                         try:
                             # Refresh and resume a stream (HTTP or truncated local cache) after an unexpected mid-track drop.
                             cur_q = db.get(chat_id)
+                            _cur_sec = int(cur_q[0].get("seconds", 0) or 0) if (cur_q and isinstance(cur_q[0], dict)) else 0
+                            _wall_elapsed = int(max(0.0, _now - _started)) if _started > 0 else 0
+                            _played_tracked = int(cur_q[0].get("played", 0) or 0) if (cur_q and isinstance(cur_q[0], dict)) else 0
+                            _effective_pos = max(_played_tracked, _wall_elapsed)
                             if (
                                 cur_q
                                 and isinstance(cur_q[0], dict)
                                 and int(cur_q[0].get("_resume_attempts", 0) or 0) < 2
                                 and cur_q[0].get("vidid") not in ("telegram", "soundcloud", None, "")
-                                and int(cur_q[0].get("seconds", 0) or 0) >= 40
-                                and 3 <= int(cur_q[0].get("played", 0) or 0) < max(15, int(int(cur_q[0].get("seconds", 0) or 0) * 0.7))
+                                and _cur_sec >= 30
+                                and _effective_pos < max(15, int(_cur_sec * 0.7))
                                 and await is_music_playing(chat_id)
                             ):
                                 _cur = cur_q[0]
-                                _drop_pos = int(_cur.get("played", 0) or 0)
+                                _drop_pos = _effective_pos
                                 _drop_vid = _cur.get("vidid")
                                 _drop_is_vid = str(_cur.get("streamtype", "audio")) == "video"
                                 LOGGER(__name__).warning(
-                                    f"[StreamEnded] Premature drop at {_drop_pos}s/{_cur.get('seconds')}s "
+                                    f"[StreamEnded] Premature drop at {_drop_pos}s/{_cur_sec}s "
                                     f"for chat={chat_id} vid={_drop_vid} — attempting auto-resume"
                                 )
                                 _old_path = str(_cur.get("file", "") or "")
@@ -4215,13 +4318,21 @@ class Call:
                                                 _drop_vid,
                                             )
                                             continue
-                                        if str(_fresh).startswith("http") and not _drop_is_vid:
-                                            _fresh = await _materialize_remote_audio(str(_fresh), vid_hint=_drop_vid, timeout_sec=10.0)
+                                        if _attempt >= 1 and str(_fresh).startswith("http") and not _drop_is_vid:
+                                            _fresh = await _materialize_remote_audio(str(_fresh), vid_hint=_drop_vid, timeout_sec=12.0)
                                         _cur["file"] = _fresh
                                         _dur_s = str(
                                             _cur.get("dur")
-                                            or seconds_to_min(int(_cur.get("seconds", 0)))
+                                            or seconds_to_min(_cur_sec)
                                         )
+                                        if _drop_pos < 5:
+                                            await self.skip_stream(
+                                                chat_id,
+                                                _fresh,
+                                                video=_drop_is_vid,
+                                            )
+                                            return
+                                        _cur["played"] = _drop_pos
                                         await self.seek_stream(
                                             chat_id,
                                             _fresh,

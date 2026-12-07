@@ -13,6 +13,7 @@ from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI import app
 from KHUSHI.core.mongo import mongodb
 from KHUSHI.utils.decorators import KhushiGroupAdmin as AdminRightsCheck
+from KHUSHI.utils.decorators_annie.admins import ActualAdminCB
 from config import BANNED_USERS, SUPPORT_CHAT
 
 _recodb = mongodb.reco_settings
@@ -112,15 +113,54 @@ _GENRES: dict[str, list[str]] = {
         "47 Karan Aujla", "23 Karan Aujla", "Softly Karan Aujla",
     ],
     "lofi": [
-        "Tum Hi Ho Lofi Remix", "Bekhayali Lofi", "Kesariya Lofi Mix",
+        "Tum Hi Ho Lofi Mix", "Bekhayali Lofi", "Kesariya Lofi Mix",
         "Slow Reverb Hindi Songs", "Channa Mereya Lofi",
         "Pachtaoge Lofi Version", "Raabta Lofi", "Zaalima Lofi Mix",
-        "Night Drive Lofi Hindi", "Arijit Singh Lofi Mix Playlist",
-        "Bollywood Lofi Chill", "1AM Lofi Bollywood Mix",
-        "Coffee Shop Lofi Hindi", "Study Music Hindi Lofi",
-        "Kho Gaye Hum Kahan Lofi", "Tera Hua Lofi", "Vaaste Lofi",
+        "Night Drive Lofi Hindi", "Kho Gaye Hum Kahan Lofi",
+        "Tera Hua Lofi", "Vaaste Lofi", "Night Changes Lofi",
+        "Death Bed Powfu", "Snowfall Oneheart",
         "Bulleya Lofi Mix", "Nashe Si Chadh Gayi Lofi",
         "Sadda Haq Lofi Rockstar",
+    ],
+    "phonk": [
+        "METAMORPHOSIS INTERWORLD", "Murder In My Mind Kordhell",
+        "Close Eyes DVRST", "RAVE Dxrk", "SAHARA Hensonn",
+        "SCOPIN Kordhell", "NEON BLADE MoonDeity",
+        "LOVELY BASTARDS ZWE1HVNDER", "MONTAGEM PR FUNK",
+        "SLAY Eternxlkz", "LAND OF FIRE Kordhell", "Override KSLV Noh",
+        "WARNING MC ORSEN", "PSYCHO CRUISE ONIMXRU",
+        "VENDETTA MUPP", "Shadow Lady Portwave Phonk",
+        "PRINCE OF DARKNESS SHADXWBXRN", "GigaChad Theme Phonk",
+        "MTG MANDA BALA", "MONTAGEM BIONICA",
+    ],
+    "english": [
+        "Blinding Lights The Weeknd", "Starboy The Weeknd",
+        "Shape of You Ed Sheeran", "Stay The Kid LAROI Justin Bieber",
+        "Levitating Dua Lipa", "Heat Waves Glass Animals",
+        "Believer Imagine Dragons", "Bones Imagine Dragons",
+        "As It Was Harry Styles", "Mockingbird Eminem",
+        "Die With A Smile Bruno Mars", "Night Changes One Direction",
+        "Lovely Billie Eilish", "Sunflower Post Malone",
+        "Cruel Summer Taylor Swift", "After Hours The Weeknd",
+        "Counting Stars OneRepublic", "Attention Charlie Puth",
+    ],
+    "edm": [
+        "Faded Alan Walker", "Alone Alan Walker", "Wake Me Up Avicii",
+        "Levels Avicii", "Titanium David Guetta", "Animals Martin Garrix",
+        "Closer The Chainsmokers", "Don't Let Me Down Chainsmokers",
+        "Lean On Major Lazer", "Summer Calvin Harris",
+        "Silence Marshmello", "Happier Marshmello",
+        "Spectre Alan Walker", "Heroes Tonight Janji",
+        "On My Way Alan Walker", "Runaway Galantis",
+    ],
+    "indie": [
+        "Husn Anuv Jain", "Baarishein Anuv Jain", "Alag Aasmaan Anuv Jain",
+        "Kasoor Prateek Kuhad", "Cold Mess Prateek Kuhad",
+        "Choo Lo The Local Train", "Aaoge Tum Kabhi The Local Train",
+        "Dil Mere The Local Train", "Faasle Aditya Rikhari",
+        "Samjho Na Aditya Rikhari", "Tu Aisa Kaise Hai Osho Jain",
+        "Gul Anuv Jain", "Jo Tum Mere Ho Anuv Jain",
+        "Tere Hi Hum Prateek Kuhad", "Waqt Ki Baatein Dream Note",
     ],
     "devotional": [
         "Hanuman Chalisa Shankar Mahadevan", "Jai Shri Ram",
@@ -144,14 +184,89 @@ _GENRES: dict[str, list[str]] = {
     ],
 }
 
-# Flat pool of popular Hindi/Punjabi songs for random suggestions
+# Flat pool of popular multi-genre songs for random suggestions
 _DEFAULT_POOL = (
-    _GENRES["bollywood"][:15]
-    + _GENRES["punjabi"][:15]
-    + _GENRES["romantic"][:10]
-    + _GENRES["sad"][:8]
-    + _GENRES["party"][:8]
+    _GENRES["bollywood"][:10]
+    + _GENRES["punjabi"][:10]
+    + _GENRES["phonk"][:6]
+    + _GENRES["english"][:6]
+    + _GENRES["romantic"][:6]
+    + _GENRES["sad"][:5]
+    + _GENRES["party"][:5]
 )
+
+_GENRE_ALIASES: dict[str, str] = {
+    "hindi": "bollywood",
+    "desi": "bollywood",
+    "bwood": "bollywood",
+    "punj": "punjabi",
+    "love": "romantic",
+    "chill": "lofi",
+    "lo-fi": "lofi",
+    "slowed": "lofi",
+    "reverb": "lofi",
+    "rap": "hiphop",
+    "hip-hop": "hiphop",
+    "dhh": "hiphop",
+    "dance": "party",
+    "club": "party",
+    "dj": "party",
+    "funk": "phonk",
+    "montagem": "phonk",
+    "drift": "phonk",
+    "brazilian": "phonk",
+    "workout": "phonk",
+    "gym": "phonk",
+    "pop": "english",
+    "eng": "english",
+    "hollywood": "english",
+    "western": "english",
+    "electronic": "edm",
+    "techno": "edm",
+    "house": "edm",
+    "bhajan": "devotional",
+    "bhakti": "devotional",
+    "spiritual": "devotional",
+    "old": "retro",
+    "classic": "retro",
+    "90s": "retro",
+    "80s": "retro",
+}
+
+
+def _resolve_genre_name(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    key = raw.strip().lower().lstrip("#")
+    if key in _GENRES:
+        return key
+    return _GENRE_ALIASES.get(key)
+
+
+def _detect_reco_genre(text: str | None) -> str | None:
+    """Detect the closest matching genre from a user query or seed song title."""
+    import re as _re
+    import unicodedata as _ud
+    norm = _ud.normalize("NFKC", str(text or "")).lower().strip()
+    if not norm:
+        return None
+    direct = _resolve_genre_name(norm)
+    if direct:
+        return direct
+    tokens = _re.findall(r"[a-z0-9-]+", norm)
+    for tok in tokens:
+        matched = _resolve_genre_name(tok)
+        if matched:
+            return matched
+    if any(k in norm for k in ("kordhell", "interworld", "dvrst", "dxrk", "hensonn", "moondeity", "eternxlkz", "kslv", "automotivo", "krushfunk", "memphis")):
+        return "phonk"
+    if any(k in norm for k in ("alan walker", "avicii", "marshmello", "chainsmokers", "martin garrix", "calvin harris")):
+        return "edm"
+    if any(k in norm for k in ("weeknd", "ed sheeran", "billie eilish", "eminem", "dua lipa", "justin bieber", "taylor swift")):
+        return "english"
+    if any(k in norm for k in ("anuv jain", "prateek kuhad", "local train", "aditya rikhari")):
+        return "indie"
+    return None
 
 _reco_cache: dict[int, dict] = {}
 
@@ -187,12 +302,21 @@ def _build_reco_text(picks: list[str], query: str | None, genre: str) -> str:
     return _reply(header)
 
 
+def _safe_rp_cb(title: str) -> str:
+    """Encode `rp:<title>` cleanly within Telegram's 64-byte callback_data limit."""
+    clean = _clean_reco_title(title)[:40] or "song"
+    raw = clean.encode("utf-8")
+    if len(raw) > 58:
+        clean = raw[:58].decode("utf-8", errors="ignore").strip() or "song"
+    return f"rp:{clean}"
+
+
 def _build_reco_markup(picks: list[str], can_load_more: bool) -> InlineKeyboardMarkup:
     rows = []
     for s in picks:
         label = s[:35] + "…" if len(s) > 35 else s
         rows.append([InlineKeyboardButton(
-            label, callback_data=f"rp:{s[:40]}", style="default", icon_custom_emoji_id=ICONS["music"],
+            label, callback_data=_safe_rp_cb(s), style="default", icon_custom_emoji_id=ICONS["music"],
         )])
     bottom = []
     if can_load_more:
@@ -210,7 +334,7 @@ def _build_reco_markup(picks: list[str], can_load_more: bool) -> InlineKeyboardM
 
 def _build_plain_markup(picks: list[str]) -> InlineKeyboardMarkup:
     rows = [
-        [_PlainBtn(s[:35] + "…" if len(s) > 35 else s, callback_data=f"rp:{s[:40]}")]
+        [_PlainBtn(s[:35] + "…" if len(s) > 35 else s, callback_data=_safe_rp_cb(s))]
         for s in picks
     ]
     rows.append([
@@ -223,6 +347,13 @@ def _build_plain_markup(picks: list[str]) -> InlineKeyboardMarkup:
 async def _generate_more_picks(query: str | None, genre: str, exclude: set[str], n: int) -> list[str]:
     """Return up to n new song suggestions excluding any in `exclude`."""
     new_picks: list[str] = []
+    direct_genre = _resolve_genre_name(query) if query else None
+    if direct_genre:
+        pool = _GENRES.get(direct_genre, _DEFAULT_POOL)
+        avail = [s for s in pool if s not in exclude and s not in new_picks]
+        if avail:
+            random.shuffle(avail)
+            return avail[:n]
     if query:
         try:
             yt_picks = await _yt_related(query, n + 4)
@@ -233,7 +364,8 @@ async def _generate_more_picks(query: str | None, genre: str, exclude: set[str],
                         return new_picks
         except Exception:
             pass
-    pool = _GENRES.get(genre, _DEFAULT_POOL)
+    detected = _detect_reco_genre(query) if query else None
+    pool = _GENRES.get(detected or genre, _DEFAULT_POOL)
     avail = [s for s in pool if s not in exclude and s not in new_picks]
     if avail:
         random.shuffle(avail)
@@ -262,20 +394,26 @@ async def _save_rconfig(chat_id: int, data: dict):
     await _recodb.update_one({"chat_id": chat_id}, {"$set": data}, upsert=True)
 
 
-_RECO_SKIP_KW = {
+_RECO_SKIP_BASE_KW = {
     "jukebox", "playlist", "non stop", "nonstop", "mashup",
     "top 10", "top 20", "top 50", "compilation", "jhankar",
     "ringtone", "full album", "all songs", "audio jukebox",
     "video jukebox", "best of", "hits of", "back to back",
     "reaction", "explained", "status", "shorts", "1 hour",
-    "slowed", "reverb", "karaoke", "instrumental", "cover by",
-    "unplugged", "teaser", "trailer", "bgm", "edit",
+    "karaoke", "cover by", "unplugged", "teaser", "trailer", "podcast",
 }
+_RECO_SKIP_VIBE_KW = {
+    "slowed", "reverb", "lofi", "lo-fi", "remix", "instrumental",
+    "bgm", "edit", "bass boosted",
+}
+_RECO_SKIP_KW = _RECO_SKIP_BASE_KW | _RECO_SKIP_VIBE_KW
 
 
 def _clean_reco_title(raw: str) -> str:
     import re as _re
-    t = _re.sub(r"[\(\[][^\)\]]{1,60}[\)\]]", " ", str(raw or ""))
+    import unicodedata as _ud
+    norm = _ud.normalize("NFKC", str(raw or ""))
+    t = _re.sub(r"[\(\[][^\)\]]{1,60}[\)\]]", " ", norm)
     t = _re.sub(
         r"\b(official\s+(music\s+|lyrical\s+)?video|official\s+audio|lyrical\s+video|full\s+(song|video)|"
         r"4k\s+video|hd\s+video|t-?series|zee\s+music|sony\s+music|yrf|saregama|tips\s+official|"
@@ -286,7 +424,7 @@ def _clean_reco_title(raw: str) -> str:
     )
     t = _re.sub(r"\s*[|│•]\s*.*$", "", t)
     t = _re.sub(r"\s{2,}", " ", t).strip(" -–—|:")
-    return t or str(raw or "").strip()
+    return t or norm.strip()
 
 
 def _reco_stem(raw: str) -> str:
@@ -315,8 +453,16 @@ def _reco_is_duplicate(cand: str, seen_stems: list[str]) -> bool:
 
 
 async def _yt_related(query: str, n: int) -> list[str]:
-    """Fetch Spotify-style related tracks for `query` using YouTube Radio Mix + stem deduplication."""
+    """Fetch Spotify-style related tracks for `query` using YouTube Radio Mix + genre/stem awareness."""
+    import unicodedata as _ud
     from KHUSHI.utils.formatters import time_to_seconds as _tts
+
+    # If the query itself is a genre keyword (e.g. /reco phonk, /reco lofi), pick from curated genre + live hits.
+    direct_genre = _resolve_genre_name(query)
+    if direct_genre:
+        pool = list(_GENRES.get(direct_genre, _DEFAULT_POOL))
+        random.shuffle(pool)
+        return pool[:n]
 
     try:
         from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
@@ -330,6 +476,13 @@ async def _yt_related(query: str, n: int) -> list[str]:
         VideosSearch = None
 
     clean_q = _clean_reco_title(query)
+    q_genre = _detect_reco_genre(clean_q)
+    allow_vibe_tags = q_genre in ("phonk", "lofi", "edm", "party") or any(
+        v in clean_q.lower() for v in ("slowed", "reverb", "lofi", "lo-fi", "remix", "bass boosted")
+    )
+    min_dur = 30 if q_genre in ("phonk", "edm") else 50
+    skip_kw = _RECO_SKIP_BASE_KW if allow_vibe_tags else _RECO_SKIP_KW
+
     seen_stems: list[str] = []
     seed_stem = _reco_stem(clean_q)
     if seed_stem:
@@ -344,8 +497,8 @@ async def _yt_related(query: str, n: int) -> list[str]:
             dur_sec_val = item.get("duration_sec")
             if not raw_title or (not dur and not dur_sec_val):
                 continue
-            tl = raw_title.lower()
-            if any(kw in tl for kw in _RECO_SKIP_KW):
+            tl = _ud.normalize("NFKC", str(raw_title)).lower()
+            if any(kw in tl for kw in skip_kw):
                 continue
             if _reco_is_duplicate(raw_title, seen_stems):
                 continue
@@ -353,7 +506,7 @@ async def _yt_related(query: str, n: int) -> list[str]:
                 dur_s = int(dur_sec_val) if dur_sec_val else int(_tts(str(dur)) or 0)
             except Exception:
                 dur_s = 0
-            if dur_s and not (60 <= dur_s <= 600):
+            if dur_s and not (min_dur <= dur_s <= 600):
                 continue
             display = _clean_reco_title(raw_title)[:45]
             if not display:
@@ -379,7 +532,18 @@ async def _yt_related(query: str, n: int) -> list[str]:
         artist = ""
         if " - " in clean_q:
             artist = clean_q.split(" - ", 1)[0].strip()
-        fallback_queries = [f"{artist} best songs audio".strip()] if artist else [f"{clean_q} similar vibe songs", "top trending music hits audio"]
+        if artist:
+            fallback_queries = [f"{artist} best songs audio".strip()]
+        elif q_genre == "phonk":
+            fallback_queries = ["brazilian phonk montagem", "drift phonk hits"]
+        elif q_genre == "lofi":
+            fallback_queries = ["lofi chill songs", "slowed reverb lofi"]
+        elif q_genre == "edm":
+            fallback_queries = ["edm electronic dance hits"]
+        elif q_genre:
+            fallback_queries = [f"{q_genre} hit songs audio", f"{clean_q} similar vibe songs"]
+        else:
+            fallback_queries = [f"{clean_q} similar vibe songs", "top trending music hits audio"]
         for sq in fallback_queries:
             if len(titles) >= n * 2:
                 break
@@ -421,8 +585,15 @@ async def reco_cmd(client, message: Message):
     genre = cfg.get("genre", "bollywood")
 
     picks: list[str] = []
+    direct_genre = _resolve_genre_name(query) if query else None
 
-    if query:
+    if direct_genre:
+        genre = direct_genre
+        query_label = None
+        pool = list(_GENRES[direct_genre])
+        picks = random.sample(pool, min(count, len(pool)))
+    elif query:
+        query_label = query
         # Try YouTube-based related song search first
         loading = await app.send_message(
             chat_id,
@@ -433,28 +604,33 @@ async def reco_cmd(client, message: Message):
             await loading.delete()
         except Exception:
             pass
+    else:
+        query_label = None
 
     if not picks:
         # Fallback: local genre pool (also used when no query given)
         if query:
-            # Try keyword matching against local DB
-            q_lower = query.lower()
-            songs_pool: list[str] = []
-            for g, songs in _GENRES.items():
-                if g in q_lower or any(
-                    any(w in s.lower() for w in q_lower.split() if len(w) > 2)
-                    for s in songs
-                ):
-                    songs_pool.extend(songs)
-            if not songs_pool:
-                songs_pool = _GENRES.get(genre, _DEFAULT_POOL)
+            detected_g = _detect_reco_genre(query)
+            if detected_g:
+                songs_pool = _GENRES[detected_g]
+            else:
+                q_lower = query.lower()
+                songs_pool = []
+                for g, songs in _GENRES.items():
+                    if g in q_lower or any(
+                        any(w in s.lower() for w in q_lower.split() if len(w) > 2)
+                        for s in songs
+                    ):
+                        songs_pool.extend(songs)
+                if not songs_pool:
+                    songs_pool = _GENRES.get(genre, _DEFAULT_POOL)
         else:
             songs_pool = _GENRES.get(genre, _DEFAULT_POOL)
 
         picks = random.sample(songs_pool, min(count, len(songs_pool)))
 
     can_more = len(picks) < _RECO_MAX_PICKS
-    text = _build_reco_text(picks, query, genre)
+    text = _build_reco_text(picks, query_label, genre)
     markup = _build_reco_markup(picks, can_load_more=can_more)
 
     try:
@@ -474,7 +650,7 @@ async def reco_cmd(client, message: Message):
         _reco_session.pop(next(iter(_reco_session)), None)
     _reco_session[sent.id] = {
         "chat_id": chat_id,
-        "query": query,
+        "query": query_label,
         "genre": genre,
         "shown": set(picks),
         "all_picks": list(picks),
@@ -614,7 +790,8 @@ async def auto_reco_on_queue_end(chat_id: int, last_title: str | None) -> None:
                 picks = []
 
         if not picks:
-            pool = _GENRES.get(genre, _DEFAULT_POOL)
+            detected_g = _detect_reco_genre(query_used) if query_used else None
+            pool = _GENRES.get(detected_g or genre, _DEFAULT_POOL)
             picks = random.sample(pool, min(count, len(pool)))
 
         if not picks:
@@ -663,6 +840,41 @@ async def auto_reco_on_queue_end(chat_id: int, last_title: str | None) -> None:
         pass
 
 
+def _build_rconfig_panel(genre: str, count: int) -> tuple[str, InlineKeyboardMarkup]:
+    genres_list = "  ".join(f"<code>{g}</code>" for g in _GENRES)
+    text = _reply(
+        f"{_EM['fire']} <b>˹ ʀᴇᴄᴏ ᴄᴏɴꜰɪɢ ˼</b>\n\n"
+        f"{_EM['dot']} ɢᴇɴʀᴇ: <code>{genre}</code>\n"
+        f"{_EM['dot']} ᴄᴏᴜɴᴛ: <code>{count}</code>\n\n"
+        f"<b>ᴀᴠᴀɪʟᴀʙʟᴇ:</b>\n{genres_list}\n\n"
+        f"{_EM['zap']} ᴛᴀᴘ ᴀ ɢᴇɴʀᴇ ʙᴇʟᴏᴡ ᴏʀ ᴜꜱᴇ:\n"
+        f"{_EM['dot']} <code>/rconfig genre [name]</code>\n"
+        f"{_EM['dot']} <code>/rconfig count [1-6]</code>"
+    )
+    genre_keys = list(_GENRES.keys())
+    rows = []
+    for i in range(0, len(genre_keys), 3):
+        chunk = genre_keys[i:i + 3]
+        rows.append([
+            InlineKeyboardButton(
+                f"✓ {g}" if g == genre else g,
+                callback_data=f"rcg:{g}",
+                style="primary" if g == genre else "default",
+            )
+            for g in chunk
+        ])
+    rows.append([
+        InlineKeyboardButton(
+            f"✓ {n}" if n == count else str(n),
+            callback_data=f"rcn:{n}",
+            style="primary" if n == count else "default",
+        )
+        for n in range(1, 7)
+    ])
+    rows.append([InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger")])
+    return text, InlineKeyboardMarkup(rows)
+
+
 @app.on_message(
     filters.command(["rconfig"], prefixes=["/", ".", "!"]) & filters.group & ~BANNED_USERS
 )
@@ -674,26 +886,14 @@ async def rconfig_cmd(client, message: Message, lang, chat_id):
     if not args:
         genre = cfg.get("genre", "bollywood")
         count = cfg.get("count", 5)
-        genres_list = "  ".join(f"<code>{g}</code>" for g in _GENRES)
-        return await message.reply_text(
-            _reply(
-                f"{_EM['fire']} <b>˹ ʀᴇᴄᴏ ᴄᴏɴꜰɪɢ ˼</b>\n\n"
-                f"{_EM['dot']} ɢᴇɴʀᴇ: <code>{genre}</code>\n"
-                f"{_EM['dot']} ᴄᴏᴜɴᴛ: <code>{count}</code>\n\n"
-                f"<b>ᴀᴠᴀɪʟᴀʙʟᴇ:</b>\n{genres_list}\n\n"
-                f"{_EM['zap']} <code>/rconfig genre [name]</code>\n"
-                f"{_EM['zap']} <code>/rconfig count [1-6]</code>"
-            ),
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger"),
-            ]]),
-        )
+        panel_text, panel_markup = _build_rconfig_panel(genre, count)
+        return await message.reply_text(panel_text, reply_markup=panel_markup)
 
     sub = args[0].lower()
 
     if sub == "genre" and len(args) >= 2:
-        new_genre = args[1].lower()
-        if new_genre not in _GENRES:
+        new_genre = _resolve_genre_name(args[1])
+        if not new_genre:
             return await message.reply_text(
                 _reply(
                     f"❌ ɪɴᴠᴀʟɪᴅ ɢᴇɴʀᴇ.\n"
@@ -737,6 +937,21 @@ async def rconfig_cmd(client, message: Message, lang, chat_id):
             ]]),
         )
 
+    # Shorthand: `/rconfig phonk` directly sets the genre if args[0] is a valid genre/alias.
+    direct_set = _resolve_genre_name(sub)
+    if direct_set:
+        cfg["genre"] = direct_set
+        await _save_rconfig(chat_id, cfg)
+        return await message.reply_text(
+            _reply(
+                f"{_EM['fire']} ɢᴇɴʀᴇ ꜱᴇᴛ → <code>{direct_set}</code>\n"
+                f"{_EM['dot']} ʙʏ: {message.from_user.mention}"
+            ),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close", style="danger"),
+            ]]),
+        )
+
     await message.reply_text(
         _reply(
             f"{_EM['zap']} ᴜꜱᴇ:\n"
@@ -747,3 +962,35 @@ async def rconfig_cmd(client, message: Message, lang, chat_id):
             InlineKeyboardButton("˹ᴄʟᴏꜱᴇ˼", callback_data="close"),
         ]]),
     )
+
+
+@app.on_callback_query(filters.regex(r"^rc[gn]:") & ~BANNED_USERS)
+@ActualAdminCB
+async def rconfig_cb(client, query, _):
+    chat_id = query.message.chat.id
+    cfg = await _get_rconfig(chat_id)
+    data = query.data or ""
+    if data.startswith("rcg:"):
+        new_genre = _resolve_genre_name(data[4:])
+        if not new_genre:
+            return await query.answer("Invalid genre", show_alert=True)
+        cfg["genre"] = new_genre
+        await _save_rconfig(chat_id, cfg)
+        await query.answer(f"Genre → {new_genre}")
+    elif data.startswith("rcn:"):
+        try:
+            new_count = max(1, min(int(data[4:]), 6))
+        except ValueError:
+            return await query.answer("Invalid count", show_alert=True)
+        cfg["count"] = new_count
+        await _save_rconfig(chat_id, cfg)
+        await query.answer(f"Count → {new_count}")
+
+    panel_text, panel_markup = _build_rconfig_panel(
+        cfg.get("genre", "bollywood"),
+        cfg.get("count", 5),
+    )
+    try:
+        await query.message.edit_text(panel_text, reply_markup=panel_markup)
+    except Exception:
+        pass
