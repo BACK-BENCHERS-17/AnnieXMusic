@@ -2179,6 +2179,317 @@ class Call:
             })
 
 
+    async def _create_vc_via_bot(self, chat_id: int) -> None:
+        """Start a Voice Chat using the bot account when the assistant cannot."""
+        import random as _random
+        from pyrogram.raw import functions as _rf
+
+        peer = await app.resolve_peer(chat_id)
+        await app.invoke(
+            _rf.phone.CreateGroupCall(
+                peer=peer,
+                random_id=_random.randint(10000, 9999999),
+            )
+        )
+
+    async def _resolve_raw_assistant(self, assistant, chat_id: int):
+        """Return (assistant_index, raw_pyrogram_client, assistant_user_id, username_or_none)."""
+        idx = self._assistant_index(assistant)
+        raw_client = self._pyrogram_clients.get(idx) if idx else None
+        if raw_client is None:
+            try:
+                from KHUSHI.utils.database import get_assistant_number, get_client as _get_client_rec
+                num = await get_assistant_number(chat_id)
+                if num:
+                    idx = idx or int(num)
+                    raw_client = await _get_client_rec(num)
+            except Exception:
+                pass
+        if raw_client is None:
+            raw_client = getattr(assistant, "_app", None) or getattr(assistant, "mtproto_client", None)
+        asst_id = getattr(raw_client, "id", None) if raw_client else None
+        asst_uname = getattr(raw_client, "username", None) if raw_client else None
+        if raw_client and (not asst_id or asst_uname is None):
+            try:
+                me = await raw_client.get_me()
+                asst_id = getattr(me, "id", asst_id)
+                asst_uname = getattr(me, "username", asst_uname)
+            except Exception:
+                pass
+        return idx, raw_client, asst_id, asst_uname
+
+    async def _populate_peer_from_invite(self, raw_client, chat_id: int, invite_link: str) -> bool:
+        """Populate assistant's own per-account access_hash via CheckChatInvite."""
+        if not raw_client or not invite_link:
+            return False
+        inv_hash = invite_link.rstrip("/").rsplit("/", 1)[-1].lstrip("+")
+        try:
+            from pyrogram.raw import functions as _rf_inv
+            from pyrogram.raw.types import ChatInviteAlready as _CIA
+
+            chk = await raw_client.invoke(_rf_inv.messages.CheckChatInvite(hash=inv_hash))
+            if isinstance(chk, _CIA) and getattr(chk, "chat", None):
+                ch = chk.chat
+                ah = int(getattr(ch, "access_hash", 0) or 0)
+                pt = "supergroup" if getattr(ch, "megagroup", False) else "channel"
+                for peer_tuple in (
+                    (int(chat_id), ah, pt, getattr(ch, "username", None), None),
+                    (int(chat_id), ah, pt, None),
+                ):
+                    try:
+                        await raw_client.storage.update_peers([peer_tuple])
+                        return True
+                    except (TypeError, ValueError):
+                        continue
+        except Exception as err:
+            LOGGER(__name__).debug(f"[PLAY] CheckChatInvite skipped for chat={chat_id}: {err}")
+        return False
+
+    async def _recover_assistant_and_play(
+        self,
+        assistant,
+        chat_id: int,
+        stream,
+        join_gen: int,
+        play_timeout: float,
+        err_kind: str,
+    ) -> bool:
+        """Recover assistant membership/peer cache (unban, add/join, peer warm, bot VC create) and play."""
+        for k in [k for k in self._warmed_peers if k[1] == int(chat_id)]:
+            self._warmed_peers.discard(k)
+        try:
+            if hasattr(assistant, "_cache_user_peer"):
+                assistant._cache_user_peer.pop(chat_id, None)
+            if hasattr(assistant, "_wait_connect"):
+                assistant._wait_connect.pop(chat_id, None)
+        except Exception:
+            pass
+
+        idx, raw_client, asst_id, asst_uname = await self._resolve_raw_assistant(assistant, chat_id)
+        asst_tag = f"@{asst_uname}" if asst_uname else (f"<code>{asst_id}</code>" if asst_id else "Assistant")
+
+        chat_obj = None
+        try:
+            chat_obj = await app.get_chat(chat_id)
+        except Exception as bot_err:
+            LOGGER(__name__).debug(f"[PLAY] Bot get_chat failed during {err_kind} recovery: {bot_err}")
+
+        # 1. Inspect real membership status using bot
+        from pyrogram.enums import ChatMemberStatus as _CMS
+        member_status = None
+        restricted_member = False
+        if asst_id:
+            try:
+                mbr = await app.get_chat_member(chat_id, asst_id)
+                member_status = mbr.status
+                restricted_member = bool(getattr(mbr, "is_member", True))
+            except Exception:
+                member_status = None
+
+        # 2. Auto-unban if assistant was banned
+        unban_blocked = False
+        if member_status == _CMS.BANNED:
+            try:
+                await app.unban_chat_member(chat_id, asst_id)
+                member_status = _CMS.LEFT
+                LOGGER(__name__).info(f"[PLAY] Auto-unbanned assistant {asst_tag} in chat={chat_id}")
+            except Exception as unban_err:
+                LOGGER(__name__).warning(f"[PLAY] Auto-unban failed in chat={chat_id}: {unban_err}")
+                unban_blocked = True
+
+        if unban_blocked:
+            raise AssistantErr(
+                _ui_panel("ᴀssɪsᴛᴀɴᴛ ʙᴀɴɴᴇᴅ", [
+                    f"" '<emoji id="5040042498634810056">❌</emoji>' f" <b>ᴀssɪsᴛᴀɴᴛ ({asst_tag}) ɪs ʙᴀɴɴᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ.</b>",
+                    f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴘʟᴇᴀsᴇ <b>ᴜɴʙᴀɴ</b> {asst_tag} ᴀɴᴅ ᴛʀʏ <code>/play</code> ᴀɢᴀɪɴ.",
+                ])
+            )
+
+        already_member = (
+            member_status in (_CMS.MEMBER, _CMS.ADMINISTRATOR, _CMS.OWNER)
+            or (member_status == _CMS.RESTRICTED and restricted_member)
+        )
+        uname = getattr(chat_obj, "username", None) if chat_obj else None
+
+        # 3. Ensure assistant is actually in the group if not already a member
+        joined_now = False
+        if not already_member and raw_client and asst_id:
+            # 3a. Try direct add_chat_members via bot
+            try:
+                await app.add_chat_members(chat_id, asst_id)
+                already_member = True
+                joined_now = True
+                LOGGER(__name__).info(f"[PLAY] Added assistant {asst_tag} via add_chat_members in chat={chat_id}")
+            except Exception as add_err:
+                err_up = str(add_err).upper()
+                if "ALREADY" in err_up or type(add_err).__name__ == "UserAlreadyParticipant":
+                    already_member = True
+                else:
+                    LOGGER(__name__).debug(f"[PLAY] add_chat_members skipped for chat={chat_id}: {add_err}")
+
+            # 3b. Public group username join
+            if not already_member and uname:
+                try:
+                    await raw_client.join_chat(uname)
+                    already_member = True
+                    joined_now = True
+                    LOGGER(__name__).info(f"[PLAY] Assistant joined @{uname} directly")
+                except Exception as ujoin_err:
+                    err_up = str(ujoin_err).upper()
+                    if "ALREADY" in err_up or type(ujoin_err).__name__ == "UserAlreadyParticipant":
+                        already_member = True
+                    elif "REQUEST" in err_up or type(ujoin_err).__name__ == "InviteRequestSent":
+                        try:
+                            await app.approve_chat_join_request(chat_id, asst_id)
+                            already_member = True
+                            joined_now = True
+                        except Exception:
+                            pass
+                    else:
+                        LOGGER(__name__).debug(f"[PLAY] join_chat(@{uname}) failed: {ujoin_err}")
+
+            # 3c. Private group invite-link join (+ auto-approve if join requests are enabled)
+            if not already_member:
+                inv_link = None
+                try:
+                    inv_obj = await app.create_chat_invite_link(chat_id, creates_join_request=False)
+                    inv_link = getattr(inv_obj, "invite_link", None)
+                except Exception:
+                    inv_link = getattr(chat_obj, "invite_link", None) if chat_obj else None
+                    if not inv_link:
+                        try:
+                            inv_link = await app.export_chat_invite_link(chat_id)
+                        except Exception:
+                            inv_link = None
+
+                if inv_link:
+                    try:
+                        await raw_client.join_chat(inv_link)
+                        already_member = True
+                        joined_now = True
+                        LOGGER(__name__).info(f"[PLAY] Assistant joined chat={chat_id} via invite link")
+                    except Exception as jc_err:
+                        err_up = str(jc_err).upper()
+                        if "ALREADY" in err_up or type(jc_err).__name__ == "UserAlreadyParticipant":
+                            already_member = True
+                        elif "REQUEST" in err_up or type(jc_err).__name__ == "InviteRequestSent":
+                            try:
+                                await app.approve_chat_join_request(chat_id, asst_id)
+                                already_member = True
+                                joined_now = True
+                            except Exception as app_err:
+                                LOGGER(__name__).warning(f"[PLAY] approve_chat_join_request failed: {app_err}")
+                        else:
+                            # Fallback to raw messages.ImportChatInvite if join_chat rejected the URL format
+                            inv_hash = inv_link.rstrip("/").rsplit("/", 1)[-1].lstrip("+")
+                            try:
+                                from pyrogram.raw import functions as _rf_imp
+                                await raw_client.invoke(_rf_imp.messages.ImportChatInvite(hash=inv_hash))
+                                already_member = True
+                                joined_now = True
+                                LOGGER(__name__).info(f"[PLAY] Assistant joined chat={chat_id} via ImportChatInvite")
+                            except Exception as imp_err:
+                                imp_up = str(imp_err).upper()
+                                if "ALREADY" in imp_up or type(imp_err).__name__ == "UserAlreadyParticipant":
+                                    already_member = True
+                                elif "REQUEST" in imp_up or type(imp_err).__name__ == "InviteRequestSent":
+                                    try:
+                                        await app.approve_chat_join_request(chat_id, asst_id)
+                                        already_member = True
+                                        joined_now = True
+                                    except Exception:
+                                        pass
+                                else:
+                                    LOGGER(__name__).warning(f"[PLAY] Invite join failed for chat={chat_id}: {imp_err}")
+
+        if joined_now:
+            await asyncio.sleep(0.8)
+
+        # 4. Warm assistant's own per-account peer cache (required before assistant.play)
+        if raw_client:
+            peer_ok = False
+            if uname:
+                try:
+                    await raw_client.get_chat(uname)
+                    peer_ok = True
+                except Exception:
+                    pass
+            if not peer_ok:
+                inv_hint = getattr(chat_obj, "invite_link", None) if chat_obj else None
+                if not inv_hint:
+                    try:
+                        inv_obj2 = await app.create_chat_invite_link(chat_id, creates_join_request=False)
+                        inv_hint = getattr(inv_obj2, "invite_link", None)
+                    except Exception:
+                        inv_hint = None
+                if inv_hint:
+                    peer_ok = await self._populate_peer_from_invite(raw_client, chat_id, inv_hint)
+            if not peer_ok:
+                try:
+                    await raw_client.get_chat(chat_id)
+                    peer_ok = True
+                except Exception:
+                    pass
+            if not peer_ok:
+                try:
+                    from pyrogram.raw import functions as _rfu
+                    try:
+                        await raw_client.invoke(_rfu.updates.GetState())
+                    except Exception:
+                        pass
+                    async for dlg in raw_client.get_dialogs(limit=250):
+                        if dlg.chat and dlg.chat.id == chat_id:
+                            peer_ok = True
+                            break
+                except Exception:
+                    pass
+
+        if _chat_stream_gen.get(chat_id, 0) != join_gen:
+            return False
+
+        # 5. Retry assistant.play — if VC isn't open yet and assistant isn't admin, create VC via bot!
+        try:
+            await asyncio.wait_for(assistant.play(chat_id, stream), timeout=play_timeout)
+            if idx:
+                self._warmed_peers.add((int(idx), int(chat_id)))
+            return True
+        except (NoActiveGroupCall, ChatAdminRequired):
+            if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                return False
+            try:
+                await self._create_vc_via_bot(chat_id)
+                await asyncio.sleep(1.2)
+                if _chat_stream_gen.get(chat_id, 0) != join_gen:
+                    return False
+                await asyncio.wait_for(assistant.play(chat_id, stream), timeout=play_timeout)
+                if idx:
+                    self._warmed_peers.add((int(idx), int(chat_id)))
+                return True
+            except Exception as vc_err:
+                LOGGER(__name__).error(f"[PLAY] Bot-create VC failed after {err_kind} in chat={chat_id}: {vc_err}")
+                raise AssistantErr(
+                    "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɴᴏᴛ ᴀᴠᴀɪʟᴀʙʟᴇ</b>\n\n"
+                    "<blockquote>ᴘʟᴇᴀsᴇ sᴛᴀʀᴛ ᴀ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ꜰɪʀsᴛ, ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ʙᴏᴛ/ᴀssɪsᴛᴀɴᴛ <b>Mᴀɴᴀɢᴇ Vᴏɪᴄᴇ Cʜᴀᴛs</b> ᴀᴅᴍɪɴ ᴘᴇʀᴍɪssɪᴏɴ.</blockquote>"
+                )
+        except (ChannelPrivate, ChannelInvalid) as cp_err:
+            LOGGER(__name__).warning(
+                f"[PLAY] {type(cp_err).__name__} persisted for chat={chat_id} "
+                f"(already_member={already_member}, asst={asst_tag}): {cp_err}"
+            )
+            if already_member:
+                raise AssistantErr(
+                    _ui_panel("ᴀssɪsᴛᴀɴᴛ ᴇʀʀᴏʀ", [
+                        f"" '<emoji id="5040042498634810056">❌</emoji>' f" <b>ᴀssɪsᴛᴀɴᴛ ({asst_tag}) ᴄᴏᴜʟᴅ ɴᴏᴛ ᴀᴄᴄᴇss ᴛʜᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ.</b>",
+                        f"" '<emoji id="5972072533833289156">🔹</emoji>' f" sᴛᴀʀᴛ ᴀ ᴠᴄ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴏʀ ɢɪᴠᴇ {asst_tag} <b>ᴍᴀɴᴀɢᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛs</b> ʀɪɢʜᴛs.",
+                    ])
+                )
+            raise AssistantErr(
+                "<b>ᴀssɪsᴛᴀɴᴛ ɪs ɴᴏᴛ ᴀ ᴍᴇᴍʙᴇʀ ᴏꜰ ᴛʜɪs ɢʀᴏᴜᴘ.</b>\n\n"
+                "<blockquote>"
+                f"ᴘʟᴇᴀsᴇ <b>ᴀᴅᴅ</b> {asst_tag} ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ (ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ʙᴏᴛ <b>ɪɴᴠɪᴛᴇ ᴜsᴇʀs</b> ᴀᴅᴍɪɴ ʀɪɢʜᴛ) ᴀɴᴅ ᴛʀʏ ᴀɢᴀɪɴ."
+                "</blockquote>"
+            )
+
     @capture_internal_err
     async def stream_call(self, link: str) -> None:
         assistant = await group_assistant(self, config.LOGGER_ID)
@@ -2366,67 +2677,39 @@ class Call:
                         except Exception as _u_err:
                             LOGGER(__name__).debug(f"[PLAY] Assistant @username resolve failed: {_u_err}")
 
-                # Step 3: Private chat — use CheckChatInvite / join_chat to fetch assistant's OWN access_hash
+                # Step 3: Private chat — populate assistant's OWN access_hash via CheckChatInvite or join
                 if not _asst_warmed and _bot_chat_obj is not None:
                     try:
                         _inv_link = getattr(_bot_chat_obj, "invite_link", None)
                         if not _inv_link:
                             try:
-                                _new_inv = await app.create_chat_invite_link(chat_id)
+                                _new_inv = await app.create_chat_invite_link(chat_id, creates_join_request=False)
                                 _inv_link = getattr(_new_inv, "invite_link", None)
                             except Exception as _inv_err:
                                 LOGGER(__name__).debug(f"[PLAY] create_chat_invite_link failed: {_inv_err}")
 
                         if _inv_link:
-                            _inv_hash = _inv_link.rstrip("/").rsplit("/", 1)[-1].lstrip("+")
-                            try:
-                                from pyrogram.raw import functions as _rf_inv
-                                from pyrogram.raw.types import ChatInviteAlready as _CIA
-                                _chk = await _pw_raw.invoke(_rf_inv.messages.CheckChatInvite(hash=_inv_hash))
-                                if isinstance(_chk, _CIA) and getattr(_chk, "chat", None):
-                                    _ch = _chk.chat
-                                    _ah = int(getattr(_ch, "access_hash", 0) or 0)
-                                    _pt = "supergroup" if getattr(_ch, "megagroup", False) else "channel"
-                                    for _peer_tuple in (
-                                        (int(chat_id), _ah, _pt, getattr(_ch, "username", None), None),
-                                        (int(chat_id), _ah, _pt, None),
-                                    ):
-                                        try:
-                                            await _pw_raw.storage.update_peers([_peer_tuple])
-                                            _asst_warmed = True
-                                            LOGGER(__name__).info(
-                                                f"[PLAY] Assistant own access_hash populated via CheckChatInvite for chat={chat_id}"
-                                            )
-                                            break
-                                        except (TypeError, ValueError):
-                                            continue
-                            except Exception as _chk_err:
-                                LOGGER(__name__).debug(f"[PLAY] CheckChatInvite skipped: {_chk_err}")
-
-                            if not _asst_warmed:
+                            if await self._populate_peer_from_invite(_pw_raw, chat_id, _inv_link):
+                                _asst_warmed = True
+                                self._warmed_peers.add(_warm_key)
+                                LOGGER(__name__).info(
+                                    f"[PLAY] Assistant own access_hash populated via CheckChatInvite for chat={chat_id}"
+                                )
+                            else:
                                 try:
                                     await _pw_raw.join_chat(_inv_link)
                                     _asst_warmed = True
+                                    self._warmed_peers.add(_warm_key)
                                     LOGGER(__name__).info(f"[PLAY] Assistant joined via invite link for chat={chat_id}")
-                                    await asyncio.sleep(1)
+                                    await asyncio.sleep(0.5)
                                 except Exception as _join_err:
                                     _join_msg = str(_join_err).upper()
-                                    if "ALREADY" in _join_msg:
+                                    if "ALREADY" in _join_msg or type(_join_err).__name__ == "UserAlreadyParticipant":
                                         _asst_warmed = True
                                     else:
                                         LOGGER(__name__).debug(f"[PLAY] join_chat failed: {_join_err}")
                     except Exception as _step3_err:
                         LOGGER(__name__).debug(f"[PLAY] Invite peer-warm skipped: {_step3_err}")
-
-                # Step 4: Fallback dialog scan if still cold
-                if not _asst_warmed:
-                    try:
-                        async for _d in _pw_raw.get_dialogs(limit=500):
-                            if _d.chat and _d.chat.id == chat_id:
-                                LOGGER(__name__).info(f"[PLAY] Assistant peer populated via dialog refresh")
-                                break
-                    except Exception as _d_err:
-                        LOGGER(__name__).debug(f"[PLAY] Dialog refresh skipped: {_d_err}")
         except Exception as _pw_err:
             LOGGER(__name__).debug(f"[PLAY] Peer pre-warm skipped: {_pw_err}")
 
@@ -2463,64 +2746,43 @@ class Call:
                     raise AssistantErr(
                         f"ᴜɴᴀʙʟᴇ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ᴄᴀʟʟ.\nRᴇᴀsᴏɴ: {sanitize_error_text(mt_err)}"
                     )
-            except NoActiveGroupCall:
+            except (NoActiveGroupCall, ChatAdminRequired) as vc_req_err:
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
                     return
-                # No VC open — try creating one via bot account, same as ChatAdminRequired path
-                LOGGER(__name__).warning(
-                    f"[PLAY] NoActiveGroupCall — trying to create VC via bot for chat={chat_id}"
-                )
                 if chat_id in self.active_calls:
                     break
+                is_admin_err = isinstance(vc_req_err, ChatAdminRequired)
+                LOGGER(__name__).warning(
+                    f"[PLAY] {type(vc_req_err).__name__} — trying to create VC via bot for chat={chat_id}"
+                )
                 try:
-                    import random as _random
-                    from pyrogram.raw import functions as _rf
-                    _peer = await app.resolve_peer(chat_id)
-                    await app.invoke(
-                        _rf.phone.CreateGroupCall(
-                            peer=_peer,
-                            random_id=_random.randint(10000, 9999999),
+                    await self._create_vc_via_bot(chat_id)
+                except Exception as create_err:
+                    LOGGER(__name__).error(f"[PLAY] Bot-create VC failed for chat={chat_id}: {create_err}")
+                    if is_admin_err:
+                        raise AssistantErr(
+                            "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɴᴏᴛ ᴀᴠᴀɪʟᴀʙʟᴇ</b>\n\n"
+                            "<blockquote>ᴘʟᴇᴀsᴇ sᴛᴀʀᴛ ᴀ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ꜰɪʀsᴛ, ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ʙᴏᴛ/ᴀssɪsᴛᴀɴᴛ <b>Mᴀɴᴀɢᴇ Vᴏɪᴄᴇ Cʜᴀᴛs</b> ᴀᴅᴍɪɴ ᴘᴇʀᴍɪssɪᴏɴ.</blockquote>"
                         )
-                    )
-                    await asyncio.sleep(2)
-                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
-                        return
-                    LOGGER(__name__).info(f"[PLAY] VC created. Retrying play for chat={chat_id}")
-                    await assistant.play(chat_id, stream)
-                    break
-                except Exception as nag_err:
-                    LOGGER(__name__).error(f"[PLAY] VC create after NoActiveGroupCall failed: {nag_err}")
                     raise AssistantErr(_["call_8"])
-            except ChatAdminRequired:
+                await asyncio.sleep(1.2)
                 if _chat_stream_gen.get(chat_id, 0) != join_gen:
                     return
-                if chat_id in self.active_calls:
-                    break
-                # Assistant lacks "Manage Voice Chats" admin — try creating VC via bot account first
-                LOGGER(__name__).warning(
-                    f"[PLAY] ChatAdminRequired — trying to create VC via bot for chat={chat_id}"
-                )
+                LOGGER(__name__).info(f"[PLAY] VC created via bot. Retrying assistant.play for chat={chat_id}")
                 try:
-                    import random as _random
-                    from pyrogram.raw import functions as _rf
-                    _peer = await app.resolve_peer(chat_id)
-                    await app.invoke(
-                        _rf.phone.CreateGroupCall(
-                            peer=_peer,
-                            random_id=_random.randint(10000, 9999999),
-                        )
-                    )
-                    await asyncio.sleep(2)
-                    if _chat_stream_gen.get(chat_id, 0) != join_gen:
-                        return
-                    LOGGER(__name__).info(f"[PLAY] VC created via bot. Retrying assistant.play for chat={chat_id}")
-                    await assistant.play(chat_id, stream)
+                    await asyncio.wait_for(assistant.play(chat_id, stream), timeout=_play_timeout)
                     break
-                except Exception as cge:
-                    LOGGER(__name__).error(f"[PLAY] Bot-create VC also failed for chat={chat_id}: {cge}")
+                except (ChannelInvalid, ChannelPrivate) as after_vc_err:
+                    if await self._recover_assistant_and_play(
+                        assistant, chat_id, stream, join_gen, _play_timeout, type(after_vc_err).__name__
+                    ):
+                        break
+                    return
+                except Exception as retry_err:
+                    LOGGER(__name__).error(f"[PLAY] Play after bot-create VC failed for chat={chat_id}: {retry_err}")
                     raise AssistantErr(
                         "<b>ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɴᴏᴛ ᴀᴠᴀɪʟᴀʙʟᴇ</b>\n\n"
-                        "<blockquote>ᴘʟᴇᴀsᴇ sᴛᴀʀᴛ ᴀ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ꜰɪʀsᴛ, ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ᴀssɪsᴛᴀɴᴛ ᴀᴄᴄᴏᴜɴᴛ <b>Mᴀɴᴀɢᴇ Vᴏɪᴄᴇ Cʜᴀᴛs</b> ᴀᴅᴍɪɴ ᴘᴇʀᴍɪssɪᴏɴ.</blockquote>"
+                        "<blockquote>ᴘʟᴇᴀsᴇ sᴛᴀʀᴛ ᴀ ᴠᴏɪᴄᴇ ᴄʜᴀᴛ ɪɴ ᴛʜᴇ ɢʀᴏᴜᴘ ꜰɪʀsᴛ, ᴏʀ ɢɪᴠᴇ ᴛʜᴇ ʙᴏᴛ/ᴀssɪsᴛᴀɴᴛ <b>Mᴀɴᴀɢᴇ Vᴏɪᴄᴇ Cʜᴀᴛs</b> ᴀᴅᴍɪɴ ᴘᴇʀᴍɪssɪᴏɴ.</blockquote>"
                     )
             except TelegramServerError as tse:
                 LOGGER(__name__).warning(
@@ -2608,254 +2870,17 @@ class Call:
                         f"" '<emoji id="5420323339723881652">⚠️</emoji>' f" ᴛᴇʟᴇɢʀᴀᴍ ʀᴀᴛᴇ-ʟɪᴍɪᴛ ᴇxᴄᴇᴇᴅᴇᴅ.",
                     ])
                 )
-            except ChannelInvalid:
-                for _k in [k for k in self._warmed_peers if k[1] == int(chat_id)]:
-                    self._warmed_peers.discard(_k)
-                # ChannelInvalid = assistant's Pyrogram peer cache is empty/stale for
-                # this chat, OR the assistant was banned. Strategy (in priority order):
-                #   M1 – inject correct peer directly into assistant's SQLite storage
-                #   M2 – resolve by public username on assistant (if group is public)
-                #   M3 – check membership:
-                #          already inside → M1/M2 should have fixed; retry GetChannels
-                #          not inside     → add via bot, then invite link
-                LOGGER(__name__).info(
-                    f"[PLAY] ChannelInvalid — fixing assistant peer cache for chat={chat_id}"
-                )
-                _ci_fixed = False
-
-                # Common: get assistant's raw Pyrogram client once
-                try:
-                    from KHUSHI.utils.database import get_assistant_number, get_client as _get_ci_client
-                    _asst_num = await get_assistant_number(chat_id)
-                    _ci_raw = await _get_ci_client(_asst_num) if _asst_num else None
-                except Exception:
-                    _ci_raw = None
-
-                _asst_id = None
-                if _ci_raw:
-                    try:
-                        _asst_id = (await _ci_raw.get_me()).id
-                    except Exception:
-                        pass
-
-                # ── Pre-warm bot's own peer cache before M1 (critical) ────────────
-                # If the bot itself hasn't seen this chat, resolve_peer will fail in M1.
-                # get_chat() forces Telegram to return full channel info including access_hash.
-                try:
-                    await app.get_chat(chat_id)
-                    LOGGER(__name__).info(f"[PLAY] Bot peer pre-warmed for ChannelInvalid fix | chat={chat_id}")
-                except Exception as _pw2_err:
-                    LOGGER(__name__).warning(f"[PLAY] Bot peer pre-warm failed: {_pw2_err}")
-
-                # ── M1: Force assistant to refresh its OWN peer cache ─────────────
-                # access_hash is per-account in Telegram, so we cannot reuse the
-                # bot's hash. Iterate the assistant's own dialogs in batches —
-                # this populates the assistant's SQLite storage with proper
-                # per-account access_hashes for every chat it's in. After this,
-                # `assistant.play()` can resolve the peer locally with no API call.
-                if _ci_raw and not _ci_fixed:
-                    try:
-                        _found = False
-                        async for _dlg in _ci_raw.get_dialogs(limit=200):
-                            try:
-                                if _dlg.chat and _dlg.chat.id == chat_id:
-                                    _found = True
-                                    break
-                            except Exception:
-                                continue
-                        if _found:
-                            LOGGER(__name__).info(
-                                f"[PLAY] M1: assistant peer refreshed via get_dialogs for chat={chat_id}"
-                            )
-                            await asyncio.sleep(0.3)
-                            await assistant.play(chat_id, stream)
-                            _ci_fixed = True
-                            break
-                        else:
-                            LOGGER(__name__).info(
-                                f"[PLAY] M1: chat={chat_id} not in assistant's first 200 dialogs"
-                            )
-                    except Exception as _m1_err:
-                        LOGGER(__name__).warning(f"[PLAY] M1 (dialog refresh) failed: {_m1_err}")
-
-                # ── M2: Public group — resolve by username on assistant ───────────
-                if _ci_raw and not _ci_fixed:
-                    try:
-                        _chat_obj2 = await app.get_chat(chat_id)
-                        _uname2 = getattr(_chat_obj2, "username", None)
-                        if _uname2:
-                            await _ci_raw.get_chat(_uname2)
-                            LOGGER(__name__).info(
-                                f"[PLAY] M2: resolved via @{_uname2} on assistant"
-                            )
-                            await asyncio.sleep(0.3)
-                            await assistant.play(chat_id, stream)
-                            _ci_fixed = True
-                            break
-                    except Exception as _m2_err:
-                        LOGGER(__name__).warning(f"[PLAY] M2 (username resolve) failed: {_m2_err}")
-
-                # ── M3: Check membership — only invite/add if NOT already inside ──
-                if _ci_raw and not _ci_fixed and _asst_id:
-                    _is_member = False
-                    try:
-                        from pyrogram.enums import ChatMemberStatus as _CMS
-                        _mbr = await app.get_chat_member(chat_id, _asst_id)
-                        _is_member = _mbr.status not in (
-                            _CMS.BANNED, _CMS.LEFT, _CMS.RESTRICTED
-                        )
-                    except Exception:
-                        pass  # treat as not member when uncertain
-
-                    if _is_member:
-                        # Assistant IS in the group but its peer cache is stale.
-                        # Force a full updates.GetState + dialogs sweep so Telegram
-                        # sends the assistant the proper per-account access_hash.
-                        try:
-                            from pyrogram.raw import functions as _rfu
-                            try:
-                                await _ci_raw.invoke(_rfu.updates.GetState())
-                            except Exception:
-                                pass
-                            _found3 = False
-                            async for _dlg3 in _ci_raw.get_dialogs(limit=400):
-                                try:
-                                    if _dlg3.chat and _dlg3.chat.id == chat_id:
-                                        _found3 = True
-                                        break
-                                except Exception:
-                                    continue
-                            if _found3:
-                                await asyncio.sleep(0.5)
-                                await assistant.play(chat_id, stream)
-                                _ci_fixed = True
-                                break
-                        except Exception as _m3a_err:
-                            LOGGER(__name__).warning(
-                                f"[PLAY] M3a (dialog refresh) failed: {_m3a_err}"
-                            )
-                    else:
-                        # Assistant is NOT in the group — add via bot first
-                        try:
-                            await app.add_chat_members(chat_id, _asst_id)
-                            try:
-                                await _ci_raw.get_chat(chat_id)
-                            except Exception:
-                                pass
-                            await asyncio.sleep(2)
-                            await assistant.play(chat_id, stream)
-                            _ci_fixed = True
-                            break
-                        except Exception as _m3b_err:
-                            LOGGER(__name__).warning(
-                                f"[PLAY] M3b (add_chat_members) failed: {_m3b_err}"
-                            )
-
-                # ── M4: CheckChatInvite / Join via fresh invite link ──────────────
-                if _ci_raw and not _ci_fixed:
-                    try:
-                        _inv = await app.create_chat_invite_link(chat_id)
-                        _inv_hash = _inv.invite_link.rstrip("/").rsplit("/", 1)[-1].lstrip("+")
-                        try:
-                            from pyrogram.raw import functions as _rf_m4
-                            from pyrogram.raw.types import ChatInviteAlready as _CIA_M4
-                            _chk4 = await _ci_raw.invoke(_rf_m4.messages.CheckChatInvite(hash=_inv_hash))
-                            if isinstance(_chk4, _CIA_M4) and getattr(_chk4, "chat", None):
-                                _ch4 = _chk4.chat
-                                _ah4 = int(getattr(_ch4, "access_hash", 0) or 0)
-                                _pt4 = "supergroup" if getattr(_ch4, "megagroup", False) else "channel"
-                                for _ptup in (
-                                    (int(chat_id), _ah4, _pt4, getattr(_ch4, "username", None), None),
-                                    (int(chat_id), _ah4, _pt4, None),
-                                ):
-                                    try:
-                                        await _ci_raw.storage.update_peers([_ptup])
-                                        break
-                                    except (TypeError, ValueError):
-                                        continue
-                        except Exception:
-                            pass
-                        try:
-                            await _ci_raw.join_chat(_inv.invite_link)
-                            await asyncio.sleep(1.5)
-                        except Exception as _jc_err:
-                            if "ALREADY" not in str(_jc_err).upper():
-                                raise
-                        await assistant.play(chat_id, stream)
-                        _ci_fixed = True
-                        break
-                    except Exception as _m4_err:
-                        LOGGER(__name__).warning(f"[PLAY] M4 (invite-join) failed: {_m4_err}")
-
-                if not _ci_fixed:
-                    raise AssistantErr(
-                        _ui_panel("ᴀssɪsᴛᴀɴᴛ ᴇʀʀᴏʀ", [
-                            f"" '<emoji id="5040042498634810056">❌</emoji>' f" <b>ᴀssɪsᴛᴀɴᴛ ᴩᴇᴇʀ ʀᴇsᴏʟᴜᴛɪᴏɴ ꜰᴀɪʟᴇᴅ.</b>",
-                            f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴀssɪsᴛᴀɴᴛ ᴍᴀʏ ʜᴀᴠᴇ ʙᴇᴇɴ <b>ʙᴀɴɴᴇᴅ</b> ꜰʀᴏᴍ ᴛʜɪs ɢʀᴏᴜᴩ.",
-                            f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴜɴʙᴀɴ ᴛʜᴇ ᴀssɪsᴛᴀɴᴛ ᴀɴᴅ ᴛʀʏ ᴀɢᴀɪɴ.",
-                        ])
-                    )
-            except ChannelPrivate:
-                LOGGER(__name__).info(
-                    f"[PLAY] ChannelPrivate — trying to auto-add assistant to chat={chat_id}"
-                )
-                _auto_joined = False
-
-                # Get the raw Pyrogram client for this chat's assigned assistant
-                try:
-                    from KHUSHI.utils.database import get_assistant_number, get_client as _get_client
-                    _asst_num = await get_assistant_number(chat_id)
-                    _cp_raw_client = await _get_client(_asst_num) if _asst_num else None
-                except Exception:
-                    _cp_raw_client = None
-
-                try:
-                    _asst_id = getattr(_cp_raw_client, 'id', None)
-                    if not _asst_id and _cp_raw_client:
-                        _me = await _cp_raw_client.get_me()
-                        _asst_id = _me.id if _me else None
-                    if _asst_id:
-                        await app.add_chat_members(chat_id, _asst_id)
-                        LOGGER(__name__).info(
-                            f"[PLAY] Assistant auto-added to chat={chat_id}. Retrying play."
-                        )
-                        if _cp_raw_client:
-                            try:
-                                await _cp_raw_client.get_chat(chat_id)
-                            except Exception:
-                                pass
-                        await asyncio.sleep(2)
-                        await assistant.play(chat_id, stream)
-                        _auto_joined = True
-                        break
-                except Exception as _add_err:
-                    LOGGER(__name__).warning(f"[PLAY] add_chat_members failed: {_add_err}")
-                if not _auto_joined:
-                    try:
-                        _invite = await app.create_chat_invite_link(chat_id)
-                        if _cp_raw_client:
-                            await _cp_raw_client.join_chat(_invite.invite_link)
-                            LOGGER(__name__).info(
-                                f"[PLAY] Assistant joined via invite link for chat={chat_id}. Retrying."
-                            )
-                            try:
-                                await _cp_raw_client.get_chat(chat_id)
-                            except Exception:
-                                pass
-                            await asyncio.sleep(2)
-                            await assistant.play(chat_id, stream)
-                            _auto_joined = True
-                            break
-                    except Exception as _inv_err:
-                        LOGGER(__name__).warning(f"[PLAY] Invite-link join failed: {_inv_err}")
-                if not _auto_joined:
-                    raise AssistantErr(
-                        "<b>ᴀssɪsᴛᴀɴᴛ ɪs ɴᴏᴛ ᴀ ᴍᴇᴍʙᴇʀ ᴏꜰ ᴛʜɪs ɢʀᴏᴜᴘ.</b>\n\n"
-                        "<blockquote>"
-                        "ᴘʟᴇᴀsᴇ <b>ᴀᴅᴅ</b> ᴛʜᴇ ᴀssɪsᴛᴀɴᴛ ᴀᴄᴄᴏᴜɴᴛ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ ᴀɴᴅ ᴛʀʏ ᴀɢᴀɪɴ.\n"
-                        "ɪꜰ ᴀssɪsᴛᴀɴᴛ ɪs ᴀʟʀᴇᴀᴅʏ ɪɴ ɢʀᴏᴜᴘ, ʀᴇᴍᴏᴠᴇ ᴀɴᴅ ʀᴇ-ᴀᴅᴅ ɪᴛ."
-                        "</blockquote>"
-                    )
+            except (ChannelInvalid, ChannelPrivate) as ch_err:
+                if await self._recover_assistant_and_play(
+                    assistant,
+                    chat_id,
+                    stream,
+                    join_gen,
+                    _play_timeout,
+                    type(ch_err).__name__,
+                ):
+                    break
+                return
             except (asyncio.TimeoutError, TimeoutError) as te:
                 LOGGER(__name__).warning(
                     f"[PLAY] TimeoutError attempt {attempt+1}/3 | chat={chat_id} | err={sanitize_error_text(te) or 'ffprobe/play timed out'}"
