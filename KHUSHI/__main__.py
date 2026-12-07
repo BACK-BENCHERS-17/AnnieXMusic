@@ -236,6 +236,9 @@ async def main():
     # Start PyTgCalls (starts the Pyrogram assistant clients internally)
     await JARVIS.start()
 
+    # Register PyTgCalls StreamEnded / ChatUpdate handlers so songs transition & leave VC on end
+    await JARVIS.decorators()
+
     # Setup assistant metadata now that clients are running
     await userbot.post_start()
 

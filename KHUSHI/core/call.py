@@ -1361,7 +1361,13 @@ async def _send_end_suggestions(
         except Exception:
             _ = get_string("en")
 
-        _sugg = list(precomputed_sugg) if precomputed_sugg else await _fetch_reco_songs_from_history(chat_id, last_title, last_vidid, 4)
+        try:
+            _sugg = list(precomputed_sugg) if precomputed_sugg else await asyncio.wait_for(
+                _fetch_reco_songs_from_history(chat_id, last_title, last_vidid, 4),
+                timeout=8.0,
+            )
+        except Exception:
+            _sugg = []
         if len(_sugg) < 4:
             seen_d = {str(n).lower() for _, n in _sugg}
             for _fb in _pick_related_songs(last_title or "hindi songs", 4 - len(_sugg)):
@@ -1371,6 +1377,7 @@ async def _send_end_suggestions(
         if not _sugg:
             return None
 
+        _bot_uname = getattr(app, "username", None) or config.BOT_USERNAME
         _rows = []
         for _vid, _name in _sugg[:4]:
             _lbl = (_name[:35] + "…") if len(_name) > 35 else _name
@@ -1384,7 +1391,7 @@ async def _send_end_suggestions(
         _rows.append([
             StyledBtn(
                 text="ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
-                url=f"https://t.me/{app.username}?startgroup=true",
+                url=f"https://t.me/{_bot_uname}?startgroup=true",
                 style="primary",
                 icon_custom_emoji_id=ICONS["zap"],
             ),
@@ -3426,14 +3433,17 @@ class Call:
                 last_title = popped.get("title", "") if popped else ""
                 last_vidid = popped.get("vidid", "") if popped else ""
                 _sugg_chat_id = popped.get("chat_id", chat_id) if popped else chat_id
-                await _send_end_suggestions(
-                    chat_id,
-                    _sugg_chat_id,
-                    last_title,
-                    last_vidid,
-                    autoplay_delay_sec=0,
-                    previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
-                )
+                try:
+                    await _send_end_suggestions(
+                        chat_id,
+                        _sugg_chat_id,
+                        last_title,
+                        last_vidid,
+                        autoplay_delay_sec=0,
+                        previous_message=popped.get("mystic") if isinstance(popped, dict) else None,
+                    )
+                except Exception as _sugg_err:
+                    LOGGER(__name__).warning("[QueueEnd] _send_end_suggestions failed for chat=%s: %s", chat_id, _sugg_err)
                 return
         except Exception as _pe:
             LOGGER(__name__).error(f"[PLAY_LOOP] Error in chat={chat_id}: {_pe}")
@@ -3957,9 +3967,10 @@ class Call:
     async def _vc_idle_monitor(self) -> None:
         """Auto-leave voice chat after 5 minutes when no human listener is in the call."""
         from KHUSHI.utils.database import is_24_7
+        from KHUSHI.core.userbot import assistantids
 
         while True:
-            await asyncio.sleep(45)
+            await asyncio.sleep(30)
             try:
                 if not await is_autoend():
                     _empty_vc_since.clear()
@@ -3967,26 +3978,43 @@ class Call:
                     continue
                 now_m = _time.monotonic()
                 probed = 0
-                for cid in list(self.active_calls):
+                # Prioritize chats already marked empty so 5-minute timeout triggers accurately
+                ordered_cids = sorted(
+                    list(self.active_calls),
+                    key=lambda c: (0 if c in _empty_vc_since else 1, _idle_last_probe.get(c, 0.0)),
+                )
+                for cid in ordered_cids:
                     try:
                         if await is_24_7(cid):
                             _empty_vc_since.pop(cid, None)
                             _idle_last_probe.pop(cid, None)
                             continue
+                        min_interval = 30.0 if cid in _empty_vc_since else 60.0
                         last_p = _idle_last_probe.get(cid, 0.0)
-                        if now_m - last_p < 90.0:
+                        if now_m - last_p < min_interval:
                             continue
-                        if probed >= 20:
+                        if probed >= 25:
                             break
                         probed += 1
                         _idle_last_probe[cid] = now_m
                         assistant = await group_assistant(self, cid)
-                        participants = await assistant.get_participants(cid)
-                        await asyncio.sleep(0.12)
+                        try:
+                            participants = await assistant.get_participants(cid)
+                        except NoActiveGroupCall:
+                            LOGGER(__name__).info("[AutoEnd] VC already closed for chat=%s — cleaning up", cid)
+                            await self.stop_stream(cid)
+                            continue
+                        await asyncio.sleep(0.1)
                         self_pyro = getattr(assistant, "_app", None) or getattr(assistant, "mtproto_client", None)
-                        self_id = getattr(getattr(self_pyro, "me", None), "id", None)
+                        self_id = (
+                            getattr(getattr(self_pyro, "me", None), "id", None)
+                            or getattr(self_pyro, "id", None)
+                        )
+                        asst_set = set(assistantids or [])
                         if self_id is not None:
-                            others = [p for p in participants if getattr(p, "user_id", None) != self_id]
+                            asst_set.add(self_id)
+                        if asst_set:
+                            others = [p for p in participants if getattr(p, "user_id", None) not in asst_set]
                         else:
                             others = participants[1:] if len(participants) > 1 else []
                         if len(others) == 0:
@@ -4147,7 +4175,7 @@ class Call:
                                 and int(cur_q[0].get("_resume_attempts", 0) or 0) < 2
                                 and cur_q[0].get("vidid") not in ("telegram", "soundcloud", None, "")
                                 and int(cur_q[0].get("seconds", 0) or 0) >= 40
-                                and 3 <= int(cur_q[0].get("played", 0) or 0) < int(cur_q[0].get("seconds", 0) or 0) - 20
+                                and 3 <= int(cur_q[0].get("played", 0) or 0) < max(15, int(int(cur_q[0].get("seconds", 0) or 0) * 0.7))
                                 and await is_music_playing(chat_id)
                             ):
                                 _cur = cur_q[0]
@@ -4255,7 +4283,9 @@ class Call:
 
         self._update_handler = unified_update_handler
         for assistant in assistants:
-            assistant.on_update()(unified_update_handler)
+            if not getattr(assistant, "_khushi_decorated", False):
+                assistant.on_update()(unified_update_handler)
+                assistant._khushi_decorated = True
 
 
 JARVIS = Call()
