@@ -16,6 +16,7 @@ class KhushiBot(Client):
     """
 
     def __init__(self):
+        from KHUSHI.utils.tuning import IS_LOW_RESOURCE
         super().__init__(
             name="KhushiX",
             api_id=config.API_ID,
@@ -23,8 +24,8 @@ class KhushiBot(Client):
             bot_token=config.BOT_TOKEN,
             in_memory=True,
             parse_mode=enums.ParseMode.HTML,
-            workers=80,
-            max_concurrent_transmissions=10,
+            workers=48 if IS_LOW_RESOURCE else 80,
+            max_concurrent_transmissions=4 if IS_LOW_RESOURCE else 10,
         )
         LOGGER(__name__).info("KHUSHI Bot client initialized.")
 

@@ -48,6 +48,38 @@ def _warm_worker_stream_caches(info: Dict) -> None:
     video_url = info.get("video_stream_url")
     if isinstance(video_url, str) and video_url:
         _video_url_cache[vid] = (video_url, time.time() + 3300)
+    try:
+        from KHUSHI.utils.stream_hints import record_info_payload
+        record_info_payload(info)
+    except Exception:
+        pass
+
+
+def _warm_stream_payload(payload: Optional[Dict]) -> None:
+    if not isinstance(payload, dict):
+        return
+    vid = payload.get("id")
+    if not vid:
+        return
+    direct_url = payload.get("stream_url")
+    proxy_url = payload.get("proxy_stream_url")
+    if payload.get("is_live") and payload.get("hls_manifest_url"):
+        stream_url = payload.get("hls_manifest_url")
+    elif direct_url and not any(h in str(direct_url) for h in ("googlevideo.com", "youtube.com")):
+        stream_url = direct_url
+    else:
+        stream_url = proxy_url or direct_url
+    if not isinstance(stream_url, str) or not stream_url:
+        return
+    if payload.get("type") == "video":
+        _video_url_cache[vid] = (stream_url, time.time() + 3300)
+    else:
+        _cache_cdn_url(vid, stream_url, payload.get("ext") or "m4a")
+    try:
+        from KHUSHI.utils.stream_hints import record_stream_payload
+        record_stream_payload(payload)
+    except Exception:
+        pass
 
 
 def invalidate_video_cache(vid: str) -> None:
@@ -197,7 +229,7 @@ def _normalize_api_results(api_results: List[Dict]) -> List[Dict]:
 
 
 @capture_internal_err
-async def cached_youtube_search(query: str) -> List[Dict]:
+async def cached_youtube_search(query: str, *, resolve_media: Optional[str] = None) -> List[Dict]:
     key = f"q:{query}"
     now = time.time()
     async with _cache_lock:
@@ -209,23 +241,30 @@ async def cached_youtube_search(query: str) -> List[Dict]:
         if len(_cache) > YOUTUBE_META_MAX:
             _cache.clear()
 
-    # ── Check MongoDB persistent search cache (survives restarts) ─────────────
-    try:
-        from KHUSHI.utils.url_cache import get_search as _get_search, put_search as _put_search
+    _put_search = None
+    if not (cf_client.is_configured and resolve_media):
+        # ── Check MongoDB persistent search cache (survives restarts) ─────────
+        try:
+            from KHUSHI.utils.url_cache import get_search as _get_search, put_search as _put_search
 
-        mongo_hit = await _get_search(key)
-        if mongo_hit:
-            async with _cache_lock:
-                _cache[key] = (now, mongo_hit)
-            return mongo_hit
-    except Exception:
-        _put_search = None
+            mongo_hit = await _get_search(key)
+            if mongo_hit:
+                async with _cache_lock:
+                    _cache[key] = (now, mongo_hit)
+                return mongo_hit
+        except Exception:
+            _put_search = None
 
     result: List[Dict] = []
 
     if cf_client.is_configured:
         try:
-            result = await cf_client.search(query, limit=5)
+            if resolve_media in ("audio", "video"):
+                result, top_stream = await cf_client.search_with_resolve(query, limit=5, media_type=resolve_media)
+                if top_stream:
+                    _warm_stream_payload(top_stream)
+            else:
+                result = await cf_client.search(query, limit=5)
         except Exception as err:
             LOGGER(__name__).warning(f"CF Worker search failed, falling back: {err}")
 
@@ -383,7 +422,13 @@ class YouTubeAPI:
             return False
 
     @capture_internal_err
-    async def details(self, link: str, videoid: Union[str, bool, None] = None) -> Tuple[str, Optional[str], int, str, str]:
+    async def details(
+        self,
+        link: str,
+        videoid: Union[str, bool, None] = None,
+        *,
+        resolve_media: Optional[str] = None,
+    ) -> Tuple[str, Optional[str], int, str, str]:
         if videoid is True and link and not str(link).startswith("http"):
             prepared = self.base_url + str(link).strip()
         else:
@@ -391,11 +436,11 @@ class YouTubeAPI:
         if prepared and cf_client.is_configured:
             if not prepared.startswith("http"):
                 try:
-                    results = await cached_youtube_search(prepared)
+                    results = await cached_youtube_search(prepared, resolve_media=resolve_media)
                     if results:
                         top = results[0]
                         dt, ds = _format_duration_str(top.get("duration_sec") or top.get("duration"))
-                        thumb = (top.get("thumb") or "").split("?")[0]
+                        thumb = (top.get("thumb") or top.get("thumbnail") or "").split("?")[0]
                         return top.get("title", ""), dt, ds, thumb, top.get("id", "")
                 except Exception as err:
                     LOGGER(__name__).debug(f"CF Worker search details skipped: {err}")

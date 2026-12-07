@@ -119,7 +119,14 @@ async def set_calls_assistant(chat_id):
         raise AssistantErr(
             "No assistant accounts are active. Please add at least one session string (STRING1–STRING5) to use voice chat features."
         )
-    ran_assistant = random.choice(assistants)
+    if len(assistants) == 1:
+        ran_assistant = assistants[0]
+    else:
+        counts = {a: 0 for a in assistants}
+        for a in assistantdict.values():
+            if a in counts:
+                counts[a] += 1
+        ran_assistant = min(assistants, key=lambda a: (counts.get(a, 0), a))
     assistantdict[chat_id] = ran_assistant
     await assdb.update_one(
         {"chat_id": chat_id},
@@ -223,14 +230,18 @@ async def set_upvotes(chat_id: int, mode: int):
 
 
 async def is_autoend() -> bool:
+    cached = autoend.get("enabled")
+    if cached is not None:
+        return bool(cached)
     chat_id = 1234
     user = await autoenddb.find_one({"chat_id": chat_id})
-    if not user:
-        return True
-    return bool(user.get("enabled", True))
+    enabled = True if not user else bool(user.get("enabled", True))
+    autoend["enabled"] = enabled
+    return enabled
 
 
 async def autoend_on():
+    autoend["enabled"] = True
     chat_id = 1234
     await autoenddb.update_one(
         {"chat_id": chat_id}, {"$set": {"enabled": True}}, upsert=True
@@ -238,6 +249,7 @@ async def autoend_on():
 
 
 async def autoend_off():
+    autoend["enabled"] = False
     chat_id = 1234
     await autoenddb.update_one(
         {"chat_id": chat_id}, {"$set": {"enabled": False}}, upsert=True

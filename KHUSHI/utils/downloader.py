@@ -224,14 +224,19 @@ def _ytdlp_base_opts() -> Dict:
 
 
 async def _get_session() -> aiohttp.ClientSession:
+    try:
+        from KHUSHI.utils.cf_yt_client import get_shared_http_session
+        return await get_shared_http_session()
+    except Exception:
+        pass
     global _session
     if _session and not _session.closed:
         return _session
     async with _session_lock:
         if _session and not _session.closed:
             return _session
-        timeout = aiohttp.ClientTimeout(total=600, sock_connect=20, sock_read=60)
-        connector = TCPConnector(limit=0, ttl_dns_cache=300, enable_cleanup_closed=True)
+        timeout = aiohttp.ClientTimeout(total=180, sock_connect=10, sock_read=30)
+        connector = TCPConnector(limit=100, limit_per_host=50, ttl_dns_cache=300, enable_cleanup_closed=True)
         _session = aiohttp.ClientSession(timeout=timeout, connector=connector)
         return _session
 
@@ -274,12 +279,13 @@ async def download_from_cdn_url(vid: str, stream_url: str, ext: str, headers: di
         timeout = aiohttp.ClientTimeout(total=90, connect=10)
         total = 0
         expected_total = 0
-        async with aiohttp.ClientSession(timeout=timeout) as sess:
+        sess = await _get_session()
+        if True:
             for attempt in range(3):
                 req_headers = dict(headers)
                 if total > 0:
                     req_headers["Range"] = f"bytes={total}-"
-                async with sess.get(stream_url, headers=req_headers) as resp:
+                async with sess.get(stream_url, headers=req_headers, timeout=timeout) as resp:
                     if resp.status not in (200, 206):
                         if attempt == 0:
                             LOGGER(__name__).warning(f"[CDN] Bad status {resp.status} for {vid}")
@@ -341,15 +347,15 @@ async def api_get_stream_url(vid: str) -> Optional[Tuple[str, str]]:
     try:
         params = {"v": vid, "key": get_secret()}
         timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.get(_YTURL_ENDPOINT, params=params) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json()
-                url = data.get("url", "")
-                ext = data.get("ext", "m4a")
-                if url:
-                    return url, ext
+        sess = await _get_session()
+        async with sess.get(_YTURL_ENDPOINT, params=params, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json()
+            url = data.get("url", "")
+            ext = data.get("ext", "m4a")
+            if url:
+                return url, ext
     except Exception as e:
         LOGGER(__name__).debug(f"api_get_stream_url failed for {vid}: {e}")
     return None
@@ -780,24 +786,30 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
         if cached:
             return cached
 
-    # ── 2. In-process URL cache FIRST (0 ms) + parallel MongoDB file/URL check ─
+    # ── 2. In-process URL cache FIRST (0 ms) ──────────────────────────────────
     if not video:
         hit = _get_cached_cdn_url(vid)
         if hit:
             cdn_url, _ext = hit
+            is_worker_proxy = "/api/stream" in cdn_url
             age = _cache_age_seconds(vid) or 0
-            if age > _STALE_AFTER:
+            if not is_worker_proxy and age > _STALE_AFTER:
                 if await _head_validate_cdn(cdn_url):
                     LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s, validated)")
-                    asyncio.create_task(_trigger_bg_cache(vid))
+                    if not IS_LOW_RESOURCE:
+                        asyncio.create_task(_trigger_bg_cache(vid))
                     return cdn_url
                 _url_cache.pop(vid, None)
                 LOGGER(__name__).info(f"[FAST] In-process URL stale for {vid} (age={age}s) — refreshing")
             else:
                 LOGGER(__name__).info(f"[FAST] In-process URL hit for {vid} (age={age}s)")
-                asyncio.create_task(_trigger_bg_cache(vid))
+                if not IS_LOW_RESOURCE:
+                    asyncio.create_task(_trigger_bg_cache(vid))
                 return cdn_url
 
+    from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient as _CFClientFast
+    _cf_fast = _CFClientFast()
+    if not video and not _cf_fast.is_configured:
         try:
             mongo_file, mongo_hit = await asyncio.gather(
                 _mongo_get_file(vid),
@@ -806,7 +818,8 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             )
             if isinstance(mongo_file, str) and mongo_file:
                 LOGGER(__name__).info(f"[FAST] MongoDB FILE cache hit for {vid}: {mongo_file}")
-                asyncio.create_task(_trigger_bg_cache(vid))
+                if not IS_LOW_RESOURCE:
+                    asyncio.create_task(_trigger_bg_cache(vid))
                 return mongo_file
             if isinstance(mongo_hit, tuple) and mongo_hit:
                 cdn_url, ext, age = mongo_hit
@@ -814,14 +827,16 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     if await _head_validate_cdn(cdn_url):
                         _cache_cdn_url(vid, cdn_url, ext)
                         LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s, validated)")
-                        asyncio.create_task(_trigger_bg_cache(vid))
+                        if not IS_LOW_RESOURCE:
+                            asyncio.create_task(_trigger_bg_cache(vid))
                         return cdn_url
                     asyncio.create_task(_mongo_invalidate(vid))
                     LOGGER(__name__).info(f"[FAST] MongoDB URL stale for {vid} (age={age}s) — refreshing")
                 else:
                     _cache_cdn_url(vid, cdn_url, ext)
                     LOGGER(__name__).info(f"[FAST] MongoDB URL hit for {vid} (age={age}s)")
-                    asyncio.create_task(_trigger_bg_cache(vid))
+                    if not IS_LOW_RESOURCE:
+                        asyncio.create_task(_trigger_bg_cache(vid))
                     return cdn_url
         except Exception as e:
             LOGGER(__name__).debug(f"[FAST] MongoDB cache check failed for {vid}: {e}")
@@ -886,7 +901,6 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     ext = "mp4" if video else "m4a"
                     if not video:
                         _cache_cdn_url(vid, stream_url, ext)
-                        asyncio.create_task(_put_url(vid, stream_url, ext))
                     LOGGER(__name__).info(f"[FAST] CF Worker stream hit for {vid} ({media_type})")
                     return stream_url
             except Exception as e:
@@ -918,31 +932,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                     t.cancel()
 
         if url:
-            if video and str(url).startswith("http"):
-                local_mp4 = os.path.join(_DOWNLOAD_DIR, f"{vid}.mp4")
-                if os.path.isfile(local_mp4) and os.path.getsize(local_mp4) > 32768:
-                    return local_mp4
-                try:
-                    sess = await _get_session()
-                    tmp_mp4 = local_mp4 + ".tmp"
-                    async with sess.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=aiohttp.ClientTimeout(total=25)) as _r:
-                        if _r.status in (200, 206):
-                            with open(tmp_mp4, "wb") as _fp:
-                                async for _chunk in _r.content.iter_chunked(262144):
-                                    if _chunk:
-                                        _fp.write(_chunk)
-                            if os.path.isfile(tmp_mp4) and os.path.getsize(tmp_mp4) > 32768:
-                                os.replace(tmp_mp4, local_mp4)
-                                return local_mp4
-                except Exception:
-                    pass
-                finally:
-                    try:
-                        if os.path.exists(local_mp4 + ".tmp"):
-                            os.remove(local_mp4 + ".tmp")
-                    except Exception:
-                        pass
-            if not video and not cf.is_configured:
+            if not video and not cf.is_configured and not IS_LOW_RESOURCE:
                 asyncio.create_task(_trigger_bg_cache(vid))
             return url
 

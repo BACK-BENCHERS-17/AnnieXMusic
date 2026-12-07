@@ -4,6 +4,7 @@ import asyncio
 import logging
 import random
 import re
+import time
 from typing import Iterable, Optional
 
 import httpx
@@ -19,16 +20,19 @@ EFFECT_HEART = "5159385139981059251"
 EFFECT_PARTY = "5046509860389126442"
 
 _client: Optional[httpx.AsyncClient] = None
+_markup_cooldown_until: float = 0.0
 
 
 def _get_client() -> httpx.AsyncClient:
     """Return a shared HTTP/2 client for low-latency Bot API calls."""
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(
-            timeout=httpx.Timeout(6.0, connect=3.0),
-            limits=httpx.Limits(max_connections=25, max_keepalive_connections=12),
-        )
+        limits = httpx.Limits(max_connections=80, max_keepalive_connections=30)
+        timeout = httpx.Timeout(6.0, connect=3.0)
+        try:
+            _client = httpx.AsyncClient(timeout=timeout, limits=limits, http2=True)
+        except Exception:
+            _client = httpx.AsyncClient(timeout=timeout, limits=limits)
     return _client
 
 
@@ -395,7 +399,10 @@ async def edit_bot_api_markup(
     markup=None,
 ) -> bool:
     """Update inline keyboard (preserving `style`, `icon_custom_emoji_id`, and timeline bar) via Bot API."""
+    global _markup_cooldown_until
     if not chat_id or not message_id or not BOT_TOKEN:
+        return False
+    if time.monotonic() < _markup_cooldown_until:
         return False
     payload: dict = {
         "chat_id": int(chat_id),
@@ -409,6 +416,10 @@ async def edit_bot_api_markup(
         data = res.json()
         if res.status_code == 200 and data.get("ok"):
             return True
+        if res.status_code == 429:
+            retry_after = int((data.get("parameters") or {}).get("retry_after") or 5)
+            _markup_cooldown_until = time.monotonic() + min(retry_after, 30)
+            return False
         desc = str(data.get("description") or "").lower()
         if "message is not modified" in desc:
             return True

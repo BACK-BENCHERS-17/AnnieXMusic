@@ -128,15 +128,6 @@ async def _send_stream_msg(
                 show_above_text=True,
             )
             if sent and sent.get("message_id"):
-                try:
-                    msg_obj = await asyncio.wait_for(
-                        app.get_messages(chat_id, sent["message_id"]),
-                        timeout=2.0,
-                    )
-                    if msg_obj:
-                        return msg_obj
-                except Exception:
-                    pass
                 class _QueueStub:
                     def __init__(self, cid: int, mid: int) -> None:
                         self.id = mid
@@ -437,10 +428,6 @@ async def _handle_play(message: Message, video: bool = False):
 
     # ── Loading indicator ──────────────────────────────────────────────────────
     try:
-        await app.send_chat_action(msg_chat_id, enums.ChatAction.RECORD_AUDIO)
-    except Exception:
-        pass
-    try:
         mystic = await app.send_message(
             msg_chat_id,
             random.choice(AYU),
@@ -520,19 +507,16 @@ async def _handle_play(message: Message, video: bool = False):
     if not query:
         return await mystic.edit_text(_err("ɴᴏ ǫᴜᴇʀʏ ᴘʀᴏᴠɪᴅᴇᴅ."))
 
-    # ── Early URL extraction for YouTube links (head start) ────────────────────
-    # For URL-type queries we can extract the video ID immediately without waiting
-    # for details(). Fire fast_get_stream() in background right now — it warms
-    # both the in-process URL cache and the webserver cache. By the time
-    # YouTube.download() is called below, the URL (or file) is already ready
-    # → shaves 2–5 seconds off first-play latency.
+    # ── Early URL extraction for YouTube links when CF Worker is not active ────
     _early_vid = None
     if ("youtube.com" in query or "youtu.be" in query) and "/live/" not in query:
         try:
-            _early_vid = extract_video_id(YouTube._prepare_link(query))
-            if _early_vid:
-                from KHUSHI.utils.downloader import fast_get_stream as _fgs
-                asyncio.create_task(_fgs(_early_vid))
+            from KHUSHI.platforms.Youtube import cf_client as _cf_play
+            if not _cf_play.is_configured:
+                _early_vid = extract_video_id(YouTube._prepare_link(query))
+                if _early_vid:
+                    from KHUSHI.utils.downloader import fast_get_stream as _fgs
+                    asyncio.create_task(_fgs(_early_vid))
         except Exception:
             pass
 
@@ -597,7 +581,9 @@ async def _handle_play(message: Message, video: bool = False):
     # ── Normal YouTube search/URL ──────────────────────────────────────────────
     try:
         title, duration_min, duration_sec, thumbnail, vidid = await YouTube.details(
-            query, videoid=False
+            query,
+            videoid=False,
+            resolve_media="video" if video else "audio",
         )
     except Exception as e:
         return await mystic.edit_text(
@@ -614,18 +600,6 @@ async def _handle_play(message: Message, video: bool = False):
             f"<blockquote>" '<emoji id="5040042498634810056">❌</emoji>' f" ᴛʀᴀᴄᴋ ɪꜱ ᴛᴏᴏ ʟᴏɴɢ.\n"
             f"" '<emoji id="5972072533833289156">🔹</emoji>' f" ᴍᴀx: <code>{DURATION_LIMIT // 60} ᴍɪɴᴜᴛᴇꜱ</code></blockquote>"
         )
-
-    # Pre-warm CDN URL cache as soon as we have the vidid.
-    # For audio: fast_get_stream warms the in-process URL cache so that the
-    # YouTube.download() call below gets an instant cache hit instead of waiting
-    # 5-8s for yt-dlp extraction. For video: trigger_bg_cache for file caching.
-    # asyncio.sleep(0) yields the event loop so the prefetch task actually starts
-    # running its cache checks BEFORE YouTube.download() is called — this gives
-    # Piped/yt-dlp extraction a head start while we do queue setup.
-    if not video:
-        from KHUSHI.utils.downloader import fast_get_stream as _fgs_warm
-        asyncio.create_task(_fgs_warm(vidid))
-    await asyncio.sleep(0)
 
     # ── Download ───────────────────────────────────────────────────────────────
     try:
@@ -947,7 +921,9 @@ async def related_play_cb(client, query):
     if duration_sec and duration_sec > DURATION_LIMIT:
         return await mystic.edit_text(_err("ᴛʀᴀᴄᴋ ɪs ᴛᴏᴏ ʟᴏɴɢ ᴛᴏ ᴘʟᴀʏ."))
 
-    asyncio.create_task(_trigger_bg_cache(vidid))
+    from KHUSHI.utils.tuning import IS_LOW_RESOURCE as _IS_LOW_RES
+    if not _IS_LOW_RES:
+        asyncio.create_task(_trigger_bg_cache(vidid))
 
     # ── DM: Download and send audio file directly ──────────────────────────────
     if is_private:

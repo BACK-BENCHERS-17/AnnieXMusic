@@ -16,6 +16,7 @@ except Exception:
 
 _shared_session: Optional[aiohttp.ClientSession] = None
 _session_lock = asyncio.Lock()
+_inflight_json: Dict[str, asyncio.Task] = {}
 
 
 async def _get_shared_session() -> aiohttp.ClientSession:
@@ -25,10 +26,21 @@ async def _get_shared_session() -> aiohttp.ClientSession:
     async with _session_lock:
         if _shared_session is not None and not _shared_session.closed:
             return _shared_session
-        connector = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300, enable_cleanup_closed=True)
+        connector = aiohttp.TCPConnector(
+            limit=150,
+            limit_per_host=80,
+            keepalive_timeout=60,
+            ttl_dns_cache=300,
+            enable_cleanup_closed=True,
+        )
         timeout = aiohttp.ClientTimeout(total=30.0, sock_connect=10.0)
         _shared_session = aiohttp.ClientSession(connector=connector, timeout=timeout)
         return _shared_session
+
+
+async def get_shared_http_session() -> aiohttp.ClientSession:
+    """Expose the shared keep-alive aiohttp ClientSession for high-concurrency reuse."""
+    return await _get_shared_session()
 
 
 def _safe_filename(name: str, ext: str) -> str:
@@ -64,34 +76,81 @@ class CloudflareYouTubeClient:
         if not self.is_configured:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
 
-        url = f"{self.base_url}{path}"
-        session = await _get_shared_session()
-        last_err: Optional[Exception] = None
-        for attempt in range(retries + 1):
-            try:
-                async with session.get(url, params=params, headers=self._headers(), timeout=self.timeout) as resp:
-                    data = await resp.json(content_type=None)
-                    if resp.status >= 400:
-                        msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
-                        code = data.get("code", "") if isinstance(data, dict) else ""
-                        err = RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
-                        if code not in _NO_RETRY_CODES and resp.status in (429, 500, 502, 503, 504) and attempt < retries:
-                            last_err = err
-                            await asyncio.sleep(0.35 * (attempt + 1))
-                            continue
-                        raise err
-                    return data
-            except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
-                last_err = net_err
-                if attempt < retries:
-                    await asyncio.sleep(0.35 * (attempt + 1))
-                    continue
-                raise
-        raise last_err or RuntimeError("Cloudflare Worker API request failed")
+        key_items = tuple(sorted((str(k), str(v)) for k, v in params.items()))
+        dedup_key = f"{self.base_url}{path}:{key_items}"
+        existing = _inflight_json.get(dedup_key)
+        if existing and not existing.done() and str(params.get("refresh", "")) != "1":
+            return await asyncio.shield(existing)
+
+        async def _fetch() -> Dict[str, Any]:
+            url = f"{self.base_url}{path}"
+            session = await _get_shared_session()
+            last_err: Optional[Exception] = None
+            for attempt in range(retries + 1):
+                try:
+                    async with session.get(url, params=params, headers=self._headers(), timeout=self.timeout) as resp:
+                        data = await resp.json(content_type=None)
+                        if resp.status >= 400:
+                            msg = data.get("error") if isinstance(data, dict) else f"HTTP {resp.status}"
+                            code = data.get("code", "") if isinstance(data, dict) else ""
+                            err = RuntimeError(f"Cloudflare Worker API error ({resp.status}): {msg}")
+                            if code not in _NO_RETRY_CODES and resp.status in (429, 500, 502, 503, 504) and attempt < retries:
+                                last_err = err
+                                await asyncio.sleep(0.25 * (attempt + 1))
+                                continue
+                            raise err
+                        return data
+                except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
+                    last_err = net_err
+                    if attempt < retries:
+                        await asyncio.sleep(0.25 * (attempt + 1))
+                        continue
+                    raise
+            raise last_err or RuntimeError("Cloudflare Worker API request failed")
+
+        task = asyncio.create_task(_fetch())
+        _inflight_json[dedup_key] = task
+        try:
+            return await task
+        finally:
+            if _inflight_json.get(dedup_key) is task:
+                _inflight_json.pop(dedup_key, None)
+
+    async def warmup(self) -> bool:
+        """Pre-warm TLS keep-alive connection to Cloudflare Worker at startup."""
+        if not self.is_configured:
+            return False
+        try:
+            session = await _get_shared_session()
+            async with session.get(
+                f"{self.base_url}/health",
+                timeout=aiohttp.ClientTimeout(total=5.0),
+            ) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
 
     async def search(self, query: str, limit: int = 5) -> List[Dict[str, Any]]:
         data = await self._get_json("/api/search", {"q": query, "limit": limit})
         return self._normalize_items(data.get("results", []))
+
+    async def search_with_resolve(
+        self,
+        query: str,
+        limit: int = 5,
+        media_type: str = "audio",
+    ) -> tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """Single-roundtrip search + top track stream URL resolution."""
+        resolve_mode = "video" if media_type == "video" else "audio"
+        data = await self._get_json(
+            "/api/search",
+            {"q": query, "limit": limit, "resolve": resolve_mode},
+        )
+        top_stream = data.get("top_stream") if isinstance(data, dict) else None
+        if isinstance(top_stream, dict):
+            from KHUSHI.utils.stream_hints import record_stream_payload
+            record_stream_payload(top_stream)
+        return self._normalize_items(data.get("results", [])), top_stream
 
     def _normalize_items(self, raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         results = []
@@ -125,7 +184,10 @@ class CloudflareYouTubeClient:
         return self._normalize_items(data.get("results", []))
 
     async def info(self, link_or_query: str) -> Dict[str, Any]:
-        return await self._get_json("/api/info", {"id": link_or_query})
+        data = await self._get_json("/api/info", {"id": link_or_query})
+        from KHUSHI.utils.stream_hints import record_info_payload
+        record_info_payload(data)
+        return data
 
     async def formats(self, link_or_id: str) -> Dict[str, Any]:
         return await self._get_json("/api/formats", {"id": link_or_id})
@@ -152,33 +214,15 @@ class CloudflareYouTubeClient:
         data = await self._get_json("/api/stream", params)
         if not data.get("stream_url") and not data.get("hls_manifest_url") and not data.get("format_id"):
             return None
+        from KHUSHI.utils.stream_hints import record_stream_payload
+        record_stream_payload(data)
         if data.get("is_live") and data.get("hls_manifest_url"):
             return data["hls_manifest_url"]
         proxy_url = data.get("proxy_stream_url")
         direct_url = data.get("stream_url")
+        if direct_url and not any(h in str(direct_url) for h in ("googlevideo.com", "youtube.com")):
+            return direct_url
         if prefer_proxy and proxy_url:
-            if direct_url and not str(direct_url).endswith(".m3u8"):
-                try:
-                    sess = await _get_shared_session()
-                    async with sess.get(
-                        proxy_url,
-                        headers={"Range": "bytes=0-0"},
-                        timeout=aiohttp.ClientTimeout(total=2.5),
-                    ) as probe:
-                        ctype = (probe.headers.get("Content-Type") or "").lower()
-                        if probe.status in (200, 206) and "json" not in ctype and "text/html" not in ctype:
-                            return proxy_url
-                except Exception:
-                    pass
-                if not refresh:
-                    return await self.get_stream_url(
-                        link_or_id,
-                        media_type=media_type,
-                        format_id=None,
-                        prefer_proxy=prefer_proxy,
-                        refresh=True,
-                    )
-                return direct_url if "googlevideo.com" not in str(direct_url) else None
             return proxy_url
         return direct_url or proxy_url
 

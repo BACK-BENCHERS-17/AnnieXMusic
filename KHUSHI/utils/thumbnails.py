@@ -304,12 +304,13 @@ async def get_thumb(videoid: str) -> str:
     raw_path = os.path.join(CACHE_DIR, f"raw_{videoid}.png")
     downloaded = False
     try:
-        async with aiohttp.ClientSession() as sess:
-            async with sess.get(thumbnail) as resp:
-                if resp.status == 200:
-                    async with aiofiles.open(raw_path, "wb") as f:
-                        await f.write(await resp.read())
-                    downloaded = True
+        from KHUSHI.utils.cf_yt_client import get_shared_http_session
+        sess = await get_shared_http_session()
+        async with sess.get(thumbnail, timeout=aiohttp.ClientTimeout(total=8.0)) as resp:
+            if resp.status == 200:
+                async with aiofiles.open(raw_path, "wb") as f:
+                    await f.write(await resp.read())
+                downloaded = True
     except Exception:
         pass
 

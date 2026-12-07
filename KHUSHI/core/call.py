@@ -132,7 +132,34 @@ def _install_pytgcalls_ffmpeg_safeguards() -> None:
         before_commands: list[str] | None = None,
         headers: dict[str, str] | None = None,
     ) -> None:
-        probe_timeout = 35
+        try:
+            from KHUSHI.utils.stream_hints import get_stream_hint
+            hint = get_stream_hint(path)
+        except Exception:
+            hint = None
+
+        if hint and not hint.get("is_live"):
+            if isinstance(stream_parameters, AudioParameters):
+                if not hint.get("has_audio", True):
+                    raise NoAudioSourceFound(path)
+                return
+            if isinstance(stream_parameters, VideoParameters):
+                w = int(hint.get("width") or 0)
+                h = int(hint.get("height") or 0)
+                if hint.get("has_video") and w > 0 and h > 0:
+                    ratio = float(w) / h
+                    new_w = min(w, stream_parameters.width)
+                    new_h = int(new_w / ratio)
+                    if new_h > stream_parameters.height and stream_parameters.adjust_by_height:
+                        new_h = stream_parameters.height
+                        new_w = int(new_h * ratio)
+                    new_w = new_w - 1 if new_w % 2 else new_w
+                    new_h = new_h - 1 if new_h % 2 else new_h
+                    stream_parameters.height = max(2, new_h)
+                    stream_parameters.width = max(2, new_w)
+                    return
+
+        probe_timeout = 12
         cmd = await _safe_cleanup_commands(
             _ptg_ffmpeg.build_command(
                 "ffprobe",
@@ -235,6 +262,21 @@ def _install_pytgcalls_ffmpeg_safeguards() -> None:
     _ptg_media_stream.cleanup_commands = _safe_cleanup_commands
     _ptg_media_stream.check_stream = _safe_check_stream
     _FFMPEG_SAFEGUARDS_INSTALLED = True
+
+
+async def prewarm_ffmpeg_flags() -> None:
+    """Populate ffmpeg/ffprobe -h full cache at startup so the first /play never waits."""
+    try:
+        from pytgcalls import ffmpeg as _ptg_ffmpeg
+        cleanup_fn = getattr(_ptg_ffmpeg, "cleanup_commands", None)
+        if cleanup_fn:
+            await asyncio.gather(
+                cleanup_fn(["ffmpeg", "-i", "in.mp3"]),
+                cleanup_fn(["ffprobe", "-i", "in.mp3"]),
+                return_exceptions=True,
+            )
+    except Exception:
+        pass
 
 
 _install_pytgcalls_ffmpeg_safeguards()
@@ -356,34 +398,26 @@ async def _notify_now_playing(
                 show_above_text=True,
             )
             if sent and sent.get("message_id"):
-                try:
-                    result = await asyncio.wait_for(
-                        app.get_messages(chat_id, sent["message_id"]),
-                        timeout=2.0,
-                    )
-                except Exception:
-                    result = None
-                if not result:
-                    class _SentMsgStub:
-                        class _ChatRef:
-                            def __init__(self, cid: int) -> None:
-                                self.id = cid
+                class _SentMsgStub:
+                    class _ChatRef:
+                        def __init__(self, cid: int) -> None:
+                            self.id = cid
 
-                        def __init__(self, cid: int, mid: int) -> None:
-                            self.id = mid
-                            self._cid = cid
-                            self.chat = self._ChatRef(cid)
+                    def __init__(self, cid: int, mid: int) -> None:
+                        self.id = mid
+                        self._cid = cid
+                        self.chat = self._ChatRef(cid)
 
-                        async def edit_reply_markup(self, new_markup=None) -> bool:
-                            return await edit_bot_api_markup(self._cid, self.id, new_markup)
+                    async def edit_reply_markup(self, new_markup=None) -> bool:
+                        return await edit_bot_api_markup(self._cid, self.id, new_markup)
 
-                        async def delete(self) -> None:
-                            try:
-                                await app.delete_messages(self._cid, self.id)
-                            except Exception:
-                                pass
+                    async def delete(self) -> None:
+                        try:
+                            await app.delete_messages(self._cid, self.id)
+                        except Exception:
+                            pass
 
-                    result = _SentMsgStub(chat_id, sent["message_id"])
+                result = _SentMsgStub(chat_id, sent["message_id"])
         except Exception as _bot_err:
             LOGGER(__name__).debug("[notify] Bot API send failed for chat=%s: %s", chat_id, _bot_err)
 
@@ -417,6 +451,7 @@ autoend = {}
 counter = {}
 autoplay_history: dict[int, list] = {}  # per-chat played video IDs history
 _empty_vc_since: dict[int, float] = {}
+_idle_last_probe: dict[int, float] = {}
 _EMPTY_VC_TIMEOUT_SEC = 300  # 5 minutes without listeners -> auto-leave VC
 
 def _get_cdn_headers() -> dict:
@@ -455,37 +490,39 @@ def _is_cdn_url(path: str) -> bool:
 _CDN_AUDIO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 4 "
-    "-rw_timeout 6000000 "
-    "-thread_queue_size 256 "
+    "-reconnect_delay_max 2 "
+    "-rw_timeout 5000000 "
+    "-thread_queue_size 32 "
     "-threads 1 "
-    "-fflags +genpts "
-    "-analyzeduration 150000 "
-    "-probesize 150000"
+    "-filter_threads 1 "
+    "-fflags +nobuffer+genpts "
+    "-analyzeduration 100000 "
+    "-probesize 32768"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 4 "
+    "-reconnect_delay_max 3 "
     "-rw_timeout 8000000 "
-    "-thread_queue_size 512 "
+    "-thread_queue_size 256 "
     "-threads 2 "
     "-fflags +genpts "
-    "-analyzeduration 1200000 "
-    "-probesize 2000000"
+    "-analyzeduration 800000 "
+    "-probesize 1000000"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS_LOW = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 4 "
-    "-rw_timeout 8000000 "
-    "-thread_queue_size 256 "
+    "-reconnect_delay_max 2 "
+    "-rw_timeout 6000000 "
+    "-thread_queue_size 48 "
     "-threads 1 "
-    "-fflags +genpts "
-    "-analyzeduration 1200000 "
-    "-probesize 1500000"
+    "-filter_threads 1 "
+    "-fflags +nobuffer+genpts "
+    "-analyzeduration 400000 "
+    "-probesize 262144"
 )
 
 
@@ -532,75 +569,76 @@ async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, t
         expected_total = 0
 
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as sess:
-                for attempt in range(3):
-                    req_headers = dict(headers)
-                    if total > 0:
-                        req_headers["Range"] = f"bytes={total}-"
-                    async with sess.get(link, headers=req_headers, allow_redirects=True) as resp:
-                        if resp.status not in (200, 206):
-                            if attempt == 0:
-                                return link
-                            break
+            from KHUSHI.utils.cf_yt_client import get_shared_http_session
+            sess = await get_shared_http_session()
+            for attempt in range(3):
+                req_headers = dict(headers)
+                if total > 0:
+                    req_headers["Range"] = f"bytes={total}-"
+                async with sess.get(link, headers=req_headers, timeout=timeout, allow_redirects=True) as resp:
+                    if resp.status not in (200, 206):
                         if attempt == 0:
-                            ctype = (resp.headers.get("Content-Type") or "").lower()
-                            if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
-                                return link
-                            ext = "m4a"
-                            if "webm" in ctype:
-                                ext = "webm"
-                            elif "mpeg" in ctype or "mp3" in ctype:
-                                ext = "mp3"
-                            elif "ogg" in ctype or "opus" in ctype:
-                                ext = "ogg"
-                            elif "mp4" in ctype or "aac" in ctype:
-                                ext = "m4a"
-                            dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
-                            tmp_path = f"{dest_path}.part"
-                            try:
-                                expected_total = int(resp.headers.get("Content-Length") or 0)
-                            except (TypeError, ValueError):
-                                expected_total = 0
-                            if expected_total > max_bytes:
-                                return link
-                        elif resp.status == 200 and total > 0:
-                            total = 0
-                            try:
-                                expected_total = int(resp.headers.get("Content-Length") or 0)
-                            except (TypeError, ValueError):
-                                expected_total = 0
-
-                        mode = "ab" if (total > 0 and resp.status == 206) else "wb"
-                        with open(tmp_path, mode) as fp:
-                            async for chunk in resp.content.iter_chunked(131072):
-                                if not chunk:
-                                    continue
-                                total += len(chunk)
-                                if total > max_bytes:
-                                    return link
-                                fp.write(chunk)
-
-                    if expected_total <= 0 or total >= expected_total:
+                            return link
                         break
-
-                # Never cache an incomplete half-downloaded song
-                if expected_total > 0 and total < expected_total:
-                    LOGGER(__name__).debug(
-                        "[PLAY] Remote audio incomplete (%s/%sB), keeping streaming URL",
-                        total,
-                        expected_total,
-                    )
-                    return link
-
-                if tmp_path and dest_path and total > 8192 and os.path.isfile(tmp_path):
-                    os.replace(tmp_path, dest_path)
-                    if vid:
+                    if attempt == 0:
+                        ctype = (resp.headers.get("Content-Type") or "").lower()
+                        if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
+                            return link
+                        ext = "m4a"
+                        if "webm" in ctype:
+                            ext = "webm"
+                        elif "mpeg" in ctype or "mp3" in ctype:
+                            ext = "mp3"
+                        elif "ogg" in ctype or "opus" in ctype:
+                            ext = "ogg"
+                        elif "mp4" in ctype or "aac" in ctype:
+                            ext = "m4a"
+                        dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
+                        tmp_path = f"{dest_path}.part"
                         try:
-                            from KHUSHI.utils.url_cache import put_file_path as _pfp
-                            asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
-                        except Exception:
-                            pass
-                    return dest_path
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+                        if expected_total > max_bytes:
+                            return link
+                    elif resp.status == 200 and total > 0:
+                        total = 0
+                        try:
+                            expected_total = int(resp.headers.get("Content-Length") or 0)
+                        except (TypeError, ValueError):
+                            expected_total = 0
+
+                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
+                    with open(tmp_path, mode) as fp:
+                        async for chunk in resp.content.iter_chunked(131072):
+                            if not chunk:
+                                continue
+                            total += len(chunk)
+                            if total > max_bytes:
+                                return link
+                            fp.write(chunk)
+
+                if expected_total <= 0 or total >= expected_total:
+                    break
+
+            # Never cache an incomplete half-downloaded song
+            if expected_total > 0 and total < expected_total:
+                LOGGER(__name__).debug(
+                    "[PLAY] Remote audio incomplete (%s/%sB), keeping streaming URL",
+                    total,
+                    expected_total,
+                )
+                return link
+
+            if tmp_path and dest_path and total > 8192 and os.path.isfile(tmp_path):
+                os.replace(tmp_path, dest_path)
+                if vid:
+                    try:
+                        from KHUSHI.utils.url_cache import put_file_path as _pfp
+                        asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
+                    except Exception:
+                        pass
+                return dest_path
         finally:
             if tmp_path and os.path.exists(tmp_path):
                 try:
@@ -636,9 +674,11 @@ async def _materialize_remote_video(link: str, *, vid_hint: str | None = None, t
         headers = _get_cdn_headers() if "googlevideo.com" in link else {"User-Agent": "Mozilla/5.0"}
         max_bytes = 45 * 1024 * 1024
 
+        from KHUSHI.utils.cf_yt_client import get_shared_http_session
         timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=5.0)
-        async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.get(link, headers=headers, allow_redirects=True) as resp:
+        sess = await get_shared_http_session()
+        if True:
+            async with sess.get(link, headers=headers, timeout=timeout, allow_redirects=True) as resp:
                 if resp.status not in (200, 206):
                     return link
                 ctype = (resp.headers.get("Content-Type") or "").lower()
@@ -703,10 +743,11 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
             cdn_input_flags = _CDN_AUDIO_FFMPEG_FLAGS
     elif IS_LOW_RESOURCE:
         # Cap FFmpeg decoder/encoder threads on Render Free Plan's single shared core (audio AND video)
+        low_flags = "-threads 1 -filter_threads 1 -thread_queue_size 32"
         if not ffmpeg_params:
-            ffmpeg_params = "-threads 1"
+            ffmpeg_params = low_flags
         elif "-threads" not in ffmpeg_params:
-            ffmpeg_params = f"-threads 1 {ffmpeg_params}"
+            ffmpeg_params = f"{low_flags} {ffmpeg_params}"
 
     # Merge CDN input flags with any user-supplied seek/speed ffmpeg_params
     if cdn_input_flags:
@@ -715,7 +756,7 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         merged_ffmpeg = ffmpeg_params or None
 
     _audio_q = (
-        getattr(AudioQuality, "HIGH", AudioQuality.MEDIUM)
+        AudioQuality.MEDIUM
         if IS_LOW_RESOURCE
         else AudioQuality.STUDIO
     )
@@ -896,9 +937,8 @@ async def _finalize_mystic(chat_id: int, mystic, dur_str: str = "", completed: b
 async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
     from KHUSHI.utils.formatters import time_to_seconds as _tts
 
-    TICK = 6
-    UI_UPDATE_INTERVAL = 12
-    await asyncio.sleep(4)
+    TICK = 8
+    await asyncio.sleep(5)
     last_tick = _time.monotonic()
     last_ui_update = last_tick
     while True:
@@ -933,8 +973,18 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                 played = min(played, full_dur)
             check[0]["played"] = played
 
+            active_n = len(JARVIS.active_calls)
+            if active_n <= 10:
+                ui_interval = 12
+            elif active_n <= 30:
+                ui_interval = 24
+            elif active_n <= 60:
+                ui_interval = 40
+            else:
+                ui_interval = 60
+
             if played >= dur_sec:
-                if mystic:
+                if mystic and active_n <= 85:
                     try:
                         lang = await get_lang(chat_id)
                         _ = get_string(lang)
@@ -979,9 +1029,9 @@ async def _run_progress_timer(chat_id: int, expected_gen: int) -> None:
                             pass
                 break
 
-            if not mystic:
+            if not mystic or active_n > 85:
                 continue
-            if now - last_ui_update < UI_UPDATE_INTERVAL:
+            if now - last_ui_update < ui_interval:
                 continue
 
             lang = await get_lang(chat_id)
@@ -1011,6 +1061,11 @@ async def _clear_(chat_id: int) -> None:
     _cancel_progress_timer(chat_id)
     cancel_prefetch(chat_id)
     _empty_vc_since.pop(chat_id, None)
+    _idle_last_probe.pop(chat_id, None)
+    _stream_ended_ts.pop(chat_id, None)
+    _last_stream_end_event_ts.pop(chat_id, None)
+    _now_playing_messages.pop(chat_id, None)
+    _pending_sugg_msgs.pop(chat_id, None)
     popped = db.pop(chat_id, None)
     db[chat_id] = []
     await music_off(chat_id)
@@ -1019,6 +1074,17 @@ async def _clear_(chat_id: int) -> None:
     await remove_active_video_chat(chat_id)
     await remove_active_chat(chat_id)
     await set_loop(chat_id, 0)
+    for _lock_map in (_play_locks, _joining_locks, _now_playing_locks):
+        _lk = _lock_map.get(chat_id)
+        if _lk is not None and not _lk.locked():
+            _lock_map.pop(chat_id, None)
+    try:
+        from KHUSHI.plugins.play import _deliver_locks
+        _dlk = _deliver_locks.get(chat_id)
+        if _dlk is not None and not _dlk.locked():
+            _deliver_locks.pop(chat_id, None)
+    except Exception:
+        pass
     gc.collect(0)
 
 
@@ -1849,23 +1915,29 @@ class Call:
                 raise AssistantErr(f"Could not resolve live stream for vid={vidid}. Try /play again.")
             link = live_url
         if link and str(link).startswith("http"):
-            link = (
-                await _materialize_remote_video(link)
-                if video
-                else await _materialize_remote_audio(link)
+            # Stream remote HTTP URL directly (<1s startup); check only fast local disk hit
+            _skip_vid = (
+                str(db[chat_id][0].get("vidid"))
+                if (db.get(chat_id) and db[chat_id][0].get("vidid"))
+                else _extract_id_from_url(link)
             )
+            if _skip_vid:
+                if video:
+                    from KHUSHI.utils.downloader import find_valid_video_file
+                    _local_v = find_valid_video_file(_skip_vid)
+                    if _local_v:
+                        link = _local_v
+                else:
+                    from KHUSHI.utils.downloader import file_exists
+                    _local_a = file_exists(_skip_vid)
+                    if _local_a:
+                        link = _local_a
         # "vid_VIDEOID" is a queue placeholder — resolve to a real path/URL before streaming
         elif link and link.startswith("vid_"):
             vidid = link[4:]
             from KHUSHI.utils.downloader import fast_get_stream
             resolved = await fast_get_stream(vidid, video=bool(video))
             if resolved:
-                if str(resolved).startswith("http"):
-                    resolved = (
-                        await _materialize_remote_video(resolved, vid_hint=vidid)
-                        if video
-                        else await _materialize_remote_audio(resolved, vid_hint=vidid)
-                    )
                 link = resolved
                 if db.get(chat_id) and db[chat_id][0].get("vidid") == vidid:
                     db[chat_id][0]["file"] = resolved
@@ -2149,7 +2221,7 @@ class Call:
                     self._join_call(
                         chat_id, original_chat_id, link, video=video, image=image
                     ),
-                    timeout=70.0,
+                    timeout=45.0,
                 )
             except asyncio.TimeoutError as te:
                 try:
@@ -2178,8 +2250,6 @@ class Call:
         lang = await get_lang(chat_id)
         _ = get_string(lang)
 
-        # For non-live remote URLs, materialize to a quick local cache file when fast
-        # so ffprobe/ffmpeg inside pytgcalls never hit HTTP check_stream TimeoutErrors.
         _cur_vid = None
         try:
             _cur_q = db.get(chat_id)
@@ -2189,14 +2259,25 @@ class Call:
             _cur_vid = None
         is_url = link.startswith("http")
         if is_url:
-            _mat = (
-                await _materialize_remote_video(link, vid_hint=_cur_vid)
-                if video
-                else await _materialize_remote_audio(link, vid_hint=_cur_vid)
+            # Check fast local disk cache only (0ms); never block startup downloading remote HTTP stream
+            _hit_vid = (
+                str(_cur_vid)
+                if (_cur_vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(_cur_vid)))
+                else _extract_id_from_url(link)
             )
-            if _mat != link:
-                link = _mat
-                is_url = False
+            if _hit_vid:
+                if video:
+                    from KHUSHI.utils.downloader import find_valid_video_file
+                    _local_v = find_valid_video_file(_hit_vid)
+                    if _local_v:
+                        link = _local_v
+                        is_url = False
+                else:
+                    from KHUSHI.utils.downloader import file_exists
+                    _local_a = file_exists(_hit_vid)
+                    if _local_a:
+                        link = _local_a
+                        is_url = False
 
         if is_url:
             LOGGER(__name__).info(
@@ -2355,10 +2436,11 @@ class Call:
         for attempt in range(3):
             if _chat_stream_gen.get(chat_id, 0) != join_gen:
                 return
+            _play_timeout = (12.0 if video else 10.0) if attempt == 0 else (20.0 if video else 16.0)
             try:
                 await asyncio.wait_for(
                     assistant.play(chat_id, stream),
-                    timeout=22.0 if video else 18.0,
+                    timeout=_play_timeout,
                 )
                 break
             except MTProtoClientNotConnected:
@@ -2926,14 +3008,17 @@ class Call:
 
         if await is_autoend():
             counter[chat_id] = {}
-            try:
-                participants = await assistant.get_participants(chat_id)
-                if len(participants) <= 1:
-                    _empty_vc_since[chat_id] = _time.monotonic()
-                else:
-                    _empty_vc_since.pop(chat_id, None)
-            except Exception:
-                pass
+            async def _init_idle_probe():
+                try:
+                    participants = await assistant.get_participants(chat_id)
+                    if len(participants) <= 1:
+                        _empty_vc_since[chat_id] = _time.monotonic()
+                    else:
+                        _empty_vc_since.pop(chat_id, None)
+                    _idle_last_probe[chat_id] = _time.monotonic()
+                except Exception:
+                    pass
+            asyncio.create_task(_init_idle_probe())
 
 
     @capture_internal_err
@@ -3406,7 +3491,7 @@ class Call:
                     user,
                 )
                 try:
-                    _live_photo = await get_thumb(videoid)
+                    _live_photo = await get_thumb(videoid) if _thumb_on else None
                 except Exception:
                     _live_photo = None
                 if not transition_is_current():
@@ -3540,7 +3625,7 @@ class Call:
                     user,
                 )
                 try:
-                    _vid_photo = await get_thumb(videoid)
+                    _vid_photo = await get_thumb(videoid) if _thumb_on else None
                 except Exception:
                     _vid_photo = None
                 if not transition_is_current():
@@ -3607,15 +3692,19 @@ class Call:
                 _bump_stream_gen(chat_id)
 
             else:
-                if queued and str(queued).startswith("http"):
-                    _mat_next = (
-                        await _materialize_remote_video(queued, vid_hint=videoid)
-                        if video
-                        else await _materialize_remote_audio(queued, vid_hint=videoid)
-                    )
-                    if _mat_next and _mat_next != queued:
-                        queued = _mat_next
-                        db[chat_id][0]["file"] = _mat_next
+                if queued and str(queued).startswith("http") and videoid:
+                    if video:
+                        from KHUSHI.utils.downloader import find_valid_video_file
+                        _local_next_v = find_valid_video_file(videoid)
+                        if _local_next_v:
+                            queued = _local_next_v
+                            db[chat_id][0]["file"] = _local_next_v
+                    else:
+                        from KHUSHI.utils.downloader import file_exists
+                        _local_next_a = file_exists(videoid)
+                        if _local_next_a:
+                            queued = _local_next_a
+                            db[chat_id][0]["file"] = _local_next_a
                 stream = dynamic_media_stream(path=queued, video=video)
                 _played_ok = False
                 try:
@@ -3845,18 +3934,30 @@ class Call:
         from KHUSHI.utils.database import is_24_7
 
         while True:
-            await asyncio.sleep(20)
+            await asyncio.sleep(45)
             try:
                 if not await is_autoend():
                     _empty_vc_since.clear()
+                    _idle_last_probe.clear()
                     continue
+                now_m = _time.monotonic()
+                probed = 0
                 for cid in list(self.active_calls):
                     try:
                         if await is_24_7(cid):
                             _empty_vc_since.pop(cid, None)
+                            _idle_last_probe.pop(cid, None)
                             continue
+                        last_p = _idle_last_probe.get(cid, 0.0)
+                        if now_m - last_p < 90.0:
+                            continue
+                        if probed >= 20:
+                            break
+                        probed += 1
+                        _idle_last_probe[cid] = now_m
                         assistant = await group_assistant(self, cid)
                         participants = await assistant.get_participants(cid)
+                        await asyncio.sleep(0.12)
                         self_pyro = getattr(assistant, "_app", None) or getattr(assistant, "mtproto_client", None)
                         self_id = getattr(getattr(self_pyro, "me", None), "id", None)
                         if self_id is not None:
@@ -3864,9 +3965,10 @@ class Call:
                         else:
                             others = participants[1:] if len(participants) > 1 else []
                         if len(others) == 0:
-                            since = _empty_vc_since.setdefault(cid, _time.monotonic())
-                            if _time.monotonic() - since >= _EMPTY_VC_TIMEOUT_SEC:
+                            since = _empty_vc_since.setdefault(cid, now_m)
+                            if now_m - since >= _EMPTY_VC_TIMEOUT_SEC:
                                 _empty_vc_since.pop(cid, None)
+                                _idle_last_probe.pop(cid, None)
                                 cur = db.get(cid) or []
                                 notify_cid = (
                                     cur[0].get("chat_id", cid)

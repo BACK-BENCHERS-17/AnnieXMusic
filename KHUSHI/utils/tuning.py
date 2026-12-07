@@ -24,8 +24,8 @@ MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT", "4" if IS_LOW_RESOURCE else str
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", str(128 * 1024 if IS_LOW_RESOURCE else 512 * 1024)))
 
 YTDLP_TIMEOUT = int(os.getenv("YTDLP_TIMEOUT", "25"))
-YOUTUBE_META_TTL = int(os.getenv("YOUTUBE_META_TTL", "300"))
-YOUTUBE_META_MAX = int(os.getenv("YOUTUBE_META_MAX", "256" if IS_LOW_RESOURCE else "1024"))
-URL_CACHE_MAX = int(os.getenv("URL_CACHE_MAX", "256" if IS_LOW_RESOURCE else "1024"))
+YOUTUBE_META_TTL = int(os.getenv("YOUTUBE_META_TTL", "900" if IS_LOW_RESOURCE else "600"))
+YOUTUBE_META_MAX = int(os.getenv("YOUTUBE_META_MAX", "512" if IS_LOW_RESOURCE else "1024"))
+URL_CACHE_MAX = int(os.getenv("URL_CACHE_MAX", "512" if IS_LOW_RESOURCE else "1024"))
 
 SEM = asyncio.Semaphore(MAX_CONCURRENT)

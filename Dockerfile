@@ -4,6 +4,7 @@ WORKDIR /app
 
 ENV GIT_PYTHON_GIT_EXECUTABLE=/usr/bin/git
 ENV PYTHONUNBUFFERED=1
+ENV MALLOC_ARENA_MAX=2
 
 # Install system dependencies + Node.js 20
 RUN apt-get update && \

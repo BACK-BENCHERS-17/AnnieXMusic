@@ -72,7 +72,16 @@ async def clear_scope(chat_id: int, *scopes: str) -> None:
     """Delete tracked UI messages for one or more scopes in `chat_id`."""
     for scope in scopes:
         key = (chat_id, scope)
-        lock = _locks.setdefault(key, asyncio.Lock())
+        lock = _locks.get(key)
+        if lock is None:
+            _cancel_timer(key)
+            previous = _messages.pop(key, None)
+            if previous:
+                try:
+                    await previous.delete()
+                except Exception:
+                    pass
+            continue
         async with lock:
             _cancel_timer(key)
             previous = _messages.pop(key, None)
@@ -81,6 +90,8 @@ async def clear_scope(chat_id: int, *scopes: str) -> None:
                     await previous.delete()
                 except Exception:
                     pass
+        if not lock.locked():
+            _locks.pop(key, None)
 
 
 async def replace_message(

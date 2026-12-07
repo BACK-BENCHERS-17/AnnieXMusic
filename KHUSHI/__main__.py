@@ -276,6 +276,22 @@ async def main():
     except Exception as e:
         LOGGER("KHUSHI").warning(f"Uptimer could not start: {e}")
 
+    # Pre-warm CF Worker TLS connection + ffmpeg/ffprobe flag cache so first /play is <1s
+    async def _warmup_pipeline():
+        try:
+            from KHUSHI.platforms.Youtube import cf_client
+            from KHUSHI.core.call import prewarm_ffmpeg_flags
+
+            await asyncio.gather(
+                cf_client.warmup(),
+                prewarm_ffmpeg_flags(),
+                return_exceptions=True,
+            )
+        except Exception:
+            pass
+
+    asyncio.create_task(_warmup_pipeline())
+
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     LOGGER("KHUSHI").info("       A N N I E  is  L I V E !   ")
     LOGGER("KHUSHI").info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
