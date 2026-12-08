@@ -1054,13 +1054,13 @@ async def chosen_inline_handler(client, chosen_inline_result):
     except Exception:
         pass
 
-    for markup_try, preview_disabled in ((styled_kb, not meta.get("thumb")), (plain_kb, True)):
+    for markup_try, preview_url in markup_attempts:
         try:
             await client.edit_inline_text(
                 imid,
                 rich_card_text,
                 parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=preview_disabled,
+                disable_web_page_preview=not bool(preview_url),
                 reply_markup=markup_try,
             )
             _INLINE_METRICS["inline_edits_ok"] += 1
@@ -1068,6 +1068,141 @@ async def chosen_inline_handler(client, chosen_inline_result):
         except Exception as err:
             if "MESSAGE_NOT_MODIFIED" in str(err).upper():
                 return
+
+
+def _extract_vid_from_inline_post(message: Message) -> Optional[str]:
+    """Extract a 11-char YouTube ID from a posted inline track card's buttons or entities."""
+    markup = getattr(message, "reply_markup", None)
+    for row in getattr(markup, "inline_keyboard", None) or []:
+        for btn in row:
+            url = str(getattr(btn, "url", "") or "")
+            if not url:
+                continue
+            vid = _extract_yt_id(url)
+            if vid:
+                return vid
+            m = re.search(r"[?&]start=(?:dl|info)_([A-Za-z0-9_-]{11})\b", url)
+            if m:
+                return m.group(1)
+
+    for ent in (getattr(message, "entities", None) or getattr(message, "caption_entities", None) or []):
+        url = str(getattr(ent, "url", "") or "")
+        if url:
+            vid = _extract_yt_id(url)
+            if vid:
+                return vid
+
+    txt = str(getattr(message, "text", None) or getattr(message, "caption", None) or "")
+    vid = _extract_yt_id(txt)
+    if vid:
+        return vid
+    m_id = re.search(r"ʏᴏᴜᴛᴜʙᴇ ɪᴅ\s*:\s*([A-Za-z0-9_-]{11})\b", txt)
+    return m_id.group(1) if m_id else None
+
+
+@app.on_message(filters.channel, group=7)
+async def channel_inline_upgrade(client, message: Message):
+    """Replace stripped `via @bot` inline cards in Channels with a direct Bot API post so custom emojis render."""
+    via_bot = getattr(message, "via_bot", None)
+    my_id = getattr(app, "id", None)
+    if not via_bot or not my_id or getattr(via_bot, "id", None) != my_id:
+        return
+
+    txt = str(getattr(message, "text", None) or getattr(message, "caption", None) or "")
+    if not txt:
+        return
+
+    is_track_card = "ᴛʀᴀᴄᴋ · ɪɴꜰᴏ" in txt
+    is_modes_card = "ɪɴʟɪɴᴇ · ᴍᴏᴅᴇꜱ" in txt
+    if not is_track_card and not is_modes_card:
+        return
+
+    try:
+        member = await client.get_chat_member(message.chat.id, my_id)
+        privs = getattr(member, "privileges", None)
+        if not privs or not getattr(privs, "can_post_messages", False) or not getattr(privs, "can_delete_messages", False):
+            return
+    except Exception:
+        return
+
+    bot_uname = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
+    if is_modes_card:
+        modes_meta = _CARD_META_CACHE.get("guide_modes")
+        rich_text = str(modes_meta["raw_text"]) if (modes_meta and "raw_text" in modes_meta) else (
+            f"<blockquote>{helpers.BILLI_LOGO}</blockquote>\n"
+            f"<blockquote>"
+            f'┌── ˹ <emoji id="6095843123252957701">⚡️</emoji> <b><u>ɪɴʟɪɴᴇ · ᴍᴏᴅᴇꜱ</u></b> ˼ ──●\n'
+            f'┆<emoji id="5463107823946717464">🎵</emoji> <code>@{html.escape(bot_uname)} [song]</code> — ʀɪᴄʜ ᴛʀᴀᴄᴋ ᴄᴀʀᴅ\n'
+            f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <code>@{html.escape(bot_uname)} play [song]</code> — ᴘʟᴀʏ ᴀᴜᴅɪᴏ ɪɴ ᴠᴄ\n'
+            f'┆<emoji id="5375464961822695044">🎬</emoji> <code>@{html.escape(bot_uname)} vplay [song]</code> — ᴘʟᴀʏ ᴠɪᴅᴇᴏ ɪɴ ᴠᴄ\n'
+            f'┆<emoji id="5042334757040423886">⚡️</emoji> <code>@{html.escape(bot_uname)} song [song]</code> — ᴅᴏᴡɴʟᴏᴀᴅ ɪɴ ᴅᴍ\n'
+            f"└───────────────●"
+            f"</blockquote>\n"
+            f'<blockquote expandable><i><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
+            f'<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></i></blockquote>'
+        )
+        sent = await send_bot_api_message(
+            message.chat.id,
+            rich_text,
+            markup=_guide_styled_kb(bot_uname, channel_safe=True),
+            preview_url=None,
+        )
+        if sent:
+            try:
+                await message.delete()
+            except Exception:
+                pass
+        return
+
+    vid = _extract_vid_from_inline_post(message)
+    if not vid:
+        return
+
+    meta = next((m for m in reversed(list(_CARD_META_CACHE.values())) if m.get("vid") == vid), None)
+    if not meta:
+        try:
+            title, dur_min, _, thumb, fetched_vid = await YouTube.details(vid, videoid=True)
+            meta = {
+                "title": title or "Track",
+                "channel": "YouTube",
+                "duration": dur_min or "0:00",
+                "vid": fetched_vid or vid,
+                "link": f"https://www.youtube.com/watch?v={fetched_vid or vid}",
+                "thumb": thumb or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                "bot_username": bot_uname,
+            }
+        except Exception:
+            return
+
+    rich_card_text = _card_rich_text(
+        meta["title"],
+        meta["channel"],
+        meta["duration"],
+        meta["vid"],
+        meta["link"],
+        bot_username=bot_uname,
+    )
+    ch_styled = _card_styled_kb(meta["vid"], meta["link"], bot_uname, channel_safe=True)
+    sent = await send_bot_api_message(
+        message.chat.id,
+        rich_card_text,
+        markup=ch_styled,
+        preview_url=meta.get("thumb"),
+        show_above_text=True,
+    )
+    if not sent:
+        ch_plain = _card_plain_kb(meta["vid"], meta["link"], bot_uname, channel_safe=True)
+        sent = await send_bot_api_message(
+            message.chat.id,
+            rich_card_text,
+            markup=ch_plain,
+            preview_url=None,
+        )
+    if sent:
+        try:
+            await message.delete()
+        except Exception:
+            pass
 
 
 @app.on_message(filters.command(["inlinecheck"], prefixes=["/", "."]) & config.OWNER_FILTER)
