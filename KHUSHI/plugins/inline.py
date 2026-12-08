@@ -871,7 +871,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
             client,
             inline_query.id,
             results,
-            cache_time=15,
+            cache_time=0,
             tier=tier,
             use_bot_api=use_bot_api,
             allow_no_thumb_retry=allow_no_thumb,
@@ -888,10 +888,32 @@ async def chosen_inline_handler(client, chosen_inline_result):
     _INLINE_METRICS["chosen_results"] += 1
     imid = getattr(chosen_inline_result, "inline_message_id", None)
     rid = str(getattr(chosen_inline_result, "result_id", "") or "")
-    if not imid or rid not in _CARD_META_CACHE:
+    if not imid:
         return
 
-    meta = _CARD_META_CACHE[rid]
+    meta = _CARD_META_CACHE.get(rid)
+    bot_uname = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
+    if meta is None and rid.startswith("card") and "_" in rid:
+        parts = rid.split("_", 2)
+        if len(parts) == 3 and _VALID_VID_RE.match(parts[2]):
+            vid = parts[2]
+            try:
+                title, dur_min, _, thumb, fetched_vid = await YouTube.details(vid, videoid=True)
+                meta = {
+                    "title": title or "Track",
+                    "channel": "YouTube",
+                    "duration": dur_min or "0:00",
+                    "vid": fetched_vid or vid,
+                    "link": f"https://www.youtube.com/watch?v={fetched_vid or vid}",
+                    "thumb": thumb or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                    "bot_username": bot_uname,
+                }
+            except Exception:
+                meta = None
+    if not meta:
+        return
+
+    await asyncio.sleep(0.15)
     if "raw_text" in meta:
         rich_card_text = str(meta["raw_text"]) + "\u2060"
         styled_kb = InlineKeyboardMarkup([[
@@ -921,18 +943,26 @@ async def chosen_inline_handler(client, chosen_inline_result):
     try:
         from KHUSHI.utils.draft_stream import edit_inline_bot_api_message
 
-        for markup_try, preview_url in ((styled_kb, meta.get("thumb")), (plain_kb, None)):
-            ok, _ = await edit_inline_bot_api_message(
-                imid,
-                rich_card_text,
-                markup=markup_try,
-                bot_username=meta["bot_username"],
-                preview_url=preview_url,
-                show_above_text=True,
-            )
-            if ok:
-                _INLINE_METRICS["inline_edits_ok"] += 1
-                return
+        for delay in (0.0, 0.35):
+            if delay > 0:
+                await asyncio.sleep(delay)
+            retry_invalid = False
+            for markup_try, preview_url in ((styled_kb, meta.get("thumb")), (plain_kb, None)):
+                ok, err_msg = await edit_inline_bot_api_message(
+                    imid,
+                    rich_card_text,
+                    markup=markup_try,
+                    bot_username=meta["bot_username"],
+                    preview_url=preview_url,
+                    show_above_text=True,
+                )
+                if ok:
+                    _INLINE_METRICS["inline_edits_ok"] += 1
+                    return
+                if "MESSAGE_ID_INVALID" in (err_msg or "").upper():
+                    retry_invalid = True
+            if not retry_invalid:
+                break
     except Exception:
         pass
 
