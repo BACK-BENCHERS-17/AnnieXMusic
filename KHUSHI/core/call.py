@@ -539,7 +539,7 @@ def _extract_id_from_url(url: str) -> str | None:
 
 
 async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, timeout_sec: float = 9.0) -> str:
-    """Download non-live remote audio URL completely to local disk with Content-Length & Range-resume guard."""
+    """Download non-live remote audio URL completely to local disk with Range-resume & duration guard."""
     if not link or not link.startswith(("http://", "https://")):
         return link
     low = link.lower()
@@ -548,103 +548,58 @@ async def _materialize_remote_audio(link: str, *, vid_hint: str | None = None, t
 
     try:
         from KHUSHI.core.dir import DOWNLOAD_DIR
-        from KHUSHI.utils.downloader import file_exists
-        import aiohttp
+        from KHUSHI.utils.downloader import download_url_resumable, file_exists, is_media_complete
+        from KHUSHI.utils.stream_hints import get_stream_hint
+        from KHUSHI.utils.cf_yt_client import get_shared_http_session
 
+        hint = get_stream_hint(link) or {}
+        expected_dur_sec = float(hint.get("duration_sec") or 0.0)
         vid = vid_hint if (vid_hint and re.fullmatch(r"[A-Za-z0-9_-]{11}", str(vid_hint))) else _extract_id_from_url(link)
         if vid:
             existing = file_exists(vid)
             if existing and os.path.isfile(existing) and os.path.getsize(existing) > 8192:
-                return existing
+                if await is_media_complete(existing, expected_dur_sec):
+                    return existing
+                try:
+                    os.remove(existing)
+                except OSError:
+                    pass
 
         stem = vid or f"cdn_{abs(hash(link))}"
         os.makedirs(DOWNLOAD_DIR, exist_ok=True)
         headers = _get_cdn_headers() if "googlevideo.com" in link else {"User-Agent": "Mozilla/5.0"}
-        max_bytes = 35 * 1024 * 1024
 
-        timeout = aiohttp.ClientTimeout(total=timeout_sec, sock_connect=4.0)
-        dest_path = None
-        tmp_path = None
-        total = 0
-        expected_total = 0
+        def _dest_from_ctype(ctype: str) -> str:
+            ext = "m4a"
+            if "webm" in ctype:
+                ext = "webm"
+            elif "mpeg" in ctype or "mp3" in ctype:
+                ext = "mp3"
+            elif "ogg" in ctype or "opus" in ctype:
+                ext = "ogg"
+            return os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
 
-        try:
-            from KHUSHI.utils.cf_yt_client import get_shared_http_session
-            sess = await get_shared_http_session()
-            for attempt in range(3):
-                req_headers = dict(headers)
-                if total > 0:
-                    req_headers["Range"] = f"bytes={total}-"
-                async with sess.get(link, headers=req_headers, timeout=timeout, allow_redirects=True) as resp:
-                    if resp.status not in (200, 206):
-                        if attempt == 0:
-                            return link
-                        break
-                    if attempt == 0:
-                        ctype = (resp.headers.get("Content-Type") or "").lower()
-                        if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
-                            return link
-                        ext = "m4a"
-                        if "webm" in ctype:
-                            ext = "webm"
-                        elif "mpeg" in ctype or "mp3" in ctype:
-                            ext = "mp3"
-                        elif "ogg" in ctype or "opus" in ctype:
-                            ext = "ogg"
-                        elif "mp4" in ctype or "aac" in ctype:
-                            ext = "m4a"
-                        dest_path = os.path.join(DOWNLOAD_DIR, f"{stem}.{ext}")
-                        tmp_path = f"{dest_path}.part"
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-                        if expected_total > max_bytes:
-                            return link
-                    elif resp.status == 200 and total > 0:
-                        total = 0
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-
-                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
-                    with open(tmp_path, mode) as fp:
-                        async for chunk in resp.content.iter_chunked(131072):
-                            if not chunk:
-                                continue
-                            total += len(chunk)
-                            if total > max_bytes:
-                                return link
-                            fp.write(chunk)
-
-                if expected_total <= 0 or total >= expected_total:
-                    break
-
-            # Never cache an incomplete half-downloaded song
-            if expected_total > 0 and total < expected_total:
-                LOGGER(__name__).debug(
-                    "[PLAY] Remote audio incomplete (%s/%sB), keeping streaming URL",
-                    total,
-                    expected_total,
-                )
-                return link
-
-            if tmp_path and dest_path and total > 8192 and os.path.isfile(tmp_path):
-                os.replace(tmp_path, dest_path)
-                if vid:
-                    try:
-                        from KHUSHI.utils.url_cache import put_file_path as _pfp
-                        asyncio.create_task(_pfp(vid, os.path.abspath(dest_path)))
-                    except Exception:
-                        pass
-                return dest_path
-        finally:
-            if tmp_path and os.path.exists(tmp_path):
+        sess = await get_shared_http_session()
+        done_path = await download_url_resumable(
+            sess,
+            link,
+            headers=headers,
+            expected_dur_sec=expected_dur_sec,
+            max_bytes=35 * 1024 * 1024,
+            min_bytes=8193,
+            max_attempts=6,
+            total_timeout=timeout_sec,
+            sock_connect=4.0,
+            resolve_dest_from_ctype=_dest_from_ctype,
+        )
+        if done_path and os.path.isfile(done_path):
+            if vid:
                 try:
-                    os.remove(tmp_path)
-                except OSError:
+                    from KHUSHI.utils.url_cache import put_file_path as _pfp
+                    asyncio.create_task(_pfp(vid, os.path.abspath(done_path)))
+                except Exception:
                     pass
+            return done_path
     except Exception as _mat_err:
         LOGGER(__name__).debug("[PLAY] Remote audio local cache skipped: %s", _mat_err)
     return link
@@ -4305,7 +4260,7 @@ class Call:
                                             await asyncio.sleep(0.5)
                                         await invalidate_cached_stream(_drop_vid)
                                         _fresh = await fast_get_stream(
-                                            _drop_vid, video=_drop_is_vid
+                                            _drop_vid, video=_drop_is_vid, refresh=True
                                         )
                                         if (
                                             chat_id not in self.active_calls
@@ -4319,7 +4274,14 @@ class Call:
                                             )
                                             continue
                                         if _attempt >= 1 and str(_fresh).startswith("http") and not _drop_is_vid:
-                                            _fresh = await _materialize_remote_audio(str(_fresh), vid_hint=_drop_vid, timeout_sec=12.0)
+                                            _fresh_mat = await _materialize_remote_audio(str(_fresh), vid_hint=_drop_vid, timeout_sec=14.0)
+                                            if not str(_fresh_mat).startswith("http"):
+                                                _fresh = _fresh_mat
+                                            else:
+                                                from KHUSHI.utils.downloader import download_audio_concurrent
+                                                _dl_rec = await asyncio.wait_for(download_audio_concurrent(_drop_vid), timeout=25.0)
+                                                if _dl_rec and os.path.isfile(_dl_rec):
+                                                    _fresh = _dl_rec
                                         _cur["file"] = _fresh
                                         _dur_s = str(
                                             _cur.get("dur")

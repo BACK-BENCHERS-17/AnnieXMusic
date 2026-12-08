@@ -200,6 +200,7 @@ class CloudflareYouTubeClient:
         format_id: Optional[str] = None,
         prefer_proxy: bool = True,
         refresh: bool = False,
+        expected_dur_sec: Optional[int] = None,
     ) -> Optional[str]:
         params: Dict[str, Any] = {
             "id": link_or_id,
@@ -210,6 +211,8 @@ class CloudflareYouTubeClient:
             params["format_id"] = format_id
         if refresh:
             params["refresh"] = "1"
+        if expected_dur_sec and int(expected_dur_sec) > 0:
+            params["dur"] = int(expected_dur_sec)
 
         data = await self._get_json("/api/stream", params)
         if not data.get("stream_url") and not data.get("hls_manifest_url") and not data.get("format_id"):
@@ -235,72 +238,78 @@ class CloudflareYouTubeClient:
         format_id: Optional[str] = None,
         title: Optional[str] = None,
         filename_stem: Optional[str] = None,
+        expected_dur_sec: int = 0,
     ) -> str:
         if not self.is_configured:
             raise RuntimeError("CF_YT_API_URL and CF_YT_API_KEY must be set")
 
-        stream_meta = await self._get_json(
-            "/api/stream",
-            {
-                "id": link_or_id,
-                "type": media_type,
-                "mode": "url",
-                **({"format_id": format_id} if format_id else {}),
-            },
-        )
-        download_url = stream_meta.get("download_url")
-        if not download_url:
-            raise RuntimeError("Worker API did not return a download_url")
+        from KHUSHI.utils.downloader import download_url_resumable
 
-        ext = stream_meta.get("ext") or ("mp4" if media_type == "video" else "m4a")
-        if stream_meta.get("is_live") or ext == "m3u8":
-            raise RuntimeError("Stream is HLS/live; use yt-dlp or stream_url")
-        vid = stream_meta.get("id") or "track"
-        resolved_title = title or stream_meta.get("title") or vid
-        out_dir = Path(download_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stem = filename_stem if filename_stem else f"{resolved_title}_{vid}"
-        dest_path = out_dir / _safe_filename(stem, ext)
-        tmp_path = dest_path.with_suffix(dest_path.suffix + ".tmp")
+        base_params: Dict[str, Any] = {
+            "id": link_or_id,
+            "type": media_type,
+            "mode": "url",
+            **({"format_id": format_id} if format_id else {}),
+            **({"dur": int(expected_dur_sec)} if expected_dur_sec and int(expected_dur_sec) > 0 else {}),
+        }
 
-        dl_timeout = aiohttp.ClientTimeout(total=180.0, sock_connect=10.0)
-        session = await _get_shared_session()
-        total = 0
-        expected_total = 0
-        try:
-            for attempt in range(3):
-                hdrs = {"Range": f"bytes={total}-"} if total > 0 else {}
-                async with session.get(download_url, headers=hdrs, timeout=dl_timeout) as resp:
-                    if resp.status >= 400:
-                        if attempt == 0:
-                            raise RuntimeError(f"Download failed with HTTP {resp.status}")
-                        break
-                    if attempt == 0:
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-                    elif resp.status == 200 and total > 0:
-                        total = 0
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
-                    with tmp_path.open(mode) as fp:
-                        async for chunk in resp.content.iter_chunked(131072):
-                            if chunk:
-                                fp.write(chunk)
-                                total += len(chunk)
-                if expected_total <= 0 or total >= expected_total:
-                    break
-            if expected_total > 0 and total < expected_total:
-                raise RuntimeError(f"Incomplete Worker download ({total}/{expected_total}B)")
-            os.replace(tmp_path, dest_path)
-        finally:
-            if tmp_path.exists():
+        last_err: Optional[Exception] = None
+        for resolve_try in range(2):
+            params = dict(base_params)
+            if resolve_try > 0:
+                params["refresh"] = "1"
+            stream_meta = await self._get_json("/api/stream", params)
+
+            ext = str(stream_meta.get("ext") or ("mp4" if media_type == "video" else "m4a")).lower()
+            mime_low = str(stream_meta.get("mime_type") or "").lower()
+            direct_url = str(stream_meta.get("stream_url") or "")
+            download_url = str(stream_meta.get("download_url") or "")
+            if (
+                stream_meta.get("is_live")
+                or ext == "m3u8"
+                or "mpegurl" in mime_low
+                or ".m3u8" in direct_url.lower()
+            ):
+                raise RuntimeError("Stream is HLS/live; use yt-dlp or stream_url")
+
+            candidates: List[tuple[str, Dict[str, str]]] = []
+            if direct_url and not any(h in direct_url for h in ("googlevideo.com", "youtube.com")):
+                candidates.append((direct_url, {"User-Agent": "Mozilla/5.0"}))
+            if download_url:
+                candidates.append((download_url, {}))
+            if not candidates:
+                raise RuntimeError("Worker API did not return a downloadable URL")
+
+            vid = stream_meta.get("id") or "track"
+            resolved_title = title or stream_meta.get("title") or vid
+            out_dir = Path(download_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stem = filename_stem if filename_stem else f"{resolved_title}_{vid}"
+            dest_path = out_dir / _safe_filename(stem, ext)
+            expected_size = int(stream_meta.get("filesize") or 0)
+            exp_dur = int(expected_dur_sec or stream_meta.get("duration_sec") or 0)
+
+            session = await _get_shared_session()
+            for cand_url, cand_hdrs in candidates:
                 try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-        return str(dest_path)
+                    done_path = await download_url_resumable(
+                        session,
+                        cand_url,
+                        str(dest_path),
+                        headers=cand_hdrs,
+                        expected_size=expected_size,
+                        expected_dur_sec=exp_dur,
+                        max_attempts=8,
+                        total_timeout=180.0,
+                        sock_connect=10.0,
+                        chunk_size=131072,
+                        min_bytes=4097,
+                    )
+                    if done_path and os.path.isfile(done_path):
+                        return done_path
+                    last_err = RuntimeError("Downloaded Worker media was incomplete or truncated")
+                except Exception as err:
+                    last_err = err
+                    continue
+
+        raise RuntimeError(f"Incomplete/failed Worker download: {last_err}")

@@ -279,7 +279,13 @@ async def song_dl_cb(client, cb: CallbackQuery):
         except Exception:
             pass
 
-    file_path = await _download_dm_media(vid_id, quality, title=title)
+    exp_dur = 0
+    try:
+        exp_dur = max(0, time_to_seconds(str(info.get("duration") or "")))
+    except Exception:
+        exp_dur = 0
+
+    file_path = await _download_dm_media(vid_id, quality, title=title, expected_dur=exp_dur)
 
     if not file_path or not os.path.exists(file_path):
         try:
@@ -315,11 +321,15 @@ async def song_dl_cb(client, cb: CallbackQuery):
                 supports_streaming=True,
             )
         else:
+            from KHUSHI.utils.downloader import get_media_duration_sec
+            actual_dur = await get_media_duration_sec(file_path)
+            send_dur = int(round(actual_dur)) if actual_dur > 0 else exp_dur
             await cb.message.reply_audio(
                 audio=file_path,
                 caption=caption_send,
                 title=title,
                 performer="Billi Music",
+                duration=send_dur if send_dur > 0 else None,
             )
         try:
             await cb.message.delete()
@@ -350,9 +360,29 @@ def _cleanup_dm_file(path: Optional[str]) -> None:
         pass
 
 
-async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = "") -> Optional[str]:
-    """Download audio/video reliably using Cloudflare Worker, HLS conversion, CDN race, then yt-dlp."""
+async def _download_dm_media(
+    vid_id: str,
+    quality: str = "a_best",
+    title: str = "",
+    expected_dur: int = 0,
+) -> Optional[str]:
+    """Download complete audio/video reliably using Worker, HLS conversion, CDN race, then yt-dlp."""
+    from KHUSHI.utils.downloader import is_media_complete
+
     media_type = "video" if quality in _IS_VIDEO else "audio"
+    is_audio = quality in _IS_AUDIO
+
+    async def _accept(path: Optional[str]) -> Optional[str]:
+        if not path or not os.path.exists(path) or os.path.getsize(path) <= 4096:
+            return None
+        if is_audio and not await is_media_complete(path, expected_dur):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+        return path
+
     if _cf_client.is_configured:
         try:
             cf_path = await _cf_client.download_file(
@@ -361,19 +391,26 @@ async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = 
                 media_type=media_type,
                 title=title or vid_id,
                 filename_stem=f"{vid_id}_{quality}",
+                expected_dur_sec=int(expected_dur or 0),
             )
-            if cf_path and os.path.exists(cf_path) and os.path.getsize(cf_path) > 4096:
-                return cf_path
+            ok_cf = await _accept(cf_path)
+            if ok_cf:
+                return ok_cf
         except asyncio.CancelledError:
             raise
         except Exception:
             pass
 
         # If Worker returned an HLS (.m3u8) fallback (e.g. SoundCloud), convert cleanly via ffmpeg/yt-dlp
-        if quality in _IS_AUDIO:
+        if is_audio:
             try:
-                hls_url = await _cf_client.get_stream_url(vid_id, media_type="audio", prefer_proxy=False)
-                if hls_url and ("m3u8" in hls_url or hls_url.startswith("http")):
+                hls_url = await _cf_client.get_stream_url(
+                    vid_id,
+                    media_type="audio",
+                    prefer_proxy=False,
+                    expected_dur_sec=int(expected_dur or 0) or None,
+                )
+                if hls_url and ("m3u8" in hls_url.lower() or hls_url.startswith("http")):
                     out_m4a = os.path.join(_SONG_DL_DIR, f"{vid_id}_{quality}.m4a")
                     proc = await asyncio.create_subprocess_exec(
                         "ffmpeg", "-y", "-i", hls_url,
@@ -382,20 +419,23 @@ async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = 
                         stdout=asyncio.subprocess.DEVNULL,
                         stderr=asyncio.subprocess.DEVNULL,
                     )
-                    await asyncio.wait_for(proc.wait(), timeout=60)
-                    if proc.returncode == 0 and os.path.exists(out_m4a) and os.path.getsize(out_m4a) > 4096:
-                        return out_m4a
+                    await asyncio.wait_for(proc.wait(), timeout=75)
+                    if proc.returncode == 0:
+                        ok_hls = await _accept(out_m4a)
+                        if ok_hls:
+                            return ok_hls
             except asyncio.CancelledError:
                 raise
             except Exception:
                 pass
 
-    if quality in _IS_AUDIO:
+    if is_audio:
         try:
             from KHUSHI.utils.downloader import download_audio_concurrent
             dl_path = await asyncio.wait_for(download_audio_concurrent(vid_id), timeout=90)
-            if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 0:
-                return dl_path
+            ok_cc = await _accept(dl_path)
+            if ok_cc:
+                return ok_cc
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -407,8 +447,9 @@ async def _download_dm_media(vid_id: str, quality: str = "a_best", title: str = 
             loop.run_in_executor(None, _dl_yt, vid_id, quality),
             timeout=150,
         )
-        if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 0:
-            return dl_path
+        ok_yt = await _accept(dl_path)
+        if ok_yt:
+            return ok_yt
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -648,11 +689,12 @@ async def dm_song_pick_cb(client, cb: CallbackQuery):
         _pulse_draft(chat_id, draft_id, f"Sending {title[:45]}")
     )
 
+    exp_dur = max(0, time_to_seconds(dur_str))
     file_path = None
     thumb_path = None
     try:
         file_path, thumb_path = await asyncio.gather(
-            _download_dm_media(vid_id, "a_best", title=title),
+            _download_dm_media(vid_id, "a_best", title=title, expected_dur=exp_dur),
             _download_thumb(item.get("thumbnail") or "", key),
         )
     except asyncio.CancelledError:
@@ -693,13 +735,16 @@ async def dm_song_pick_cb(client, cb: CallbackQuery):
         f"{_EM['dot']} ʙʏ: {cb.from_user.mention}"
     )
     try:
+        from KHUSHI.utils.downloader import get_media_duration_sec
+        actual_dur = await get_media_duration_sec(file_path)
+        send_dur = int(round(actual_dur)) if actual_dur > 0 else exp_dur
         await client.send_audio(
             chat_id=chat_id,
             audio=file_path,
             caption=caption_send,
             title=title,
             performer=performer,
-            duration=max(0, time_to_seconds(dur_str)),
+            duration=send_dur,
             thumb=thumb_path if thumb_path and os.path.exists(thumb_path) else None,
         )
     except Exception as e:

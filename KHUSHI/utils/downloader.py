@@ -32,6 +32,237 @@ USE_API: bool = bool(API_URL and API_KEY)
 _AUDIO_ONLY_EXTS = frozenset({".m4a", ".mp3", ".ogg", ".opus", ".aac", ".wav", ".flac"})
 
 
+_NON_AUDIO_HEAD_PREFIXES = (b"#extm3u", b"<!doctype", b"<html", b"{")
+
+
+def is_valid_audio_file_head(path: str) -> bool:
+    """Return True iff *path* exists, is non-empty, and does not begin with HLS/HTML/JSON text."""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) <= 0:
+            return False
+        with open(path, "rb") as fp:
+            head = fp.read(64).lstrip().lower()
+        return bool(head) and not head.startswith(_NON_AUDIO_HEAD_PREFIXES)
+    except OSError:
+        return False
+
+
+async def get_media_duration_sec(path: str, timeout_sec: float = 5.0) -> float:
+    """Return decoded duration in seconds via ffprobe, or 0.0 on failure/unavailable."""
+    if not path or not os.path.isfile(path):
+        return 0.0
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return 0.0
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            path,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
+        if proc.returncode != 0:
+            return 0.0
+        raw = (stdout or b"").decode(errors="ignore").strip().splitlines()
+        if not raw:
+            return 0.0
+        dur = float(raw[0])
+        return dur if dur > 0 and dur == dur else 0.0
+    except Exception:
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+        return 0.0
+
+
+async def is_media_complete(
+    path: str,
+    expected_dur_sec: float = 0.0,
+    *,
+    min_ratio: float = 0.78,
+) -> bool:
+    """Verify local media is genuine binary media and not truncated relative to expected_dur_sec."""
+    if not is_valid_audio_file_head(path):
+        return False
+    exp = float(expected_dur_sec or 0.0)
+    if exp >= 30.0:
+        actual = await get_media_duration_sec(path)
+        if actual > 0.0 and actual < max(20.0, exp * min_ratio):
+            LOGGER(__name__).warning(
+                f"[MEDIA] Truncated file rejected: {os.path.basename(path)} ({actual:.1f}s < {exp:.0f}s)"
+            )
+            return False
+    return True
+
+
+def _parse_expected_response_bytes(headers: "aiohttp.typedefs.LooseHeaders", fallback: int = 0) -> Tuple[int, bool]:
+    """Return (expected_total_bytes, has_authoritative_total) from HTTP headers."""
+    for h_name in ("X-Total-Size", "X-Expected-Length"):
+        raw = headers.get(h_name)
+        if raw:
+            try:
+                val = int(raw)
+                if val > 0:
+                    return val, True
+            except (TypeError, ValueError):
+                pass
+    cr = headers.get("Content-Range") or ""
+    cr_m = re.search(r"bytes\s+\d+-\d+/(\d+)", cr, re.IGNORECASE)
+    if cr_m:
+        try:
+            val = int(cr_m.group(1))
+            if val > 0:
+                return val, True
+        except (TypeError, ValueError):
+            pass
+    cl = headers.get("Content-Length")
+    if cl:
+        try:
+            val = int(cl)
+            if val > 0:
+                return val, True
+        except (TypeError, ValueError):
+            pass
+    return max(0, int(fallback or 0)), False
+
+
+async def download_url_resumable(
+    session: aiohttp.ClientSession,
+    url: str,
+    dest_path: Optional[str] = None,
+    *,
+    headers: Optional[Dict[str, str]] = None,
+    expected_size: int = 0,
+    expected_dur_sec: float = 0.0,
+    max_bytes: int = 0,
+    min_bytes: int = 4097,
+    max_attempts: int = 8,
+    total_timeout: float = 180.0,
+    sock_connect: float = 10.0,
+    chunk_size: int = CHUNK_SIZE,
+    resolve_dest_from_ctype=None,
+) -> Optional[str]:
+    """Download URL completely with HTTP Range-resume across chunk drops/206 windows and duration verification."""
+    req_base = dict(headers or {})
+    dl_timeout = aiohttp.ClientTimeout(total=total_timeout, sock_connect=sock_connect, sock_read=35.0)
+    total = 0
+    expected_total = max(0, int(expected_size or 0))
+    resolved_dest = str(dest_path) if dest_path else ""
+    tmp_path = f"{resolved_dest}.part" if resolved_dest else ""
+    last_err: Optional[Exception] = None
+    saw_transfer_error = False
+
+    try:
+        for attempt in range(max_attempts):
+            req_headers = dict(req_base)
+            if total > 0:
+                req_headers["Range"] = f"bytes={total}-"
+            saw_transfer_error = False
+            bytes_before = total
+            try:
+                async with session.get(url, headers=req_headers, timeout=dl_timeout, allow_redirects=True) as resp:
+                    if resp.status not in (200, 206):
+                        if attempt == 0 or total == 0:
+                            last_err = RuntimeError(f"HTTP {resp.status}")
+                            return None
+                        break
+                    ctype = (resp.headers.get("Content-Type") or "").lower()
+                    if "mpegurl" in ctype or "text/html" in ctype or "application/json" in ctype:
+                        raise ValueError(f"Non-binary stream Content-Type: {ctype}")
+
+                    if not resolved_dest and resolve_dest_from_ctype:
+                        resolved_dest = str(resolve_dest_from_ctype(ctype))
+                        tmp_path = f"{resolved_dest}.part"
+                    if not resolved_dest:
+                        raise ValueError("Destination path not resolved")
+
+                    hdr_total, has_auth_total = _parse_expected_response_bytes(resp.headers, expected_total)
+                    if resp.status == 200 and total > 0:
+                        # Server ignored Range and restarted from byte 0
+                        total = 0
+                        expected_total = hdr_total
+                    elif has_auth_total and hdr_total > expected_total:
+                        expected_total = hdr_total
+                    elif expected_total <= 0 and hdr_total > 0:
+                        expected_total = hdr_total
+
+                    if max_bytes and expected_total > max_bytes:
+                        return None
+
+                    parent = os.path.dirname(os.path.abspath(resolved_dest))
+                    if parent:
+                        os.makedirs(parent, exist_ok=True)
+                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
+                    with open(tmp_path, mode) as fp:
+                        async for chunk in resp.content.iter_chunked(chunk_size):
+                            if not chunk:
+                                continue
+                            total += len(chunk)
+                            if max_bytes and total > max_bytes:
+                                return None
+                            fp.write(chunk)
+            except ValueError:
+                raise
+            except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+                last_err = err
+                saw_transfer_error = True
+                LOGGER(__name__).debug(
+                    f"[DL-RESUME] Transfer interrupted at {total}/{expected_total}B ({err}); attempt {attempt + 1}/{max_attempts}"
+                )
+                if total == 0 and attempt >= 1:
+                    break
+                if total > bytes_before:
+                    await asyncio.sleep(0.15)
+                    continue
+                if attempt >= 2 and total == bytes_before:
+                    break
+                await asyncio.sleep(0.25)
+                continue
+
+            if expected_total > 0:
+                if total >= expected_total:
+                    break
+                # Continue looping via Range: bytes={total}- while making forward progress (or one retry)
+                if total == bytes_before and attempt >= 1:
+                    break
+            elif not saw_transfer_error:
+                break
+
+        if expected_total > 0 and total < expected_total:
+            LOGGER(__name__).warning(
+                f"[DL-RESUME] Incomplete download discarded ({total}/{expected_total}B): {last_err or 'short EOF'}"
+            )
+            return None
+
+        if not tmp_path or not resolved_dest or not os.path.isfile(tmp_path):
+            return None
+        if total < min_bytes or os.path.getsize(tmp_path) < min_bytes:
+            return None
+        if not await is_media_complete(tmp_path, expected_dur_sec):
+            return None
+        os.replace(tmp_path, resolved_dest)
+        return resolved_dest
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
 def is_valid_video_file(path: str, require_audio: bool = False) -> bool:
     """Return True iff *path* is a non-trivial media file containing a video stream."""
     if not path or not os.path.isfile(path):
@@ -197,12 +428,12 @@ def file_exists(video_id: str) -> Optional[str]:
     for ext in ("m4a", "mp3", "opus", "ogg", "flac", "webm"):
         # Standard clean filename (current format)
         path = f"{_DOWNLOAD_DIR}/{video_id}.{ext}"
-        if os.path.exists(path) and os.path.getsize(path) > 0:
+        if is_valid_audio_file_head(path):
             return path
         # Legacy timestamped filename (vid_ts.ext) — kept for backward compat
         matches = [
             p for p in _glob.glob(f"{_DOWNLOAD_DIR}/{video_id}_*.{ext}")
-            if os.path.getsize(p) > 0
+            if is_valid_audio_file_head(p)
         ]
         if matches:
             return max(matches, key=os.path.getmtime)
@@ -267,75 +498,49 @@ async def _convert_webm_to_m4a(src: str, vid: str) -> Optional[str]:
     return None
 
 
-async def download_from_cdn_url(vid: str, stream_url: str, ext: str, headers: dict = None) -> Optional[str]:
-    """Download complete audio from a CDN URL to local disk with Content-Length & Range-resume guard."""
+async def download_from_cdn_url(
+    vid: str,
+    stream_url: str,
+    ext: str,
+    headers: dict = None,
+    expected_dur_sec: float = 0.0,
+) -> Optional[str]:
+    """Download complete audio from a CDN URL to local disk with Range-resume and duration guard."""
     out_path = f"{_DOWNLOAD_DIR}/{vid}.{ext}"
-    if os.path.exists(out_path) and os.path.getsize(out_path) > 8192:
+    if is_valid_audio_file_head(out_path) and os.path.getsize(out_path) > 8192:
         return out_path
-    tmp_path = out_path + ".tmp"
     try:
-        if headers is None:
-            headers = get_cdn_headers()
-        timeout = aiohttp.ClientTimeout(total=90, connect=10)
-        total = 0
-        expected_total = 0
-        sess = await _get_session()
-        if True:
-            for attempt in range(3):
-                req_headers = dict(headers)
-                if total > 0:
-                    req_headers["Range"] = f"bytes={total}-"
-                async with sess.get(stream_url, headers=req_headers, timeout=timeout) as resp:
-                    if resp.status not in (200, 206):
-                        if attempt == 0:
-                            LOGGER(__name__).warning(f"[CDN] Bad status {resp.status} for {vid}")
-                            return None
-                        break
-                    if attempt == 0:
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-                    elif resp.status == 200 and total > 0:
-                        # Server ignored Range and restarted from byte 0
-                        total = 0
-                        try:
-                            expected_total = int(resp.headers.get("Content-Length") or 0)
-                        except (TypeError, ValueError):
-                            expected_total = 0
-                    mode = "ab" if (total > 0 and resp.status == 206) else "wb"
-                    async with aiofiles.open(tmp_path, mode) as f:
-                        async for chunk in resp.content.iter_chunked(CHUNK_SIZE):
-                            if chunk:
-                                await f.write(chunk)
-                                total += len(chunk)
-                if expected_total <= 0 or total >= expected_total:
-                    break
-                LOGGER(__name__).warning(
-                    f"[CDN] Truncated transfer for {vid} ({total}/{expected_total}B), resuming ({attempt + 1}/2)"
-                )
-
-        if expected_total > 0 and total < expected_total:
-            LOGGER(__name__).warning(
-                f"[CDN] Incomplete audio discarded for {vid} ({total}/{expected_total}B)"
-            )
-            return None
-
-        if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 4096:
-            os.replace(tmp_path, out_path)
-            if ext == "webm":
-                converted = await _convert_webm_to_m4a(out_path, vid)
-                if converted:
-                    return converted
-            return out_path
-    except Exception as e:
-        LOGGER(__name__).warning(f"[CDN] Download failed for {vid}: {e}")
-    finally:
-        if os.path.exists(tmp_path):
+        if not expected_dur_sec:
             try:
-                os.remove(tmp_path)
+                from KHUSHI.utils.stream_hints import get_stream_hint
+                hint = get_stream_hint(stream_url)
+                if hint:
+                    expected_dur_sec = float(hint.get("duration_sec") or 0.0)
             except Exception:
                 pass
+        if headers is None:
+            headers = get_cdn_headers() if "googlevideo.com" in stream_url else {"User-Agent": "Mozilla/5.0"}
+        sess = await _get_session()
+        done_path = await download_url_resumable(
+            sess,
+            stream_url,
+            out_path,
+            headers=headers,
+            expected_dur_sec=expected_dur_sec,
+            max_attempts=6,
+            total_timeout=120.0,
+            sock_connect=10.0,
+            min_bytes=4097,
+        )
+        if not done_path:
+            return None
+        if ext == "webm":
+            converted = await _convert_webm_to_m4a(done_path, vid)
+            if converted:
+                return converted
+        return done_path
+    except Exception as e:
+        LOGGER(__name__).warning(f"[CDN] Download failed for {vid}: {e}")
     return None
 
 
@@ -754,7 +959,7 @@ async def _trigger_bg_cache(vid: str) -> None:
     _bg_download_tasks[vid] = task
 
 
-async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
+async def fast_get_stream(vid: str, *, video: bool = False, refresh: bool = False) -> Optional[str]:
     """
     Return a file path or CDN URL for the given YouTube video ID as fast as possible.
 
@@ -787,7 +992,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             return cached
 
     # ── 2. In-process URL cache FIRST (0 ms) ──────────────────────────────────
-    if not video:
+    if not video and not refresh:
         hit = _get_cached_cdn_url(vid)
         if hit:
             cdn_url, _ext = hit
@@ -846,7 +1051,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
     # calls it simultaneously, they share the same in-flight task instead of running
     # two independent extractions. This eliminates the duplicate SmartYTDL race and
     # shaves 1-3 seconds off first-play latency on cache miss.
-    inflight_key = f"v:{vid}" if video else vid
+    inflight_key = f"{'r:' if refresh else ''}{'v:' if video else ''}{vid}"
     existing = _fgs_inflight.get(inflight_key)
     if existing and not existing.done():
         LOGGER(__name__).info(f"[FAST] Sharing in-flight extraction for {vid}")
@@ -896,7 +1101,7 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
                 return None
             media_type = "video" if video else "audio"
             try:
-                stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True)
+                stream_url = await cf.get_stream_url(vid, media_type=media_type, prefer_proxy=True, refresh=refresh)
                 if stream_url:
                     ext = "mp4" if video else "m4a"
                     if not video:
