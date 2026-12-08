@@ -280,7 +280,25 @@ def _to_bot_api_article(
     return payload
 
 
-def _guide_styled_kb() -> InlineKeyboardMarkup:
+def _guide_styled_kb(bot_username: str = "", *, channel_safe: bool = False) -> InlineKeyboardMarkup:
+    uname = (bot_username or getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
+    if channel_safe:
+        return InlineKeyboardMarkup([
+            [
+                StyledBtn(
+                    "ᴏᴘᴇɴ ʙᴏᴛ",
+                    url=f"https://t.me/{uname}",
+                    style="primary",
+                    icon_custom_emoji_id=str(ICONS["music"]),
+                ),
+                StyledBtn(
+                    "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
+                    url=f"https://t.me/{uname}?startgroup=true",
+                    style="success",
+                    icon_custom_emoji_id=str(ICONS["zap"]),
+                ),
+            ],
+        ])
     return InlineKeyboardMarkup([
         [
             StyledBtn(
@@ -313,7 +331,7 @@ def _guide_styled_kb() -> InlineKeyboardMarkup:
     ])
 
 
-def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArticle]:
+def _build_default_results(bot_username: str = "", *, is_channel: bool = False) -> List[InlineQueryResultArticle]:
     """Build fresh quick-control inline items & mode tips using verified bot custom emojis."""
     live_pfp = get_live_bot_pfp_url()
     uname = (bot_username or getattr(app, "username", None) or "BilliMusicRobot").lstrip("@")
@@ -330,7 +348,7 @@ def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArti
         f'<blockquote expandable><i><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
         f'<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></i></blockquote>'
     )
-    _remember_card_meta("guide_modes", {"raw_text": modes_text, "bot_username": uname, "thumb": None})
+    _remember_card_meta("guide_modes", {"raw_text": modes_text, "bot_username": uname, "thumb": None, "is_channel": is_channel})
     results: List[InlineQueryResultArticle] = [
         InlineQueryResultArticle(
             id="guide_modes",
@@ -342,7 +360,7 @@ def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArti
                 parse_mode=enums.ParseMode.HTML,
                 disable_web_page_preview=True,
             ),
-            reply_markup=_guide_styled_kb(),
+            reply_markup=_guide_styled_kb(uname, channel_safe=is_channel),
         ),
     ]
     items = [
@@ -408,8 +426,23 @@ def _card_rich_text(
     return raw_card
 
 
-def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMarkup:
+def _card_styled_kb(vid: str, link: str, bot_username: str, *, channel_safe: bool = False) -> InlineKeyboardMarkup:
     uname = (bot_username or "BilliMusicRobot").lstrip("@")
+    third_btn = (
+        StyledBtn(
+            "ᴛʀᴀᴄᴋ ɪɴꜰᴏ",
+            url=f"https://t.me/{uname}?start=info_{vid}",
+            style="default",
+            icon_custom_emoji_id=str(ICONS["sparkle"]),
+        )
+        if channel_safe
+        else StyledBtn(
+            "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
+            switch_inline_query_current_chat="",
+            style="default",
+            icon_custom_emoji_id=str(ICONS["sparkle"]),
+        )
+    )
     return InlineKeyboardMarkup([
         [
             StyledBtn(
@@ -426,12 +459,7 @@ def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMar
             ),
         ],
         [
-            StyledBtn(
-                "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
-                switch_inline_query_current_chat="",
-                style="default",
-                icon_custom_emoji_id=str(ICONS["sparkle"]),
-            ),
+            third_btn,
             StyledBtn(
                 "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                 url=f"https://t.me/{uname}?startgroup=true",
@@ -442,15 +470,20 @@ def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMar
     ])
 
 
-def _card_plain_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMarkup:
+def _card_plain_kb(vid: str, link: str, bot_username: str, *, channel_safe: bool = False) -> InlineKeyboardMarkup:
     uname = (bot_username or "BilliMusicRobot").lstrip("@")
+    third_btn = (
+        InlineKeyboardButton("✨ ᴛʀᴀᴄᴋ ɪɴꜰᴏ", url=f"https://t.me/{uname}?start=info_{vid}")
+        if channel_safe
+        else InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="")
+    )
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton("⬇ ᴅᴏᴡɴʟᴏᴀᴅ", url=f"https://t.me/{uname}?start=dl_{vid}"),
             InlineKeyboardButton("🎵 ʏᴏᴜᴛᴜʙᴇ", url=link),
         ],
         [
-            InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat=""),
+            third_btn,
             InlineKeyboardButton("➕ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ", url=f"https://t.me/{uname}?startgroup=true"),
         ],
     ])
@@ -462,6 +495,7 @@ def _build_track_card(
     idx: int,
     *,
     tier: str = "rich",
+    channel_safe: bool = False,
 ) -> InlineQueryResultArticle:
     vid = str(item.get("id") or "").strip()
     title = str(item.get("title") or "Unknown Track").strip()
@@ -503,8 +537,8 @@ def _build_track_card(
         )
 
     rich_card_text = _card_rich_text(title, channel, duration, vid, link, bot_username=bot_username)
-    plain_kb = _card_plain_kb(vid, link, bot_username)
-    styled_kb = _card_styled_kb(vid, link, bot_username)
+    plain_kb = _card_plain_kb(vid, link, bot_username, channel_safe=channel_safe)
+    styled_kb = _card_styled_kb(vid, link, bot_username, channel_safe=channel_safe)
 
     meta_payload = {
         "title": title,
@@ -514,6 +548,7 @@ def _build_track_card(
         "link": link,
         "thumb": thumb,
         "bot_username": bot_username,
+        "is_channel": channel_safe,
     }
 
     if tier == "rich_preview_plain_kb":
@@ -737,7 +772,7 @@ def _compose_results(
             results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Audio / Video", i, tier=tier))
     elif mode == "card":
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_track_card(item, bot_username, i, tier=tier))
+            results.append(_build_track_card(item, bot_username, i, tier=tier, channel_safe=(chat_type == enums.ChatType.CHANNEL)))
     elif chat_type in (enums.ChatType.GROUP, enums.ChatType.SUPERGROUP):
         top = tracks[0]
         results.append(_build_command_result(top, "/play", "▶ Pʟᴀʏ:", "🎵 Play Audio in VC", 0, tier=tier))
@@ -752,8 +787,9 @@ def _compose_results(
         for i, item in enumerate(tracks[1:8], start=2):
             results.append(_build_command_result(item, "/song", "⬇ Dᴏᴡɴʟᴏᴀᴅ:", "⬇ Download Song in DM", i, tier=tier))
     else:
+        is_channel = chat_type == enums.ChatType.CHANNEL
         for i, item in enumerate(tracks[:10]):
-            results.append(_build_track_card(item, bot_username, i, tier=tier))
+            results.append(_build_track_card(item, bot_username, i, tier=tier, channel_safe=is_channel))
     return results
 
 
@@ -837,8 +873,10 @@ async def inline_query_handler(client, inline_query: InlineQuery):
         getattr(from_user, "id", None),
     )
 
+    is_channel = chat_type == enums.ChatType.CHANNEL
+
     if not raw_text:
-        defaults = _build_default_results(bot_username)
+        defaults = _build_default_results(bot_username, is_channel=is_channel)
         if await _send_inline_answer(
             client, inline_query.id, defaults, cache_time=0, tier="default", use_bot_api=True, allow_mtproto=False
         ):
@@ -856,6 +894,15 @@ async def inline_query_handler(client, inline_query: InlineQuery):
 
     if not tracks:
         live_pfp = get_live_bot_pfp_url()
+        empty_kb = InlineKeyboardMarkup([[
+            StyledBtn(
+                "ᴏᴘᴇɴ ʙᴏᴛ" if is_channel else "ᴛʀʏ ᴀɢᴀɪɴ",
+                url=f"https://t.me/{bot_username.lstrip('@')}" if is_channel else None,
+                switch_inline_query_current_chat=None if is_channel else "",
+                style="primary",
+                icon_custom_emoji_id=str(ICONS["sparkle"]),
+            )
+        ]])
         empty_result = [
             InlineQueryResultArticle(
                 id="empty_0",
@@ -867,14 +914,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
                     parse_mode=enums.ParseMode.HTML,
                     disable_web_page_preview=True,
                 ),
-                reply_markup=InlineKeyboardMarkup([[
-                    StyledBtn(
-                        "ᴛʀʏ ᴀɢᴀɪɴ",
-                        switch_inline_query_current_chat="",
-                        style="primary",
-                        icon_custom_emoji_id=str(ICONS["sparkle"]),
-                    )
-                ]]),
+                reply_markup=empty_kb,
             )
         ]
         await _send_inline_answer(
@@ -950,10 +990,16 @@ async def chosen_inline_handler(client, chosen_inline_result):
         return
 
     await asyncio.sleep(0.15)
+    is_ch = bool(meta.get("is_channel"))
     if "raw_text" in meta:
         rich_card_text = str(meta["raw_text"]) + "\u2060"
-        styled_kb = _guide_styled_kb()
-        plain_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="")]])
+        markup_attempts = [
+            (_guide_styled_kb(meta["bot_username"], channel_safe=True), None)
+        ] if is_ch else [
+            (_guide_styled_kb(meta["bot_username"], channel_safe=False), None),
+            (_guide_styled_kb(meta["bot_username"], channel_safe=True), None),
+            (InlineKeyboardMarkup([[InlineKeyboardButton("🎵 ᴏᴘᴇɴ ʙᴏᴛ", url=f"https://t.me/{meta['bot_username']}")]]), None),
+        ]
     else:
         rich_card_text = (
             _card_rich_text(
@@ -966,8 +1012,21 @@ async def chosen_inline_handler(client, chosen_inline_result):
             )
             + "\u2060"
         )
-        styled_kb = _card_styled_kb(meta["vid"], meta["link"], meta["bot_username"])
-        plain_kb = _card_plain_kb(meta["vid"], meta["link"], meta["bot_username"])
+        ch_styled = _card_styled_kb(meta["vid"], meta["link"], meta["bot_username"], channel_safe=True)
+        ch_plain = _card_plain_kb(meta["vid"], meta["link"], meta["bot_username"], channel_safe=True)
+        if is_ch:
+            markup_attempts = [
+                (ch_styled, meta.get("thumb")),
+                (ch_plain, meta.get("thumb")),
+                (ch_plain, None),
+            ]
+        else:
+            markup_attempts = [
+                (_card_styled_kb(meta["vid"], meta["link"], meta["bot_username"]), meta.get("thumb")),
+                (ch_styled, meta.get("thumb")),
+                (_card_plain_kb(meta["vid"], meta["link"], meta["bot_username"]), None),
+                (ch_plain, None),
+            ]
 
     try:
         from KHUSHI.utils.draft_stream import edit_inline_bot_api_message
@@ -976,7 +1035,7 @@ async def chosen_inline_handler(client, chosen_inline_result):
             if delay > 0:
                 await asyncio.sleep(delay)
             retry_invalid = False
-            for markup_try, preview_url in ((styled_kb, meta.get("thumb")), (plain_kb, None)):
+            for markup_try, preview_url in markup_attempts:
                 ok, err_msg = await edit_inline_bot_api_message(
                     imid,
                     rich_card_text,
