@@ -941,6 +941,13 @@ async def fast_get_stream(vid: str, *, video: bool = False) -> Optional[str]:
             if cached_vid:
                 return cached_vid
             link_full = f"https://www.youtube.com/watch?v={vid}"
+            try:
+                from KHUSHI.platforms.Youtube import _direct_video_fallback
+                fb_url = await _direct_video_fallback(link_full)
+                if fb_url:
+                    return fb_url
+            except Exception:
+                pass
             path = await yt_dlp_download(link_full, type="video")
             return path
 

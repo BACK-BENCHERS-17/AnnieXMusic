@@ -13,7 +13,7 @@ from youtubesearchpython.__future__ import VideosSearch
 
 from KHUSHI.core.dir import DOWNLOAD_DIR
 from KHUSHI.logger_setup import LOGGER
-from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient
+from KHUSHI.utils.cf_yt_client import CloudflareYouTubeClient, get_shared_http_session
 from KHUSHI.utils.downloader import (
     _cache_cdn_url,
     extract_video_id,
@@ -85,6 +85,79 @@ def _warm_stream_payload(payload: Optional[Dict]) -> None:
 def invalidate_video_cache(vid: str) -> None:
     if vid:
         _video_url_cache.pop(vid, None)
+
+
+async def _fetch_oembed_meta(video_id: str) -> Optional[Dict]:
+    """Fast metadata-only fallback via YouTube oEmbed when player extraction is unavailable."""
+    if not video_id:
+        return None
+    try:
+        session = await get_shared_http_session()
+        watch_url = f"https://www.youtube.com/watch?v={video_id}"
+        async with session.get(
+            "https://www.youtube.com/oembed",
+            params={"url": watch_url, "format": "json"},
+            timeout=3.5,
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+            title = (data or {}).get("title")
+            if not title:
+                return None
+            return {
+                "id": video_id,
+                "title": title,
+                "duration": "0:00",
+                "duration_sec": 0,
+                "thumb": (data.get("thumbnail_url") or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg").split("?")[0],
+            }
+    except Exception:
+        return None
+
+
+async def _direct_video_fallback(link: str) -> Optional[str]:
+    """Resolve a playable MP4 URL directly from the bot host when Worker/yt-dlp cannot extract video."""
+    vid = extract_video_id(link)
+    watch_url = f"https://www.youtube.com/watch?v={vid}" if vid else link
+    if not watch_url.startswith("http"):
+        return None
+    from urllib.parse import quote as _q
+
+    endpoints = [
+        f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(watch_url, safe='')}",
+        f"https://apis.davidcyriltech.my.id/download/ytmp4?url={_q(watch_url, safe='')}&quality=360",
+    ]
+    try:
+        session = await get_shared_http_session()
+    except Exception:
+        return None
+
+    for endpoint in endpoints:
+        try:
+            async with session.get(
+                endpoint,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                timeout=9.0,
+            ) as resp:
+                if resp.status != 200:
+                    continue
+                payload = await resp.json(content_type=None)
+            res_obj = (payload or {}).get("result") or {}
+            dl_url = res_obj.get("download_url") or res_obj.get("url")
+            if not (payload or {}).get("success") or not dl_url:
+                continue
+            async with session.get(
+                dl_url,
+                headers={"Range": "bytes=0-511", "User-Agent": "Mozilla/5.0"},
+                timeout=4.5,
+            ) as probe:
+                ctype = (probe.headers.get("Content-Type") or "").lower()
+                if probe.status in (200, 206) and "text/html" not in ctype and "application/json" not in ctype:
+                    return dl_url
+        except Exception:
+            continue
+    return None
 
 
 def _resolve_cookie_file() -> Optional[str]:
@@ -267,6 +340,11 @@ async def cached_youtube_search(query: str, *, resolve_media: Optional[str] = No
                 result = await cf_client.search(query, limit=5)
         except Exception as err:
             LOGGER(__name__).warning(f"CF Worker search failed, falling back: {err}")
+        if not result:
+            try:
+                result = await cf_client.search(query, limit=5)
+            except Exception:
+                result = []
 
     if not result and is_api_available():
         try:
@@ -421,7 +499,6 @@ class YouTubeAPI:
         except Exception:
             return False
 
-    @capture_internal_err
     async def details(
         self,
         link: str,
@@ -457,19 +534,33 @@ class YouTubeAPI:
             except Exception as err:
                 LOGGER(__name__).debug(f"CF Worker details skipped: {err}")
 
+        vid = extract_video_id(prepared) if prepared.startswith("http") else None
+        if vid and cf_client.is_configured:
+            try:
+                id_results = await cf_client.search(vid, limit=3)
+                matched = next((r for r in id_results if r.get("id") == vid), id_results[0] if id_results else None)
+                if matched and matched.get("title"):
+                    dt, ds = _format_duration_str(matched.get("duration_sec") or matched.get("duration"))
+                    thumb = (matched.get("thumb") or matched.get("thumbnail") or "").split("?")[0]
+                    return matched.get("title", ""), dt, ds, thumb, matched.get("id", vid)
+            except Exception:
+                pass
+
         if is_api_available():
             try:
-                vid = extract_video_id(prepared)
-                if vid:
-                    api_info = await yt_api_video_details(vid)
+                api_vid = vid or extract_video_id(prepared)
+                if api_vid:
+                    api_info = await yt_api_video_details(api_vid)
                     if api_info:
                         dt, ds = _format_duration_str(api_info.get("duration_sec") or api_info.get("duration"))
                         thumb = (api_info.get("thumb") or "").split("?")[0]
-                        return api_info.get("title", ""), dt, ds, thumb, api_info.get("id", vid)
+                        return api_info.get("title", ""), dt, ds, thumb, api_info.get("id", api_vid)
             except Exception:
                 pass
 
         info = await self._fetch_video_info(prepared)
+        if not info and vid:
+            info = await _fetch_oembed_meta(vid)
         if not info:
             LOGGER(__name__).warning(f"YouTube metadata lookup returned no result for: {prepared[:160]}")
             raise ValueError("Video not found")
@@ -477,7 +568,7 @@ class YouTubeAPI:
         thumb = (
             info.get("thumb") or info.get("thumbnail") or info.get("thumbnails", [{}])[0].get("url", "")
         ).split("?")[0]
-        return info.get("title", ""), dt, ds, thumb, info.get("id", "")
+        return info.get("title", ""), dt, ds, thumb, info.get("id", vid or "")
 
     @capture_internal_err
     async def title(self, link: str, videoid: Union[str, bool, None] = None) -> str:
@@ -511,6 +602,10 @@ class YouTubeAPI:
                     return 1, stream_url
             except Exception as err:
                 LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
+
+        fb_url = await _direct_video_fallback(prepared)
+        if fb_url:
+            return 1, fb_url
 
         info = await _extract_info(
             prepared,
@@ -735,6 +830,11 @@ class YouTubeAPI:
                         return stream_url, False
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
+            fb_url = await _direct_video_fallback(link)
+            if fb_url:
+                if vid:
+                    _video_url_cache[vid] = (fb_url, time.time() + 1800)
+                return fb_url, False
             p = await yt_dlp_download(link, type="video")
             return (p, True) if p else (None, None)
 
