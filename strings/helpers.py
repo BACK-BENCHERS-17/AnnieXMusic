@@ -42,14 +42,11 @@ HELP_1 = _HELP_HEADER + f"""
 <b>• /playforce</b> <code>[song]</code>
   ↳ ꜰᴏʀᴄᴇ ᴘʟᴀʏ, sᴋɪᴘs ǫᴜᴇᴜᴇ
 
-<b>• /card</b> <code>[song name / link]</code>
-  ↳ sᴇɴᴅ ʀɪᴄʜ sᴏɴɢ ᴄᴀʀᴅ (ɪɴʟɪɴᴇ: <code>@bot card [song]</code>)
-
 <b>• /play</b> <code>[YouTube live / radio URL]</code>
   ↳ sᴛʀᴇᴀᴍ ʟɪᴠᴇ / ᴍ3ᴜ8 / ʀᴀᴅɪᴏ
 </blockquote>
 
-<blockquote>{_DOT} <b>ɪɴʟɪɴᴇ ᴍᴏᴅᴇ :</b> <code>@bot card</code> · <code>@bot play</code> · <code>@bot vplay</code> · <code>@bot song</code></blockquote>
+<blockquote>{_DOT} <b>ɪɴʟɪɴᴇ ᴍᴏᴅᴇ :</b> <code>@bot [song]</code> · <code>@bot play</code> · <code>@bot vplay</code> · <code>@bot song</code></blockquote>
 """ + _HELP_FOOTER
 
 HELP_2 = _HELP_HEADER + f"""
@@ -105,9 +102,6 @@ HELP_5 = _HELP_HEADER + f"""
 
 <b>• /dl</b> <code>[name or URL]</code>
    ↳ sᴀᴍᴇ ᴀs /sᴏɴɢ (sʜᴏʀᴛ ᴀʟɪᴀs)
-
-<b>• /card</b> <code>[name or URL]</code>
-   ↳ sᴇɴᴅ ʀɪᴄʜ sᴏɴɢ ᴄᴀʀᴅ (ᴏʀ ɪɴʟɪɴᴇ <code>@bot card [song]</code>)
 </blockquote>
 
 <blockquote>{_DOT} <b>ǫᴜᴀʟɪᴛɪᴇs:</b>

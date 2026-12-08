@@ -281,44 +281,40 @@ def _to_bot_api_article(
 
 
 def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArticle]:
-    """Build fresh quick-control inline items + card discovery tips using the bot's live PFP."""
+    """Build fresh quick-control inline items & mode tips using verified bot custom emojis."""
     live_pfp = get_live_bot_pfp_url()
     uname = (bot_username or getattr(app, "username", None) or "BilliMusicRobot").lstrip("@")
+    modes_text = (
+        f'<blockquote>{helpers.BILLI_LOGO}</blockquote>\n'
+        f'<b><emoji id="6095843123252957701">⚡️</emoji> <u>ɪɴʟɪɴᴇ ᴄᴏᴍᴍᴀɴᴅꜱ</u></b>\n\n'
+        f'<blockquote><i>'
+        f'<emoji id="5463107823946717464">🎵</emoji> <code>@{html.escape(uname)} [song]</code> — ꜱᴇᴀʀᴄʜ &amp; ꜱᴇɴᴅ ᴄᴀʀᴅ\n'
+        f'<emoji id="4956222745814762495">❤️‍🔥</emoji> <code>@{html.escape(uname)} play [song]</code> — ᴘʟᴀʏ ᴀᴜᴅɪᴏ ɪɴ ᴠᴄ\n'
+        f'<emoji id="5375464961822695044">🎬</emoji> <code>@{html.escape(uname)} vplay [song]</code> — ᴘʟᴀʏ ᴠɪᴅᴇᴏ ɪɴ ᴠᴄ\n'
+        f'<emoji id="5042334757040423886">⚡️</emoji> <code>@{html.escape(uname)} song [song]</code> — ᴅᴏᴡɴʟᴏᴀᴅ ɪɴ ᴅᴍ\n'
+        f'{_CARD_SPACER}</i></blockquote>'
+    )
+    _remember_card_meta("guide_modes", {"raw_text": modes_text, "bot_username": uname, "thumb": None})
     results: List[InlineQueryResultArticle] = [
         InlineQueryResultArticle(
-            id="guide_card",
-            title=f"🃏 Cᴀʀᴅ: @{uname} card [song]",
-            description="Sᴇɴᴅ ᴀ ʀɪᴄʜ sᴏɴɢ ᴄᴀʀᴅ (ᴏʀ ᴜsᴇ /card [song] ɪɴ ᴄʜᴀᴛ)",
-            thumb_url=live_pfp or None,
-            input_message_content=InputTextMessageContent(
-                f'<b><emoji id="5188621441926438751">🎵</emoji> <u>ʀɪᴄʜ ꜱᴏɴɢ ᴄᴀʀᴅ</u></b>\n\n'
-                f'<blockquote><i><emoji id="5472164874886846699">✨</emoji> <b>ɪɴʟɪɴᴇ :</b> <code>@{html.escape(uname)} card kesariya</code>\n\n'
-                f'<emoji id="5431449001532594346">⚡️</emoji> <b>ɪɴ ᴄʜᴀᴛ :</b> <code>/card kesariya</code>\n'
-                f'{_CARD_SPACER}</i></blockquote>',
-                parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True,
-            ),
-            reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="card ")]]
-            ),
-        ),
-        InlineQueryResultArticle(
             id="guide_modes",
-            title="✨ Mᴏᴅᴇs: card · play · vplay · song",
-            description=f"@{uname} card [song] | play [song] | vplay [song] | song [song]",
+            title="✨ Iɴʟɪɴᴇ Mᴏᴅᴇs: [song] · play · vplay · song",
+            description=f"@{uname} [song] | play [song] | vplay [song] | song [song]",
             thumb_url=live_pfp or None,
             input_message_content=InputTextMessageContent(
-                f'<b><emoji id="5431449001532594346">⚡️</emoji> <u>ɪɴʟɪɴᴇ ᴄᴏᴍᴍᴀɴᴅꜱ</u></b>\n\n'
-                f'<blockquote><i><emoji id="5471952986970267163">💎</emoji> <code>@{html.escape(uname)} card [song]</code> — ʀɪᴄʜ ᴛʀᴀᴄᴋ ᴄᴀʀᴅ\n'
-                f'<emoji id="5188621441926438751">🎵</emoji> <code>@{html.escape(uname)} play [song]</code> — ᴘʟᴀʏ ᴀᴜᴅɪᴏ ɪɴ ᴠᴄ\n'
-                f'<emoji id="5375464961822695044">🎬</emoji> <code>@{html.escape(uname)} vplay [song]</code> — ᴘʟᴀʏ ᴠɪᴅᴇᴏ ɪɴ ᴠᴄ\n'
-                f'<emoji id="5420315771991497307">🔥</emoji> <code>@{html.escape(uname)} song [song]</code> — ᴅᴏᴡɴʟᴏᴀᴅ ɪɴ ᴅᴍ\n'
-                f'{_CARD_SPACER}</i></blockquote>',
+                modes_text,
                 parse_mode=enums.ParseMode.HTML,
                 disable_web_page_preview=True,
             ),
             reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="")]]
+                [[
+                    StyledBtn(
+                        "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
+                        switch_inline_query_current_chat="",
+                        style="primary",
+                        icon_custom_emoji_id=str(ICONS["music"]),
+                    )
+                ]]
             ),
         ),
     ]
@@ -355,22 +351,23 @@ def _card_rich_text(
     *,
     bot_username: str = "BilliMusicRobot",
 ) -> str:
-    """Build track info card using verified official RestrictedEmoji IDs & full-width spacer."""
+    """Build track info card using the bot's verified custom emoji IDs & full-width spacer."""
     safe_title = html.escape(title[:120])
     safe_channel = html.escape(channel[:64])
     safe_duration = html.escape(duration)
     safe_link = html.escape(link, quote=True)
     uname = (bot_username or getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
     raw_card = (
-        f'<b><emoji id="5188621441926438751">🎵</emoji> <u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n\n'
+        f"<blockquote>{helpers.BILLI_LOGO}</blockquote>\n"
+        f'<b><emoji id="5463107823946717464">🎵</emoji> <u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n\n'
         f"<blockquote>"
-        f'<emoji id="5420315771991497307">🔥</emoji> <a href="{safe_link}"><b>{safe_title}</b></a>\n\n'
-        f'<emoji id="5373330964372004748">📺</emoji> <b>ᴄʜᴀɴɴᴇʟ :</b> <i>{safe_channel}</i>\n'
-        f'<emoji id="5451732530048802485">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code>\n'
-        f'<emoji id="5431449001532594346">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b> <code>{html.escape(vid)}</code>\n'
+        f'<emoji id="4956222745814762495">❤️‍🔥</emoji> <a href="{safe_link}"><b>{safe_title}</b></a>\n\n'
+        f'<emoji id="5375464961822695044">🎬</emoji> <b>ᴄʜᴀɴɴᴇʟ :</b> <i>{safe_channel}</i>\n'
+        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code>\n'
+        f'<emoji id="6095843123252957701">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b> <code>{html.escape(vid)}</code>\n'
         f"{_CARD_SPACER}"
         f"</blockquote>\n\n"
-        f'<blockquote expandable><i><emoji id="5467406098367521267">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
+        f'<blockquote expandable><i><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
         f'<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></i></blockquote>'
     )
     try:
@@ -391,13 +388,13 @@ def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMar
                 "ᴅᴏᴡɴʟᴏᴀᴅ",
                 url=f"https://t.me/{uname}?start=dl_{vid}",
                 style="primary",
-                icon_custom_emoji_id="5258336354642697821",
+                icon_custom_emoji_id=str(ICONS["music"]),
             ),
             StyledBtn(
                 "ʏᴏᴜᴛᴜʙᴇ",
                 url=link,
                 style="danger",
-                icon_custom_emoji_id="5375464961822695044",
+                icon_custom_emoji_id=str(ICONS["video"]),
             ),
         ],
         [
@@ -405,13 +402,13 @@ def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMar
                 "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
                 switch_inline_query_current_chat="",
                 style="default",
-                icon_custom_emoji_id="5260341314095947411",
+                icon_custom_emoji_id=str(ICONS["queue"]),
             ),
             StyledBtn(
                 "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                 url=f"https://t.me/{uname}?startgroup=true",
                 style="success",
-                icon_custom_emoji_id="5877219383691972108",
+                icon_custom_emoji_id=str(ICONS["zap"]),
             ),
         ],
     ])
@@ -815,11 +812,11 @@ async def inline_query_handler(client, inline_query: InlineQuery):
     if not raw_text:
         defaults = _build_default_results(bot_username)
         if await _send_inline_answer(
-            client, inline_query.id, defaults, cache_time=0, tier="default", use_bot_api=False, allow_mtproto=True
+            client, inline_query.id, defaults, cache_time=0, tier="default", use_bot_api=True, allow_mtproto=False
         ):
             return
         await _send_inline_answer(
-            client, inline_query.id, defaults, cache_time=0, tier="default", use_bot_api=True, allow_mtproto=False
+            client, inline_query.id, defaults, cache_time=0, tier="default", use_bot_api=False, allow_mtproto=True
         )
         return
 
@@ -851,12 +848,12 @@ async def inline_query_handler(client, inline_query: InlineQuery):
 
     global _BEST_INLINE_TIER
     _base_plan = [
-        ("rich_mtproto", False, False, True),
-        ("rich_mtproto_plain_kb", False, False, True),
-        ("rich_entities", True, False, False),
         ("rich", True, False, False),
+        ("rich_entities", True, False, False),
         ("rich_preview_plain_kb", True, False, False),
         ("rich_plain_kb", True, True, False),
+        ("rich_mtproto", False, False, True),
+        ("rich_mtproto_plain_kb", False, False, True),
         ("minimal", True, True, True),
     ]
     if _BEST_INLINE_TIER:
@@ -887,7 +884,7 @@ async def inline_query_handler(client, inline_query: InlineQuery):
 @app.on_chosen_inline_result()
 @capture_internal_err
 async def chosen_inline_handler(client, chosen_inline_result):
-    """Refresh sent inline card via inline_message_id so Telegram renders custom emojis in chat/PM."""
+    """Refresh sent inline card via Bot API inline_message_id so Telegram renders custom emojis."""
     _INLINE_METRICS["chosen_results"] += 1
     imid = getattr(chosen_inline_result, "inline_message_id", None)
     rid = str(getattr(chosen_inline_result, "result_id", "") or "")
@@ -895,39 +892,36 @@ async def chosen_inline_handler(client, chosen_inline_result):
         return
 
     meta = _CARD_META_CACHE[rid]
-    rich_card_text = (
-        _card_rich_text(
-            meta["title"],
-            meta["channel"],
-            meta["duration"],
-            meta["vid"],
-            meta["link"],
-            bot_username=meta["bot_username"],
-        )
-        + "\u2060"
-    )
-    styled_kb = _card_styled_kb(meta["vid"], meta["link"], meta["bot_username"])
-    plain_kb = _card_plain_kb(meta["vid"], meta["link"], meta["bot_username"])
-
-    for markup_try, preview_disabled in ((styled_kb, False), (plain_kb, True)):
-        try:
-            await client.edit_inline_text(
-                imid,
-                rich_card_text,
-                parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=preview_disabled,
-                reply_markup=markup_try,
+    if "raw_text" in meta:
+        rich_card_text = str(meta["raw_text"]) + "\u2060"
+        styled_kb = InlineKeyboardMarkup([[
+            StyledBtn(
+                "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
+                switch_inline_query_current_chat="",
+                style="primary",
+                icon_custom_emoji_id=str(ICONS["music"]),
             )
-            _INLINE_METRICS["inline_edits_ok"] += 1
-            return
-        except Exception as err:
-            if "MESSAGE_NOT_MODIFIED" in str(err).upper():
-                return
+        ]])
+        plain_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="")]])
+    else:
+        rich_card_text = (
+            _card_rich_text(
+                meta["title"],
+                meta["channel"],
+                meta["duration"],
+                meta["vid"],
+                meta["link"],
+                bot_username=meta["bot_username"],
+            )
+            + "\u2060"
+        )
+        styled_kb = _card_styled_kb(meta["vid"], meta["link"], meta["bot_username"])
+        plain_kb = _card_plain_kb(meta["vid"], meta["link"], meta["bot_username"])
 
     try:
         from KHUSHI.utils.draft_stream import edit_inline_bot_api_message
 
-        for markup_try, preview_url in ((styled_kb, meta["thumb"]), (plain_kb, None)):
+        for markup_try, preview_url in ((styled_kb, meta.get("thumb")), (plain_kb, None)):
             ok, _ = await edit_inline_bot_api_message(
                 imid,
                 rich_card_text,
@@ -942,85 +936,20 @@ async def chosen_inline_handler(client, chosen_inline_result):
     except Exception:
         pass
 
-
-@app.on_message(filters.command(["card"], prefixes=["/", ".", ",", "!"]) & ~BANNED_USERS)
-@capture_internal_err
-async def card_command(client, message: Message):
-    """Send a rich track info card directly in group or PM (supports full premium emojis)."""
-    bot_username = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
-    query = ""
-    if len(message.command) > 1:
-        query = message.text.split(None, 1)[1].strip()
-    elif message.reply_to_message and (message.reply_to_message.text or message.reply_to_message.caption):
-        query = (message.reply_to_message.text or message.reply_to_message.caption).strip()
-
-    if not query:
-        usage_text = (
-            f'<b><emoji id="5188621441926438751">🎵</emoji> <u>ᴛʀᴀᴄᴋ · ᴄᴀʀᴅ</u></b>\n\n'
-            f"<blockquote>"
-            f'<emoji id="5472164874886846699">✨</emoji> <b>ɪɴ ᴄʜᴀᴛ :</b> <code>/card kesariya</code>\n'
-            f'<emoji id="5431449001532594346">⚡️</emoji> <b>ɪɴʟɪɴᴇ :</b> <code>@{html.escape(bot_username)} card kesariya</code>\n'
-            f"{_CARD_SPACER}"
-            f"</blockquote>"
-        )
-        usage_kb = InlineKeyboardMarkup([
-            [
-                StyledBtn(
-                    "ɪɴʟɪɴᴇ",
-                    switch_inline_query_current_chat="",
-                    style="primary",
-                    icon_custom_emoji_id="5260341314095947411",
-                ),
-            ]
-        ])
-        sent = await send_bot_api_message(message.chat.id, usage_text, markup=usage_kb, preview_url=None)
-        if sent:
+    for markup_try, preview_disabled in ((styled_kb, not meta.get("thumb")), (plain_kb, True)):
+        try:
+            await client.edit_inline_text(
+                imid,
+                rich_card_text,
+                parse_mode=enums.ParseMode.HTML,
+                disable_web_page_preview=preview_disabled,
+                reply_markup=markup_try,
+            )
+            _INLINE_METRICS["inline_edits_ok"] += 1
             return
-        return await message.reply_text(usage_text, reply_markup=usage_kb, disable_web_page_preview=True)
-
-    status = await message.reply_text("🔍 <i>ꜰᴇᴛᴄʜɪɴɢ ᴄᴀʀᴅ...</i>", disable_web_page_preview=True)
-    tracks = await _search_inline_tracks(query, limit=1)
-    if not tracks:
-        return await status.edit_text(
-            f"<blockquote>❌ ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ <code>{html.escape(query[:80])}</code></blockquote>",
-            disable_web_page_preview=True,
-        )
-
-    item = tracks[0]
-    vid = str(item.get("id") or "").strip()
-    title = str(item.get("title") or "Unknown Track").strip()
-    channel = _safe_channel(item)
-    duration = _safe_duration(item)
-    thumb = _resolve_thumb(item, vid)
-    link = f"https://www.youtube.com/watch?v={vid}" if _VALID_VID_RE.match(vid) else str(item.get("link") or "").strip()
-
-    card_text = _card_rich_text(title, channel, duration, vid, link, bot_username=bot_username)
-    card_kb = _card_styled_kb(vid, link, bot_username)
-
-    try:
-        await status.delete()
-    except Exception:
-        pass
-
-    sent = await send_bot_api_message(
-        message.chat.id,
-        card_text,
-        markup=card_kb,
-        preview_url=thumb,
-        show_above_text=True,
-    )
-    if sent:
-        return
-    try:
-        await message.reply_text(card_text, reply_markup=card_kb, disable_web_page_preview=False)
-    except Exception:
-        plain_kb = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("⬇ ᴅᴏᴡɴʟᴏᴀᴅ", url=f"https://t.me/{bot_username}?start=dl_{vid}"),
-                InlineKeyboardButton("🎵 ʏᴏᴜᴛᴜʙᴇ", url=link),
-            ]
-        ])
-        await message.reply_text(card_text, reply_markup=plain_kb, disable_web_page_preview=True)
+        except Exception as err:
+            if "MESSAGE_NOT_MODIFIED" in str(err).upper():
+                return
 
 
 @app.on_message(filters.command(["inlinecheck"], prefixes=["/", "."]) & config.OWNER_FILTER)
@@ -1047,6 +976,11 @@ async def inline_diag_cmd(client, message: Message):
         iq_handlers = -1
 
     tier_errs = " | ".join(_INLINE_METRICS["tier_errors"][-3:]) or "none"
+    fb_hint = (
+        "\n• <b>Tip :</b> Enable <code>@BotFather → /setinlinefeedback → 100%</code> for live post-send emoji refresh"
+        if _INLINE_METRICS["queries"] > 0 and _INLINE_METRICS["chosen_results"] == 0
+        else ""
+    )
     await message.reply_text(
         f"<blockquote>"
         f"<b><u>ɪɴʟɪɴᴇ · ᴅɪᴀɢɴᴏꜱᴛɪᴄ</u></b>\n\n"
@@ -1060,7 +994,7 @@ async def inline_diag_cmd(client, message: Message):
         f"• <b>BotAPI OK / MTProto OK :</b> <code>{_INLINE_METRICS['bot_api_ok']} / {_INLINE_METRICS['mtproto_ok']}</code>\n"
         f"• <b>Chosen / Edits OK :</b> <code>{_INLINE_METRICS['chosen_results']} / {_INLINE_METRICS['inline_edits_ok']}</code>\n"
         f"• <b>Errors :</b> <code>{_INLINE_METRICS['errors']}</code>\n"
-        f"• <b>Tier Errors :</b> <code>{html.escape(tier_errs[:220])}</code>"
+        f"• <b>Tier Errors :</b> <code>{html.escape(tier_errs[:220])}</code>{fb_hint}"
         f"</blockquote>",
         disable_web_page_preview=True,
     )
