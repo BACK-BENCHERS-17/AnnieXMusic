@@ -9,7 +9,7 @@ from pyrogram.types import InlineKeyboardMarkup, Message
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 
 from KHUSHI import app
-from KHUSHI.utils.database import get_served_chats, get_served_users
+from KHUSHI.utils.database import get_served_chats, get_served_users, remove_served_chat
 from config import OWNER_FILTER, OWNER_ID, OWNER_IDS, adminlist
 from pyrogram.enums import ChatMembersFilter
 from KHUSHI.utils.database import get_active_chats, get_authuser_names
@@ -74,8 +74,10 @@ async def _do_broadcast(message: Message):
         f"<b>ʙʀᴏᴀᴅᴄᴀꜱᴛɪɴɢ...{nf_badge}</b></blockquote>"
     )
 
-    sent = pin = 0
-    chats = [int(c["chat_id"]) for c in await get_served_chats()]
+    sent = pin = failed_chats = 0
+    chats = list(dict.fromkeys(
+        int(c["chat_id"]) for c in await get_served_chats() if c.get("chat_id")
+    ))
 
     for cid in chats:
         try:
@@ -98,7 +100,19 @@ async def _do_broadcast(message: Message):
             if fw.value > 200:
                 continue
             await asyncio.sleep(fw.value)
-        except Exception:
+            try:
+                m = await _deliver(cid, from_chat, msg_id, no_fwd, text_msg)
+                sent += 1
+            except Exception:
+                failed_chats += 1
+        except Exception as err:
+            failed_chats += 1
+            ename = type(err).__name__
+            if ename in ("ChatWriteForbidden", "ChannelPrivate", "ChatInvalid", "PeerIdInvalid", "UserNotParticipant"):
+                try:
+                    await remove_served_chat(cid)
+                except Exception:
+                    pass
             continue
 
     _close_btn = InlineKeyboardMarkup([[
@@ -109,14 +123,17 @@ async def _do_broadcast(message: Message):
         f"<blockquote>"
         f"🎁 <b>ᴅᴏɴᴇ</b>\n\n"
         f"🔹 "
-        f"ꜱᴇɴᴛ ᴛᴏ <code>{sent}</code> ɢʀᴏᴜᴘꜱ · <code>{pin}</code> ᴘɪɴꜱ"
-        f"</blockquote>",
+        f"ꜱᴇɴᴛ ᴛᴏ <code>{sent}/{len(chats)}</code> ɢʀᴏᴜᴘꜱ · <code>{pin}</code> ᴘɪɴꜱ"
+        + (f" · <code>{failed_chats}</code> ꜰᴀɪʟᴇᴅ" if failed_chats else "")
+        + "</blockquote>",
         reply_markup=_close_btn,
     )
 
     if do_user:
-        susr = 0
-        users = [int(u["user_id"]) for u in await get_served_users()]
+        susr = failed_users = 0
+        users = list(dict.fromkeys(
+            int(u["user_id"]) for u in await get_served_users() if u.get("user_id")
+        ))
         for uid in users:
             try:
                 await _deliver(uid, from_chat, msg_id, no_fwd, text_msg)
@@ -126,15 +143,22 @@ async def _do_broadcast(message: Message):
                 if fw.value > 200:
                     continue
                 await asyncio.sleep(fw.value)
+                try:
+                    await _deliver(uid, from_chat, msg_id, no_fwd, text_msg)
+                    susr += 1
+                except Exception:
+                    failed_users += 1
             except Exception:
+                failed_users += 1
                 continue
 
         await message.reply_text(
             f"<blockquote>"
             f"🎁 <b>ᴜꜱᴇʀ ʙʀᴏᴀᴅᴄᴀꜱᴛ ᴅᴏɴᴇ</b>\n\n"
             f"🔹 "
-            f"ꜱᴇɴᴛ ᴛᴏ <code>{susr}</code> ᴜꜱᴇʀꜱ"
-            f"</blockquote>",
+            f"ꜱᴇɴᴛ ᴛᴏ <code>{susr}/{len(users)}</code> ᴜꜱᴇʀꜱ"
+            + (f" · <code>{failed_users}</code> ꜰᴀɪʟᴇᴅ" if failed_users else "")
+            + "</blockquote>",
             reply_markup=_close_btn,
         )
 

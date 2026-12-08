@@ -502,51 +502,131 @@ async def maintenance_on():
     return await onoffdb.insert_one({"on_off": 1})
 
 
+_served_users_cache: set[int] = set()
+_served_chats_cache: set[int] = set()
+_SERVED_CACHE_MAX = 100_000
+
+
 async def is_served_user(user_id: int) -> bool:
-    user = await usersdb.find_one({"user_id": user_id})
-    if not user:
+    uid = int(user_id)
+    if uid <= 0:
         return False
-    return True
+    if uid in _served_users_cache:
+        return True
+    user = await usersdb.find_one({"user_id": uid})
+    if user:
+        if len(_served_users_cache) >= _SERVED_CACHE_MAX:
+            _served_users_cache.clear()
+        _served_users_cache.add(uid)
+        return True
+    return False
 
 
 async def get_served_users() -> list:
     users_list = []
     async for user in usersdb.find({"user_id": {"$gt": 0}}):
         users_list.append(user)
+        try:
+            uid = int(user["user_id"])
+            if len(_served_users_cache) < _SERVED_CACHE_MAX:
+                _served_users_cache.add(uid)
+        except Exception:
+            pass
     return users_list
 
 
 async def add_served_user(user_id: int):
-    is_served = await is_served_user(user_id)
-    if is_served:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
         return
-    return await usersdb.insert_one({"user_id": user_id})
+    if uid <= 0 or uid in _served_users_cache:
+        return
+    try:
+        res = await usersdb.update_one({"user_id": uid}, {"$setOnInsert": {"user_id": uid}}, upsert=True)
+        if len(_served_users_cache) >= _SERVED_CACHE_MAX:
+            _served_users_cache.clear()
+        _served_users_cache.add(uid)
+        return res
+    except Exception:
+        return None
 
 
 async def get_served_chats() -> list:
     chats_list = []
     async for chat in chatsdb.find({"chat_id": {"$lt": 0}}):
         chats_list.append(chat)
+        try:
+            cid = int(chat["chat_id"])
+            if len(_served_chats_cache) < _SERVED_CACHE_MAX:
+                _served_chats_cache.add(cid)
+        except Exception:
+            pass
     return chats_list
 
 
 async def is_served_chat(chat_id: int) -> bool:
-    chat = await chatsdb.find_one({"chat_id": chat_id})
-    if not chat:
+    cid = int(chat_id)
+    if cid >= 0:
         return False
-    return True
+    if cid in _served_chats_cache:
+        return True
+    chat = await chatsdb.find_one({"chat_id": cid})
+    if chat:
+        if len(_served_chats_cache) >= _SERVED_CACHE_MAX:
+            _served_chats_cache.clear()
+        _served_chats_cache.add(cid)
+        return True
+    return False
 
 
 async def add_served_chat(chat_id: int):
-    is_served = await is_served_chat(chat_id)
-    if is_served:
+    try:
+        cid = int(chat_id)
+    except (TypeError, ValueError):
         return
-    return await chatsdb.insert_one({"chat_id": chat_id})
+    if cid >= 0 or cid in _served_chats_cache:
+        return
+    try:
+        res = await chatsdb.update_one({"chat_id": cid}, {"$setOnInsert": {"chat_id": cid}}, upsert=True)
+        if len(_served_chats_cache) >= _SERVED_CACHE_MAX:
+            _served_chats_cache.clear()
+        _served_chats_cache.add(cid)
+        return res
+    except Exception:
+        return None
+
+
+def track_served_user(user_id: int) -> None:
+    """Schedule non-blocking served-user registration once per unseen user_id."""
+    try:
+        import asyncio
+        uid = int(user_id)
+        if uid > 0 and uid not in _served_users_cache:
+            asyncio.create_task(add_served_user(uid))
+    except Exception:
+        pass
+
+
+def track_served_chat(chat_id: int) -> None:
+    """Schedule non-blocking served-chat registration once per unseen group/channel chat_id."""
+    try:
+        import asyncio
+        cid = int(chat_id)
+        if cid < 0 and cid not in _served_chats_cache:
+            asyncio.create_task(add_served_chat(cid))
+    except Exception:
+        pass
+
 
 # New function to remove served chat
 async def remove_served_chat(chat_id: int):
-    if await is_served_chat(chat_id):
-        await chatsdb.delete_one({"chat_id": chat_id})
+    try:
+        cid = int(chat_id)
+    except (TypeError, ValueError):
+        return
+    _served_chats_cache.discard(cid)
+    await chatsdb.delete_one({"chat_id": cid})
     
 
 async def blacklisted_chats() -> list:

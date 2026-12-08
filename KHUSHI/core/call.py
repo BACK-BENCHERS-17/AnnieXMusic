@@ -138,26 +138,11 @@ def _install_pytgcalls_ffmpeg_safeguards() -> None:
         except Exception:
             hint = None
 
-        if hint and not hint.get("is_live"):
+        if hint and not hint.get("is_live") and not hint.get("has_video"):
             if isinstance(stream_parameters, AudioParameters):
                 if not hint.get("has_audio", True):
                     raise NoAudioSourceFound(path)
                 return
-            if isinstance(stream_parameters, VideoParameters):
-                w = int(hint.get("width") or 0)
-                h = int(hint.get("height") or 0)
-                if hint.get("has_video") and w > 0 and h > 0:
-                    ratio = float(w) / h
-                    new_w = min(w, stream_parameters.width)
-                    new_h = int(new_w / ratio)
-                    if new_h > stream_parameters.height and stream_parameters.adjust_by_height:
-                        new_h = stream_parameters.height
-                        new_w = int(new_h * ratio)
-                    new_w = new_w - 1 if new_w % 2 else new_w
-                    new_h = new_h - 1 if new_h % 2 else new_h
-                    stream_parameters.height = max(2, new_h)
-                    stream_parameters.width = max(2, new_w)
-                    return
 
         probe_timeout = 12
         cmd = await _safe_cleanup_commands(
@@ -508,21 +493,31 @@ _CDN_VIDEO_FFMPEG_FLAGS = (
     "-thread_queue_size 256 "
     "-threads 2 "
     "-fflags +genpts "
-    "-analyzeduration 800000 "
-    "-probesize 1000000"
+    "-analyzeduration 2000000 "
+    "-probesize 1048576"
 )
 
 _CDN_VIDEO_FFMPEG_FLAGS_LOW = (
     "-reconnect 1 "
     "-reconnect_streamed 1 "
-    "-reconnect_delay_max 2 "
-    "-rw_timeout 6000000 "
-    "-thread_queue_size 48 "
+    "-reconnect_delay_max 3 "
+    "-rw_timeout 8000000 "
+    "-thread_queue_size 64 "
     "-threads 1 "
     "-filter_threads 1 "
-    "-fflags +nobuffer+genpts "
-    "-analyzeduration 400000 "
-    "-probesize 262144"
+    "-fflags +genpts "
+    "-analyzeduration 2000000 "
+    "-probesize 1048576"
+)
+
+_HLS_VIDEO_FFMPEG_FLAGS = (
+    "-rw_timeout 10000000 "
+    "-thread_queue_size 64 "
+    "-threads 1 "
+    "-filter_threads 1 "
+    "-fflags +genpts "
+    "-analyzeduration 2000000 "
+    "-probesize 1048576"
 )
 
 
@@ -690,10 +685,17 @@ def dynamic_media_stream(path: str, video: bool = False, ffmpeg_params: str = No
         if COOKIE_PATH.exists():
             ytdlp_args += f" --cookies {COOKIE_PATH}"
     elif _is_cdn_url(path):
-        if "googlevideo.com" in path:
-            headers = _get_cdn_headers()
+        low_path = path.lower()
+        if "googlevideo.com" in low_path:
+            if "redirector.googlevideo.com" in low_path or "c=tvhtml5" in low_path or "c=web" in low_path:
+                headers = {"User-Agent": "Mozilla/5.0"}
+            else:
+                headers = _get_cdn_headers()
         if video:
-            cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS_LOW if IS_LOW_RESOURCE else _CDN_VIDEO_FFMPEG_FLAGS
+            if ".m3u8" in low_path or "/manifest/" in low_path:
+                cdn_input_flags = _HLS_VIDEO_FFMPEG_FLAGS
+            else:
+                cdn_input_flags = _CDN_VIDEO_FFMPEG_FLAGS_LOW if IS_LOW_RESOURCE else _CDN_VIDEO_FFMPEG_FLAGS
         else:
             cdn_input_flags = _CDN_AUDIO_FFMPEG_FLAGS
     elif IS_LOW_RESOURCE:
@@ -3005,7 +3007,12 @@ class Call:
                 )
             except Exception as e:
                 _ename = type(e).__name__
-                _is_missing_src = _ename in ("NoVideoSourceFound", "NoAudioSourceFound")
+                _is_missing_src = _ename in (
+                    "NoVideoSourceFound",
+                    "NoAudioSourceFound",
+                    "FFmpegError",
+                    "InvalidVideoProportion",
+                )
                 _err_msg = sanitize_error_text(str(e).strip() or _ename)
                 LOGGER(__name__).warning(
                     f"[PLAY] Unexpected error attempt {attempt+1}/3 | chat={chat_id} | {_ename}: {_err_msg}"
@@ -3087,6 +3094,11 @@ class Call:
             return
         self.active_calls.add(chat_id)
         await add_active_chat(chat_id)
+        try:
+            from KHUSHI.utils.database import track_served_chat
+            track_served_chat(original_chat_id)
+        except Exception:
+            pass
         await music_on(chat_id)
         if video:
             await add_active_video_chat(chat_id)

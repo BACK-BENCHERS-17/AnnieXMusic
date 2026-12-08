@@ -306,8 +306,8 @@ def is_valid_video_file(path: str, require_audio: bool = False) -> bool:
         return ext in (".mp4", ".mkv", ".mov")
 
 
-def find_valid_video_file(video_id: str, require_audio: bool = False) -> Optional[str]:
-    """Locate a cached local video file for *video_id* that genuinely has a video stream."""
+def find_valid_video_file(video_id: str, require_audio: bool = True) -> Optional[str]:
+    """Locate a cached local video file for *video_id* that genuinely has both video and audio streams."""
     if not video_id:
         return None
     for ext in ("mp4", "mkv", "mov", "webm"):

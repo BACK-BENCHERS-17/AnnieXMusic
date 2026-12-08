@@ -823,11 +823,17 @@ class YouTubeAPI:
                 try:
                     stream_url = await cf_client.get_stream_url(link, media_type="video", prefer_proxy=True)
                     if stream_url:
-                        if vid:
-                            _video_url_cache[vid] = (stream_url, time.time() + 1800)
-                            if not IS_LOW_RESOURCE:
-                                asyncio.create_task(_bg_cache_video_mp4(stream_url, vid))
-                        return stream_url, False
+                        is_unproxied_gv = "googlevideo.com" in stream_url and "/api/stream" not in stream_url
+                        if is_unproxied_gv:
+                            from KHUSHI.utils.downloader import _head_validate_cdn
+                            if not await _head_validate_cdn(stream_url):
+                                stream_url = None
+                        if stream_url:
+                            if vid:
+                                _video_url_cache[vid] = (stream_url, time.time() + 1800)
+                                if not IS_LOW_RESOURCE:
+                                    asyncio.create_task(_bg_cache_video_mp4(stream_url, vid))
+                            return stream_url, False
                 except Exception as err:
                     LOGGER(__name__).warning(f"CF Worker video stream failed, falling back: {err}")
             fb_url = await _direct_video_fallback(link)

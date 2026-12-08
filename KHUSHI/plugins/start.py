@@ -39,6 +39,8 @@ from KHUSHI.utils.database import (
     get_lang,
     get_served_chats,
     remove_served_chat,
+    track_served_chat,
+    track_served_user,
 )
 from KHUSHI.utils.inline import ICONS, InlineKeyboardButton
 from KHUSHI.utils.draft_stream import (
@@ -892,6 +894,28 @@ async def back_to_main_cb(client, query):
                 pass
 
 
+@app.on_message(filters.all & ~filters.bot, group=-1)
+async def _track_served_message(_, message: Message):
+    if message.chat and message.chat.id < 0:
+        track_served_chat(message.chat.id)
+    if message.from_user and not message.from_user.is_bot and message.from_user.id > 0:
+        track_served_user(message.from_user.id)
+
+
+@app.on_callback_query(group=-1)
+async def _track_served_callback(_, query):
+    if query.from_user and not query.from_user.is_bot and query.from_user.id > 0:
+        track_served_user(query.from_user.id)
+    if query.message and query.message.chat and query.message.chat.id < 0:
+        track_served_chat(query.message.chat.id)
+
+
+@app.on_inline_query(group=-1)
+async def _track_served_inline(_, inline_query):
+    if inline_query.from_user and not inline_query.from_user.is_bot and inline_query.from_user.id > 0:
+        track_served_user(inline_query.from_user.id)
+
+
 # ── Start back button ─────────────────────────────────────────────────────────
 
 @app.on_callback_query(filters.regex("^(khushi_back|annie_back)$") & ~BANNED_USERS)
@@ -923,4 +947,26 @@ async def khushi_back_cb(client, query):
                 )
             except Exception:
                 pass
+
+
+@app.on_message(filters.all & ~filters.bot, group=-1)
+async def _track_served_message(_, message: Message):
+    if message.chat and message.chat.id < 0:
+        track_served_chat(message.chat.id)
+    if message.from_user and not message.from_user.is_bot and message.from_user.id > 0:
+        track_served_user(message.from_user.id)
+
+
+@app.on_callback_query(group=-1)
+async def _track_served_callback(_, query):
+    if query.from_user and not query.from_user.is_bot and query.from_user.id > 0:
+        track_served_user(query.from_user.id)
+    if query.message and query.message.chat and query.message.chat.id < 0:
+        track_served_chat(query.message.chat.id)
+
+
+@app.on_inline_query(group=-1)
+async def _track_served_inline(_, inline_query):
+    if inline_query.from_user and not inline_query.from_user.is_bot and inline_query.from_user.id > 0:
+        track_served_user(inline_query.from_user.id)
 
