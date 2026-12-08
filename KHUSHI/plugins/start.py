@@ -76,7 +76,7 @@ _VC = '<emoji id="6093587384954262033">📞</emoji>'
 
 START_TEXT = (
     "<blockquote>┌────── ˹ ɪɴғᴏʀᴍᴀᴛɪᴏɴ ˼──────●\n"
-    "┆◍ ʜᴇʏ :- {mention}\n"
+    f"┆{_HEART} ʜᴇʏ :- {{mention}}\n"
     f"┆{_MUSIC} ɪ ᴀᴍ :- {_BILLI_LOGO}\n"
     "└──────────────────────•</blockquote>\n\n"
     f"{_DOT} ᴍᴜsɪᴄ ʙᴏᴛ ғᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ɢʀᴏᴜᴘs.\n"
@@ -85,7 +85,7 @@ START_TEXT = (
     f"{_DOT} ᴘʟᴀʏ ᴡɪᴛʜ <code>/play</code>, <code>,play</code> ᴏʀ <code>play</code>.\n"
     f"{_ZAP} ᴛᴀᴘ <b>ʜᴇʟᴘ</b> ᴛᴏ ᴄʜᴇᴄᴋ ᴍʏ ᴄᴏᴍᴍᴀɴᴅs.\n\n"
     "<blockquote>┌────────────────────────•\n"
-    "┆◍ ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href=\"tg://user?id=8867554878\">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n"
+    f'┆{_CROWN} ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- ˹ <a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a> ˼\n'
     "└────────────────────────•</blockquote>"
 )
 
@@ -164,7 +164,7 @@ def _group_start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", url=f"https://t.me/{app.username}?start=help", style="default", icon_custom_emoji_id=ICONS["settings"]),
             InlineKeyboardButton("ꜱᴜᴘᴘᴏʀᴛ", url=f"https://t.me/{SUPPORT_CHAT.rstrip('/').split('/')[-1]}", style="default", icon_custom_emoji_id=ICONS["user"]),
         ],
         [
@@ -180,7 +180,7 @@ def _start_kb():
             InlineKeyboardButton("ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴩ", url=f"https://t.me/{app.username}?startgroup=true", style="primary", icon_custom_emoji_id=ICONS["zap"]),
         ],
         [
-            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["queue"]),
+            InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs", callback_data="khushi_help", style="default", icon_custom_emoji_id=ICONS["sparkle"]),
             InlineKeyboardButton("ɪɴʟɪɴᴇ", switch_inline_query_current_chat="", style="default", icon_custom_emoji_id=ICONS["music"]),
         ],
         [

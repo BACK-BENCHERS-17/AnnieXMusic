@@ -22,7 +22,7 @@ BILLI_LOGO = (
 BILLI_BRAND = BILLI_LOGO
 _HELP_HEADER = f"<blockquote>{BILLI_LOGO}</blockquote>\n"
 _HELP_FOOTER = (
-    '\n<blockquote>ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
+    f'\n<blockquote>{_CROWN} ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
     '<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></blockquote>'
 )
 

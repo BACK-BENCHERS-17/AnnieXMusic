@@ -231,7 +231,7 @@ def _to_bot_api_article(
 
     if parse_mode == enums.ParseMode.HTML or str(parse_mode).upper().endswith("HTML"):
         is_rich_preview = raw_id.startswith(("card_", "cardl_"))
-        has_rich_emoji = raw_id.startswith(("card_", "cardl_", "cardp_", "carde_", "cardmtp_", "cardmtpp_", "guide_"))
+        has_rich_emoji = raw_id.startswith(("card_", "cardl_", "cardp_", "carde_", "cardmtp_", "cardmtpp_", "guide_", "empty_"))
         use_entities = raw_id.startswith("carde_")
         thumb = getattr(article, "thumb_url", None)
         bot_uname = (getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
@@ -280,42 +280,69 @@ def _to_bot_api_article(
     return payload
 
 
+def _guide_styled_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            StyledBtn(
+                "ᴘʟᴀʏ ᴀᴜᴅɪᴏ",
+                switch_inline_query_current_chat="play ",
+                style="primary",
+                icon_custom_emoji_id=str(ICONS["play"]),
+            ),
+            StyledBtn(
+                "ᴘʟᴀʏ ᴠɪᴅᴇᴏ",
+                switch_inline_query_current_chat="vplay ",
+                style="default",
+                icon_custom_emoji_id=str(ICONS["video"]),
+            ),
+        ],
+        [
+            StyledBtn(
+                "ᴅᴏᴡɴʟᴏᴀᴅ",
+                switch_inline_query_current_chat="song ",
+                style="default",
+                icon_custom_emoji_id=str(ICONS["music"]),
+            ),
+            StyledBtn(
+                "ꜱᴇᴀʀᴄʜ ᴛʀᴀᴄᴋ",
+                switch_inline_query_current_chat="",
+                style="success",
+                icon_custom_emoji_id=str(ICONS["sparkle"]),
+            ),
+        ],
+    ])
+
+
 def _build_default_results(bot_username: str = "") -> List[InlineQueryResultArticle]:
     """Build fresh quick-control inline items & mode tips using verified bot custom emojis."""
     live_pfp = get_live_bot_pfp_url()
     uname = (bot_username or getattr(app, "username", None) or "BilliMusicRobot").lstrip("@")
     modes_text = (
-        f'<blockquote>{helpers.BILLI_LOGO}</blockquote>\n'
-        f'<b><emoji id="6095843123252957701">⚡️</emoji> <u>ɪɴʟɪɴᴇ ᴄᴏᴍᴍᴀɴᴅꜱ</u></b>\n\n'
-        f'<blockquote><i>'
-        f'<emoji id="5463107823946717464">🎵</emoji> <code>@{html.escape(uname)} [song]</code> — ꜱᴇᴀʀᴄʜ &amp; ꜱᴇɴᴅ ᴄᴀʀᴅ\n'
-        f'<emoji id="4956222745814762495">❤️‍🔥</emoji> <code>@{html.escape(uname)} play [song]</code> — ᴘʟᴀʏ ᴀᴜᴅɪᴏ ɪɴ ᴠᴄ\n'
-        f'<emoji id="5375464961822695044">🎬</emoji> <code>@{html.escape(uname)} vplay [song]</code> — ᴘʟᴀʏ ᴠɪᴅᴇᴏ ɪɴ ᴠᴄ\n'
-        f'<emoji id="5042334757040423886">⚡️</emoji> <code>@{html.escape(uname)} song [song]</code> — ᴅᴏᴡɴʟᴏᴀᴅ ɪɴ ᴅᴍ\n'
-        f'{_CARD_SPACER}</i></blockquote>'
+        f"<blockquote>{helpers.BILLI_LOGO}</blockquote>\n"
+        f"<blockquote>"
+        f'┌── ˹ <emoji id="6095843123252957701">⚡️</emoji> <b><u>ɪɴʟɪɴᴇ · ᴍᴏᴅᴇꜱ</u></b> ˼ ──●\n'
+        f'┆<emoji id="5463107823946717464">🎵</emoji> <code>@{html.escape(uname)} [song]</code> — ʀɪᴄʜ ᴛʀᴀᴄᴋ ᴄᴀʀᴅ\n'
+        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <code>@{html.escape(uname)} play [song]</code> — ᴘʟᴀʏ ᴀᴜᴅɪᴏ ɪɴ ᴠᴄ\n'
+        f'┆<emoji id="5375464961822695044">🎬</emoji> <code>@{html.escape(uname)} vplay [song]</code> — ᴘʟᴀʏ ᴠɪᴅᴇᴏ ɪɴ ᴠᴄ\n'
+        f'┆<emoji id="5042334757040423886">⚡️</emoji> <code>@{html.escape(uname)} song [song]</code> — ᴅᴏᴡɴʟᴏᴀᴅ ɪɴ ᴅᴍ\n'
+        f"└───────────────●"
+        f"</blockquote>\n"
+        f'<blockquote expandable><i><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
+        f'<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></i></blockquote>'
     )
     _remember_card_meta("guide_modes", {"raw_text": modes_text, "bot_username": uname, "thumb": None})
     results: List[InlineQueryResultArticle] = [
         InlineQueryResultArticle(
             id="guide_modes",
             title="✨ Iɴʟɪɴᴇ Mᴏᴅᴇs: [song] · play · vplay · song",
-            description=f"@{uname} [song] | play [song] | vplay [song] | song [song]",
+            description=f"@{uname} [song] • play [song] • vplay [song] • song [song]",
             thumb_url=live_pfp or None,
             input_message_content=InputTextMessageContent(
                 modes_text,
                 parse_mode=enums.ParseMode.HTML,
                 disable_web_page_preview=True,
             ),
-            reply_markup=InlineKeyboardMarkup(
-                [[
-                    StyledBtn(
-                        "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
-                        switch_inline_query_current_chat="",
-                        style="primary",
-                        icon_custom_emoji_id=str(ICONS["music"]),
-                    )
-                ]]
-            ),
+            reply_markup=_guide_styled_kb(),
         ),
     ]
     items = [
@@ -351,7 +378,7 @@ def _card_rich_text(
     *,
     bot_username: str = "BilliMusicRobot",
 ) -> str:
-    """Build track info card using the bot's verified custom emoji IDs & full-width spacer."""
+    """Build track info card using the bot's verified custom emoji IDs & framed layout."""
     safe_title = html.escape(title[:120])
     safe_channel = html.escape(channel[:64])
     safe_duration = html.escape(duration)
@@ -359,14 +386,15 @@ def _card_rich_text(
     uname = (bot_username or getattr(app, "username", None) or getattr(config, "BOT_USERNAME", None) or "BilliMusicRobot").lstrip("@")
     raw_card = (
         f"<blockquote>{helpers.BILLI_LOGO}</blockquote>\n"
-        f'<b><emoji id="5463107823946717464">🎵</emoji> <u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b>\n\n'
         f"<blockquote>"
-        f'<emoji id="4956222745814762495">❤️‍🔥</emoji> <a href="{safe_link}"><b>{safe_title}</b></a>\n\n'
-        f'<emoji id="5375464961822695044">🎬</emoji> <b>ᴄʜᴀɴɴᴇʟ :</b> <i>{safe_channel}</i>\n'
-        f'<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{safe_duration}</code>\n'
-        f'<emoji id="6095843123252957701">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b> <code>{html.escape(vid)}</code>\n'
-        f"{_CARD_SPACER}"
-        f"</blockquote>\n\n"
+        f'┌── ˹ <emoji id="5463107823946717464">🎵</emoji> <b><u>ᴛʀᴀᴄᴋ · ɪɴꜰᴏ</u></b> ˼ ──●\n'
+        f'┆<emoji id="4956222745814762495">❤️‍🔥</emoji> <a href="{safe_link}"><b>{safe_title}</b></a>\n'
+        f"┆\n"
+        f'┆<emoji id="5375464961822695044">🎬</emoji> <b>ᴄʜᴀɴɴᴇʟ :</b>  <i>{safe_channel}</i>\n'
+        f'┆<emoji id="5454415424319931791">⏳</emoji> <b>ᴅᴜʀᴀᴛɪᴏɴ :</b>  <code>{safe_duration}</code>\n'
+        f'┆<emoji id="6095843123252957701">⚡️</emoji> <b>ʏᴏᴜᴛᴜʙᴇ ɪᴅ :</b>  <code>{html.escape(vid)}</code>\n'
+        f"└───────────────●"
+        f"</blockquote>\n"
         f'<blockquote expandable><i><emoji id="5039727497143387500">👑</emoji> ᴘᴏᴡᴇʀᴇᴅ ʙʏ :- '
         f'<a href="tg://user?id=8867554878">𝚱 𝚮 𝐔 𝛅 𝚮 𝚰</a></i></blockquote>'
     )
@@ -402,7 +430,7 @@ def _card_styled_kb(vid: str, link: str, bot_username: str) -> InlineKeyboardMar
                 "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
                 switch_inline_query_current_chat="",
                 style="default",
-                icon_custom_emoji_id=str(ICONS["queue"]),
+                icon_custom_emoji_id=str(ICONS["sparkle"]),
             ),
             StyledBtn(
                 "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
@@ -835,10 +863,18 @@ async def inline_query_handler(client, inline_query: InlineQuery):
                 description=f"ᴛʀʏ ᴀ ᴅɪꜰꜰᴇʀᴇɴᴛ ᴋᴇʏᴡᴏʀᴅ ꜰᴏʀ '{search_query[:40]}'",
                 thumb_url=live_pfp or None,
                 input_message_content=InputTextMessageContent(
-                    f"<blockquote>❌ ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ <code>{html.escape(search_query[:80])}</code></blockquote>",
+                    f'<blockquote><emoji id="5040042498634810056">❌</emoji> ɴᴏ ʀᴇꜱᴜʟᴛꜱ ꜰᴏᴜɴᴅ ꜰᴏʀ <code>{html.escape(search_query[:80])}</code></blockquote>',
                     parse_mode=enums.ParseMode.HTML,
                     disable_web_page_preview=True,
                 ),
+                reply_markup=InlineKeyboardMarkup([[
+                    StyledBtn(
+                        "ᴛʀʏ ᴀɢᴀɪɴ",
+                        switch_inline_query_current_chat="",
+                        style="primary",
+                        icon_custom_emoji_id=str(ICONS["sparkle"]),
+                    )
+                ]]),
             )
         ]
         await _send_inline_answer(
@@ -916,14 +952,7 @@ async def chosen_inline_handler(client, chosen_inline_result):
     await asyncio.sleep(0.15)
     if "raw_text" in meta:
         rich_card_text = str(meta["raw_text"]) + "\u2060"
-        styled_kb = InlineKeyboardMarkup([[
-            StyledBtn(
-                "ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ",
-                switch_inline_query_current_chat="",
-                style="primary",
-                icon_custom_emoji_id=str(ICONS["music"]),
-            )
-        ]])
+        styled_kb = _guide_styled_kb()
         plain_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔍 ꜱᴇᴀʀᴄʜ ɪɴʟɪɴᴇ", switch_inline_query_current_chat="")]])
     else:
         rich_card_text = (
